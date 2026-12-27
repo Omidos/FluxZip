@@ -57,7 +57,6 @@ jobs:
 
   build-linux:
     name: Build Linux (CLI + .deb)
-    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -116,7 +115,6 @@ jobs:
 
   build-windows:
     name: Build Windows (CLI + Per-User NSIS)
-    needs: test
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -205,7 +203,6 @@ jobs:
 
   build-android:
     name: Build Android (ARM64 APK)
-    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -306,7 +303,6 @@ jobs:
 
   build-macos:
     name: Build macOS (Universal CLI + .dmg)
-    needs: test
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -370,7 +366,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Release FluxZip v0.2.1')
     env:
       RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.1' }}
-    needs: [build-linux, build-windows, build-android, build-macos]
+    needs: [test, build-linux, build-windows, build-android, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
