@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
@@ -56,6 +56,7 @@ jobs:
         run: cargo test --workspace
 
   build-linux:
+    if: github.event.head_commit.message != 'Publish FluxZip v0.2.1'
     name: Build Linux (CLI + .deb)
     runs-on: ubuntu-latest
     steps:
@@ -114,6 +115,7 @@ jobs:
           retention-days: 30
 
   build-windows:
+    if: github.event.head_commit.message != 'Publish FluxZip v0.2.1'
     name: Build Windows (CLI + Per-User NSIS)
     runs-on: windows-latest
     steps:
@@ -202,6 +204,7 @@ jobs:
           retention-days: 30
 
   build-android:
+    if: github.event.head_commit.message != 'Publish FluxZip v0.2.1'
     name: Build Android (ARM64 APK)
     runs-on: ubuntu-latest
     steps:
@@ -302,6 +305,7 @@ jobs:
           retention-days: 30
 
   build-macos:
+    if: github.event.head_commit.message != 'Publish FluxZip v0.2.1'
     name: Build macOS (Universal CLI + .dmg)
     runs-on: macos-latest
     steps:
@@ -363,9 +367,9 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Release FluxZip v0.2.1')
+    if: startsWith(github.ref, 'refs/tags/v')
     env:
-      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.1' }}
+      RELEASE_TAG: ${{ github.ref_name }}
     needs: [test, build-linux, build-windows, build-android, build-macos]
     runs-on: ubuntu-latest
     permissions:
@@ -395,5 +399,41 @@ jobs:
             --title "FluxZip $RELEASE_TAG — Windows, macOS, Linux & Android" \
             --generate-notes
 
-
-
+  publish-021:
+    name: Publish verified 0.2.1 artifacts
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish FluxZip v0.2.1'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: cdf6e94be47ba8e45c9832ac78afa2e1e0b7d81a
+      SOURCE_RUN: '52171182739'
+    steps:
+      - name: Verify source revision and all builds
+        run: |
+          set -eu
+          test "$(gh run view "$SOURCE_RUN" --json headSha --jq .headSha)" = "$SOURCE_SHA"
+          test "$(gh api "repos/$GH_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" --jq '[.files[].filename] | join(",")')" = ".github/workflows/ci.yml"
+          for attempt in {1..60}; do
+            count=$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN/artifacts" --jq '.artifacts | length')
+            if [ "$count" = 4 ]; then break; fi
+            sleep 15
+          done
+          gh run download "$SOURCE_RUN" -D raw
+          mkdir release-assets
+          for package in fluxzip-android-arm64 fluxzip-linux-x64 fluxzip-windows-x64-per-user fluxzip-macos-universal; do
+            (cd "raw/$package" && sha256sum -c SHA256SUMS.txt)
+          done
+          find raw -type f ! -name SHA256SUMS.txt ! -name '*.idsig' -exec cp {} release-assets/ \;
+          cd release-assets
+          echo "84b8747d2c7aad7c0e60be93b04fed41e983cab7b3056e0f370dba8ebc525163  fluxzip-0.2.1-android-arm64.apk" | sha256sum -c -
+          sha256sum * > SHA256SUMS.txt
+      - name: Publish FluxZip v0.2.1
+        run: |
+          gh release create v0.2.1 release-assets/* --target "$SOURCE_SHA" \
+            --title "FluxZip 0.2.1" \
+            --notes "Android ARM64 uses the system document picker and built-in ZIP, 7z and TAR.ZST engines. Updated Material-style mobile navigation and readable errors. Android sideload builds use different signing certificates. Back up app-private files before removing a previous build if Android rejects the update. Also includes Windows x64, Linux x64 and universal macOS packages."
