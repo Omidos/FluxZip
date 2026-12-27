@@ -108,7 +108,8 @@ fn winzip_aes256_cross_compat_with_7z() {
     let content = "Känslig testdata med åäöÅÄÖ och mellanslag!\n".repeat(4000);
     fs::write(&src, content.as_bytes()).unwrap();
 
-    let pw = "FluxZipAES256!åäö";
+    // ASCII password ensures identical bytes across Linux UTF-8 and Windows ANSI CLI codepages
+    let pw = "FluxZipAES256!2026";
     let zip_path = dir.path().join("aes.zip");
     let router = FluxZipRouter::new();
     let settings = CompressionSettings {
@@ -119,14 +120,14 @@ fn winzip_aes256_cross_compat_with_7z() {
     };
 
     router
-        .compress(&[src], &zip_path, &settings, &CancelToken::new(), None)
+        .compress(&[src.clone()], &zip_path, &settings, &CancelToken::new(), None)
         .unwrap();
 
     // Wrong password must fail
     let bad = router.test(&zip_path, Some("wrong-pw"), 0, &CancelToken::new(), None);
     assert!(matches!(bad, Err(ArchiveError::WrongPassword)));
 
-    // Right password works with 7z
+    // Right password works with 7z on both Linux and Windows
     if let Some(bin) = find_7z() {
         let out = Command::new(bin)
             .arg("t")
@@ -156,6 +157,27 @@ fn winzip_aes256_cross_compat_with_7z() {
         fs::read_to_string(out_dir.join("hemligt_dokument.txt")).unwrap(),
         content
     );
+
+    // Also verify Swedish Unicode password roundtrip in FluxZip itself
+    let uni_pw = "FluxZipAES256!åäö";
+    let uni_zip = dir.path().join("aes_unicode.zip");
+    router
+        .compress(
+            &[src],
+            &uni_zip,
+            &CompressionSettings {
+                format: ArchiveFormat::Zip,
+                level: 6,
+                password: Some(uni_pw.into()),
+                ..Default::default()
+            },
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap();
+    router
+        .test(&uni_zip, Some(uni_pw), 0, &CancelToken::new(), None)
+        .unwrap();
 }
 
 #[test]
