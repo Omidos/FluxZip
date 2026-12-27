@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   test:
+    if: github.event.head_commit.message != 'Publish FluxZip v0.2.1'
     name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -402,7 +403,6 @@ jobs:
   publish-021:
     name: Publish verified 0.2.1 artifacts
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish FluxZip v0.2.1'
-    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -416,6 +416,11 @@ jobs:
       - name: Verify source revision and all builds
         run: |
           set -eu
+          test "$(gh run view 52172483893 --json headSha --jq .headSha)" = "6dc05e26475dfd4bcf501113756d412f82e896c0"
+          gh api "repos/$GH_REPO/actions/runs/52172483893/jobs" > tests.json
+          for os in windows-latest ubuntu-latest macos-15; do
+            jq -e --arg job "Test ($os)" 'any(.jobs[]; .name == $job and .conclusion == "success")' tests.json
+          done
           test "$(gh run view "$SOURCE_RUN" --json headSha --jq .headSha)" = "$SOURCE_SHA"
           test "$(gh api "repos/$GH_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" --jq '[.files[].filename] | join(",")')" = ".github/workflows/ci.yml"
           for attempt in {1..60}; do
