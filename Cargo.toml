@@ -20,6 +20,7 @@ fluxzip-sevenzip-engine = { path = "crates/sevenzip-engine" }
 fluxzip-router = { path = "crates/router" }
 tar = "0.4"
 zstd = { version = "0.13", features = ["zstdmt"] }
+sevenz-rust2 = "0.30"
 
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

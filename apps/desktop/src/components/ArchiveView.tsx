@@ -122,7 +122,7 @@ export function ArchiveView({
               </th>
               <th scope="col">{t.colName}</th>
               <th scope="col" className="num">{t.colSize}</th>
-              <th scope="col" className="num">{t.colPacked}</th>
+              <th scope="col" className="num col-packed">{t.colPacked}</th>
               <th scope="col" className="num">{t.colRatio}</th>
               <th scope="col">{t.colMethod}</th>
             </tr>
@@ -178,7 +178,7 @@ export function ArchiveView({
                     <td className="num mono">
                       {entry.is_dir ? "—" : formatBytes(entry.uncompressed_size)}
                     </td>
-                    <td className="num mono">
+                    <td className="num mono col-packed">
                       {entry.is_dir ? "—" : formatBytes(entry.compressed_size)}
                     </td>
                     <td className="num mono">{ratio}</td>

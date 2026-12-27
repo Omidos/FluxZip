@@ -9,7 +9,7 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 [![CI & Build](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml/badge.svg)](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Version](https://img.shields.io/badge/version-0.2.0-0d9488)
-![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-informational)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-informational)
 
 </div>
 
@@ -31,6 +31,19 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 <tr>
   <td><img src="docs/images/archive-light.png" alt="FluxZip archive browser showing sizes, packed sizes, ratios, AES-256 and block-index badges" width="480"></td>
   <td><img src="docs/images/operation-dark.png" alt="FluxZip 64-cell animated teal-to-amber BlockGrid progress screen" width="480"></td>
+</tr>
+</table>
+
+### Mobile (Android)
+
+<table>
+<tr>
+  <th align="center">Start (Dark, 390×844)</th>
+  <th align="center">BlockGrid Progress (Dark, 390×844)</th>
+</tr>
+<tr>
+  <td><img src="docs/images/mobile-start-dark.png" alt="FluxZip Android start screen with responsive navigation and SIMD badges" width="260"></td>
+  <td><img src="docs/images/mobile-operation-dark.png" alt="FluxZip Android 8x8 BlockGrid progress screen" width="260"></td>
 </tr>
 </table>
 
@@ -80,7 +93,7 @@ Measured head-to-head on **2026-12-27** on the same 4-core VM (`Intel Xeon @ 2.3
 - **Parallel SIMD decompression:** appends the 2-byte RFC 1951 final marker in memory to decode sync-flushed blocks with `libdeflater` at up to **1.46 GB/s** on 4 cores.
 - **3-stage bounded overlapping I/O pipeline:** reader thread, Rayon SIMD workers with thread-local reusable compressors & scratch buffers, and 2 MiB buffered writer thread run concurrently with bounded memory.
 - **Hardware-aware (`fluxzip info`):** detects `AVX-512F`, `AVX2`, `BMI2`, `SSE4.2`, `PCLMULQDQ`, `AES-NI`, `SHA-NI`, ARM `NEON`/`AES`/`CRC`/`SHA2`, plus GPU / CUDA / `nvCOMP` availability.
-- **Native multi-threaded `.tar.zst`** (`zstdmt`) and **7-Zip (`7zz`/`7z` LGPL-2.1 sidecar)** for `.7z` (LZMA2 + `-mhe=on`), `.tar.gz`, `.tar.xz`, `.tar.bz2`, and extracting `.rar`, `.iso`, `.wim`, `.cab`, `.msi`, Deflate64, and ZipCrypto.
+- **Native multi-threaded `.tar.zst`** (`zstdmt`), **7-Zip (`7zz`/`7z` LGPL-2.1 sidecar)** on desktop for `.7z` (LZMA2 + `-mhe=on`), `.tar.gz`, `.tar.xz`, `.tar.bz2`, and extracting `.rar`, `.iso`, `.wim`, `.cab`, `.msi`, Deflate64, and ZipCrypto — plus a **pure-Rust `.7z` fallback (`sevenz-rust2`)** with AES-256 header encryption used automatically on Android and systems without `7z`.
 - **Per-user Windows installer & AV-friendly builds:** NSIS `installMode: "currentUser"` (no admin/UAC), no UPX/packers, complete PE metadata, `CREATE_NO_WINDOW` for `7z`, `SHA256SUMS.txt`, and GitHub Build Provenance Attestations. See [`docs/SIGNING.md`](docs/SIGNING.md).
 
 ## CLI Usage
@@ -104,11 +117,13 @@ fluxzip extract backup.zip -d restored/ --overwrite
 fluxzip --json compress data.sqlite -o backup.zip
 ```
 
-## Downloads (Windows & Linux)
+## Downloads (Windows, macOS, Linux & Android)
 
 Pre-built artifacts are uploaded on every push to `main` in **GitHub Actions**:
 - `fluxzip-windows-x64-per-user` — Windows per-user NSIS installer (`.exe`, installs in `%LOCALAPPDATA%\FluxZip` without admin rights), standalone `fluxzip-windows-x64.exe` CLI, and `SHA256SUMS.txt`.
+- `fluxzip-macos-universal` — Universal macOS `.dmg` (Apple Silicon M1–M4 + Intel), universal `fluxzip-macos-universal` CLI, and `SHA256SUMS.txt`. *(Ad-hoc signed build: on first launch, right-click `FluxZip.app` → **Open**, or run `xattr -cr /Applications/FluxZip.app`.)*
 - `fluxzip-linux-x64` — Debian/Ubuntu `.deb`, standalone `fluxzip-linux-x64` CLI, and `SHA256SUMS.txt`.
+- `fluxzip-android-arm64` — Android ARM64 `.apk` (`fluxzip-0.2.0-android-arm64.apk`, release-optimized & signed for sideloading) and `SHA256SUMS.txt`. Powered by the same Rust engine with pure-Rust `.7z` (`sevenz-rust2`), parallel `.zip`, and `.tar.zst`. Enable *Install unknown apps* on your phone to install the APK.
 
 ## Development
 
@@ -119,8 +134,13 @@ cargo build --release -p fluxzip-cli
 
 cd apps/desktop
 npm install && npm run build
-npx tauri build --bundles deb    # Linux
-npx tauri build --bundles nsis   # Windows (per-user)
+npx tauri build --bundles deb                              # Linux
+npx tauri build --bundles nsis                             # Windows (per-user)
+npx tauri build --target universal-apple-darwin --bundles dmg  # macOS (Universal)
+
+# Android (requires ANDROID_HOME, NDK_HOME, Java 17, rustup target aarch64-linux-android)
+npx tauri android init --ci
+npx tauri android build --apk --target aarch64
 ```
 
 ## License

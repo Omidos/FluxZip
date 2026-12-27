@@ -1078,6 +1078,138 @@ select {
   .advanced-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+@media (max-width: 640px) {
+  .app-shell {
+    min-height: 100dvh;
+  }
+
+  .app-header {
+    flex-wrap: wrap;
+    padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+    gap: 10px;
+  }
+
+  .brand {
+    order: 1;
+  }
+
+  .header-controls {
+    order: 2;
+    margin-left: auto;
+  }
+
+  .preview-chip {
+    display: none;
+  }
+
+  .top-nav {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .nav-tab {
+    padding: 8px 6px;
+    text-align: center;
+    min-height: 36px;
+  }
+
+  .app-main {
+    padding: 14px 12px max(18px, env(safe-area-inset-bottom));
+  }
+
+  .dropzone {
+    padding: 28px 18px;
+  }
+
+  .drop-title {
+    font-size: 20px;
+  }
+
+  .drop-subtitle {
+    font-size: 13.5px;
+  }
+
+  .start-actions {
+    flex-direction: column;
+    width: 100%;
+    max-width: 280px;
+  }
+
+  .btn {
+    min-height: 42px;
+  }
+
+  .profile-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .advanced-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .checkbox-row {
+    grid-column: span 1;
+  }
+
+  .view-header {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .action-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .col-packed,
+  .method-cell {
+    display: none;
+  }
+
+  .archive-table th.num,
+  .archive-table td.num {
+    width: 74px;
+    padding: 9px 8px;
+    font-size: 12px;
+  }
+
+  .archive-table th.num:nth-child(5),
+  .archive-table td.num:nth-child(5) {
+    width: 50px;
+  }
+
+  .op-card {
+    padding: 20px 16px;
+  }
+
+  .blockgrid {
+    grid-template-columns: repeat(8, 1fr);
+    gap: 5px;
+  }
+
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .op-actions {
+    flex-direction: column;
+  }
+
+  .pill {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+    line-height: 1.3;
+  }
+
+  .preview-links {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

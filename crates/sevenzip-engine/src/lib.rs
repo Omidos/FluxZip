@@ -1,3 +1,4 @@
+mod native_7z;
 mod tar_zst;
 
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -77,6 +78,10 @@ impl ArchiveEngine for SevenZipEngine {
     ) -> Result<OperationSummary> {
         if settings.format == ArchiveFormat::TarZst {
             return tar_zst::compress_tar_zst(inputs, output, settings, cancel, on_progress);
+        }
+
+        if settings.format == ArchiveFormat::SevenZip && self.binary.is_none() {
+            return native_7z::compress_7z_native(inputs, output, settings, cancel, on_progress);
         }
 
         if inputs.is_empty() {
@@ -223,6 +228,9 @@ impl ArchiveEngine for SevenZipEngine {
         if format == ArchiveFormat::TarZst {
             return tar_zst::extract_tar_zst(archive, options, cancel, on_progress);
         }
+        if format == ArchiveFormat::SevenZip && self.binary.is_none() {
+            return native_7z::extract_7z_native(archive, options, cancel, on_progress);
+        }
 
         let bin = self.require_binary()?;
         let start = Instant::now();
@@ -275,6 +283,9 @@ impl ArchiveEngine for SevenZipEngine {
         if format == ArchiveFormat::TarZst {
             return tar_zst::list_tar_zst(archive);
         }
+        if format == ArchiveFormat::SevenZip && self.binary.is_none() {
+            return native_7z::list_7z_native(archive, password);
+        }
 
         let bin = self.require_binary()?;
         let mut cmd = new_command(bin);
@@ -321,6 +332,9 @@ impl ArchiveEngine for SevenZipEngine {
         let format = detect_format(archive);
         if format == ArchiveFormat::TarZst {
             return tar_zst::test_tar_zst(archive, cancel, on_progress);
+        }
+        if format == ArchiveFormat::SevenZip && self.binary.is_none() {
+            return native_7z::test_7z_native(archive, password, threads, cancel, on_progress);
         }
 
         let bin = self.require_binary()?;
@@ -799,5 +813,110 @@ mod tests {
             )
             .unwrap();
         assert_eq!(fs::read_to_string(out_dir.join("data.txt")).unwrap(), content);
+    }
+
+    #[test]
+    fn native_7z_roundtrip_with_encryption() {
+        let engine = SevenZipEngine { binary: None };
+        let dir = tempdir().unwrap();
+        let folder = dir.path().join("mapp_åäö");
+        fs::create_dir_all(&folder).unwrap();
+        let src = folder.join("rapport.txt");
+        let content = "Pure-Rust 7z LZMA2 + AES-256 roundtrip for Android! ".repeat(2000);
+        fs::write(&src, content.as_bytes()).unwrap();
+
+        let archive = dir.path().join("mobile.7z");
+        let settings = CompressionSettings {
+            format: ArchiveFormat::SevenZip,
+            level: 3,
+            password: Some("Mobile7z!".into()),
+            encrypt_headers: true,
+            ..Default::default()
+        };
+
+        let summary = engine
+            .compress(&[folder], &archive, &settings, &CancelToken::new(), None)
+            .unwrap();
+        assert_eq!(summary.engine, "fluxzip-7z-native");
+
+        let no_pw = engine.list(&archive, None);
+        assert!(matches!(no_pw, Err(ArchiveError::PasswordRequired) | Err(ArchiveError::WrongPassword)));
+
+        let bad = engine.test(&archive, Some("WrongPw"), 0, &CancelToken::new(), None);
+        assert!(matches!(bad, Err(ArchiveError::WrongPassword)));
+
+        let listing = engine.list(&archive, Some("Mobile7z!")).unwrap();
+        assert!(listing.encrypted);
+        assert_eq!(listing.engine, "fluxzip-7z-native");
+        assert!(listing.entries.iter().any(|e| e.path == "mapp_åäö/rapport.txt"));
+
+        let test_ok = engine
+            .test(&archive, Some("Mobile7z!"), 0, &CancelToken::new(), None)
+            .unwrap();
+        assert_eq!(test_ok.engine, "fluxzip-7z-native");
+
+        let out_dir = dir.path().join("out");
+        engine
+            .extract(
+                &archive,
+                &ExtractOptions {
+                    output_dir: out_dir.clone(),
+                    include: vec![],
+                    threads: 0,
+                    password: Some("Mobile7z!".into()),
+                    overwrite: OverwritePolicy::Overwrite,
+                },
+                &CancelToken::new(),
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(out_dir.join("mapp_åäö/rapport.txt")).unwrap(),
+            content
+        );
+    }
+
+    #[test]
+    fn native_7z_plain_roundtrip_and_include_filter() {
+        let engine = SevenZipEngine { binary: None };
+        let dir = tempdir().unwrap();
+        let a = dir.path().join("alpha.txt");
+        let b = dir.path().join("beta.txt");
+        fs::write(&a, b"Alpha payload for FluxZip Android").unwrap();
+        fs::write(&b, b"Beta payload for FluxZip Android").unwrap();
+
+        let archive = dir.path().join("plain.7z");
+        let settings = CompressionSettings {
+            format: ArchiveFormat::SevenZip,
+            level: 1,
+            threads: 1,
+            ..Default::default()
+        };
+
+        engine
+            .compress(&[a, b], &archive, &settings, &CancelToken::new(), None)
+            .unwrap();
+
+        let out_dir = dir.path().join("out");
+        engine
+            .extract(
+                &archive,
+                &ExtractOptions {
+                    output_dir: out_dir.clone(),
+                    include: vec!["beta.txt".into()],
+                    threads: 1,
+                    password: None,
+                    overwrite: OverwritePolicy::Error,
+                },
+                &CancelToken::new(),
+                None,
+            )
+            .unwrap();
+
+        assert!(!out_dir.join("alpha.txt").exists());
+        assert_eq!(
+            fs::read_to_string(out_dir.join("beta.txt")).unwrap(),
+            "Beta payload for FluxZip Android"
+        );
     }
 }

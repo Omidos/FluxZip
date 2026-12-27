@@ -78,9 +78,9 @@ export function StartView({
               {system.hardware.accelerationSummary}
             </span>
           )}
-          <span className={`pill ${system.hasSevenzip ? "ok" : "warn"}`}>
+          <span className="pill ok">
             <Icon name="shield" size={14} />
-            {system.hasSevenzip ? t.engineReady : t.engineMissing}
+            {system.hasSevenzip ? t.engineReady : "ZIP · 7z · Zstd (native)"}
           </span>
           {system.hardware?.gpuName && (
             <span className="pill subtle">
@@ -89,7 +89,11 @@ export function StartView({
           )}
           <span className="pill subtle">
             <Icon name="check" size={14} />
-            {t.perUserNote}
+            {system.os === "android"
+              ? "Android ARM64"
+              : system.os === "macos"
+                ? "macOS Universal (Apple Silicon + Intel)"
+                : t.perUserNote}
           </span>
         </div>
 
