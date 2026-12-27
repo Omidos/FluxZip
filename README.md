@@ -119,11 +119,11 @@ fluxzip --json compress data.sqlite -o backup.zip
 
 ## Downloads (Windows, macOS, Linux & Android)
 
-Pre-built artifacts are uploaded on every push to `main` in **GitHub Actions**:
-- `fluxzip-windows-x64-per-user` — Windows per-user NSIS installer (`.exe`, installs in `%LOCALAPPDATA%\FluxZip` without admin rights), standalone `fluxzip-windows-x64.exe` CLI, and `SHA256SUMS.txt`.
+Download pre-built installers from **[GitHub Releases](https://github.com/Omidos/FluxZip/releases/latest)** (bleeding-edge builds are also uploaded on every push to `main` in **GitHub Actions**):
+- `fluxzip-windows-x64-per-user` — Windows per-user NSIS installer (`FluxZip_0.2.0_x64-setup.exe`, **2.72 MiB**, installs in `%LOCALAPPDATA%\FluxZip` without admin rights), standalone `fluxzip-windows-x64.exe` CLI (3.10 MiB), and `SHA256SUMS.txt`.
 - `fluxzip-macos-universal` — Universal macOS `.dmg` (Apple Silicon M1–M4 + Intel), universal `fluxzip-macos-universal` CLI, and `SHA256SUMS.txt`. *(Ad-hoc signed build: on first launch, right-click `FluxZip.app` → **Open**, or run `xattr -cr /Applications/FluxZip.app`.)*
-- `fluxzip-linux-x64` — Debian/Ubuntu `.deb`, standalone `fluxzip-linux-x64` CLI, and `SHA256SUMS.txt`.
-- `fluxzip-android-arm64` — Android ARM64 `.apk` (`fluxzip-0.2.0-android-arm64.apk`, release-optimized & signed for sideloading) and `SHA256SUMS.txt`. Powered by the same Rust engine with pure-Rust `.7z` (`sevenz-rust2`), parallel `.zip`, and `.tar.zst`. Enable *Install unknown apps* on your phone to install the APK.
+- `fluxzip-linux-x64` — Debian/Ubuntu `.deb` (`FluxZip_0.2.0_amd64.deb`, **5.51 MiB**), standalone `fluxzip-linux-x64` CLI (3.36 MiB), and `SHA256SUMS.txt`.
+- `fluxzip-android-arm64` — Android ARM64 `.apk` (`fluxzip-0.2.0-android-arm64.apk`, **15.70 MiB**, release-optimized & signed for sideloading) and `SHA256SUMS.txt`. Powered by the same Rust engine with pure-Rust `.7z` (`sevenz-rust2`), parallel `.zip`, and `.tar.zst`. Enable *Install unknown apps* on your phone to install the APK.
 
 ## Development
 

@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
   attestations: write
 
@@ -363,5 +363,37 @@ jobs:
           name: fluxzip-macos-universal
           path: dist-macos/*
           retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-linux, build-windows, build-android, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: raw
+
+      - name: Stage release assets & combined SHA256SUMS
+        run: |
+          mkdir -p release-assets
+          find raw -type f \
+            ! -name 'SHA256SUMS.txt' \
+            ! -name '*.idsig' \
+            -exec cp {} release-assets/ \;
+          ls -lh release-assets/
+          (cd release-assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-assets/* \
+            --title "FluxZip $GITHUB_REF_NAME — Windows, macOS, Linux & Android" \
+            --generate-notes
+
 
 
