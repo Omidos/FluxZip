@@ -1218,3 +1218,58 @@ select {
     transition: none !important;
   }
 }
+
+/* Material 3 surfaces and navigation, scoped to the Android WebView. */
+.android {
+  --bg: light-dark(#f5fbf8,#0e1513);
+  --surface: light-dark(#fff,#19211f);
+  --surface-muted: light-dark(#e6efeb,#232d29);
+  --accent: light-dark(#006b5e,#77daca);
+  --accent-fg: light-dark(#fff,#00382f);
+  --teal-bg: light-dark(#b4f1e4,#154e46);
+  --text: light-dark(#171d1b,#dce5e1);
+  --text-muted: light-dark(#414945,#becac5);
+  font-family: Roboto, system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100dvh;
+  min-height: 0;
+  padding-bottom: calc(80px + env(safe-area-inset-bottom));
+}
+.android [hidden] {display:none}
+.android .app-header {background:var(--bg); border:0; padding: max(8px,env(safe-area-inset-top)) 16px 8px; gap:4px; flex-wrap:nowrap}
+.android .brand-sub, .android .start-footer {display:none}
+.android .brand strong {font-size:21px; font-weight:500}
+.android .ctrl-btn {border:0; border-radius:24px; min-height:48px; min-width:48px; justify-content:center; background:transparent}
+.android .ctrl-btn svg {width:21px; height:21px}
+.android .top-nav {
+  position:fixed; z-index:5; bottom:0; left:0; right:0; display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr)); padding:8px 0 calc(10px + env(safe-area-inset-bottom));
+  background:var(--surface-muted); border:0; border-radius:0; gap:0;
+}
+.android .nav-tab {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  min-height:62px; font-size:12px; font-weight:500; color:var(--text-muted);
+  padding:0; background:none; box-shadow:none; border:0;
+}
+.android .nav-tab span {display:grid; place-items:center; width:64px; height:32px; border-radius:20px}
+.android .nav-tab.active {color:var(--text); font-weight:650}
+.android .nav-tab.active span {background:var(--teal-bg); color:var(--accent)}
+.android .app-main {min-height:0; padding:12px 16px 24px}
+.android .start-view,.android .operation-view {margin-block:auto; flex:none}
+.android .dropzone {background:transparent; padding:20px 0; border:0; box-shadow:none}
+.android .drop-title,.android .op-title {font-size:26px; font-weight:500}
+.android .start-actions {flex-direction:column; width:100%; max-width:340px}
+.android .start-actions button {width:100%; min-height:56px; font-size:16px}
+.android .btn,.android .disclosure-toggle,.android .icon-btn {min-height:48px; border-radius:28px; font-weight:500}
+.android .btn.primary {background:var(--accent); color:var(--accent-fg); box-shadow:none}
+.android .btn.secondary {background:var(--surface-muted); border-color:transparent}
+.android .card,.android .profile-card,.android .op-card,.android .action-bar {border-radius:22px; box-shadow:none}
+.android .card,.android .op-card {border:0}
+.android .op-header > div,.android .input-with-btn,.android .view-header > div {min-width:0}
+.android .op-entry,.android .view-header h1,.android .action-bar strong {overflow-wrap:anywhere; white-space:normal; font-family:inherit}
+.android .op-entry {font-size:15px; margin-top:12px}
+.android .text-input,.android .select-input {min-height:52px; border-radius:12px; font-size:16px; max-width:100%}
+.android .read-overlay {position:fixed; inset:0; display:grid; place-items:center; background:#0005; z-index:10}
+.android .read-overlay div {padding:24px; background:var(--surface); border-radius:24px}
+.android progress {display:block; margin-top:12px}

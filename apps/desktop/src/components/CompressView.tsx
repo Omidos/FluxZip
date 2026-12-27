@@ -1,3 +1,4 @@
+import { android } from "../api";
 import { useState } from "react";
 import { formatBytes } from "../format";
 import type { Messages } from "../i18n";
@@ -61,7 +62,7 @@ export function CompressView({
     inputs.length > 0
       ? inputs[0].name.replace(/\.[^.]+$/, "")
       : "archive";
-  const [outputPath, setOutputPath] = useState(`/data/backup/${defaultBase}.zip`);
+  const [outputPath, setOutputPath] = useState(android ? "" : `/data/backup/${defaultBase}.zip`);
 
   const format = PROFILE_FORMAT[profile];
   const totalBytes = inputs.reduce((s, i) => s + i.sizeBytes, 0);
@@ -72,6 +73,7 @@ export function CompressView({
     if (next === "fast_zip") setLevel(6);
     if (next === "smallest_7z") setLevel(7);
     if (next === "ultra_fast_zst") setLevel(3);
+    if (android && !outputPath) return;
     setOutputPath((prev) =>
       prev.replace(/\.(zip|7z|tar\.zst|tar\.xz|tar\.gz|tar)$/i, "") +
       PROFILE_EXT[next],
@@ -87,7 +89,9 @@ export function CompressView({
     if (inputs.length === 0) return;
     onStart({
       inputs: inputs.map((i) => i.path),
-      output: outputPath,
+      output: android
+        ? (outputPath.trim() || defaultBase).replace(/\.(zip|7z|tar\.zst)$/i, "") + PROFILE_EXT[profile]
+        : outputPath,
       format,
       level,
       threads,
@@ -238,12 +242,13 @@ export function CompressView({
               id="output-path"
               type="text"
               className="text-input mono"
+              placeholder={defaultBase + PROFILE_EXT[profile]}
               value={outputPath}
               onChange={(e) => setOutputPath(e.target.value)}
             />
-            <button className="btn secondary" onClick={handleBrowse}>
+            {!android && <button className="btn secondary" onClick={handleBrowse}>
               {t.browse}
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -311,7 +316,7 @@ export function CompressView({
               </div>
             )}
 
-            <div className="field">
+            <div className="field" hidden={android}>
               <label htmlFor="comp-vol">{t.volumeSizeLabel}</label>
               <select
                 id="comp-vol"
@@ -341,7 +346,7 @@ export function CompressView({
               />
             </div>
 
-            <div className="field">
+            <div className="field" hidden={android}>
               <label htmlFor="comp-overwrite">{t.overwriteLabel}</label>
               <select
                 id="comp-overwrite"
@@ -371,7 +376,7 @@ export function CompressView({
 
       <div className="action-bar">
         <span className="muted-sm">
-          {formatBytes(totalBytes)} → <strong>{outputPath.split(/[\\/]/).pop()}</strong>
+          {formatBytes(totalBytes)} → <strong>{(outputPath || defaultBase + PROFILE_EXT[profile]).split(/[\\/]/).pop()}</strong>
         </span>
         <button
           className="btn primary"

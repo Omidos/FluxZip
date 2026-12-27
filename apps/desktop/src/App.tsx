@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  android,
   cancelOperation,
   DEMO_INPUTS,
   DEMO_LISTING,
@@ -110,7 +111,7 @@ export function App() {
   });
 
   const [system, setSystem] = useState<SystemInfo>({
-    version: "0.1.0",
+    version: "0.2.1",
     cpuCores: 8,
     hasSevenzip: true,
     sevenzipPath: null,
@@ -138,7 +139,29 @@ export function App() {
     preview && initialViewParam === "operation" ? DEMO_OPERATION : null,
   );
 
-  const t = getMessages(lang);
+  const t = { ...getMessages(lang) };
+  const sv = lang === "sv";
+  if (android) {
+    t.dropTitle = sv ? "Hantera arkiv" : "Manage archives";
+    t.dropSubtitle = sv ? "Packa och packa upp direkt på mobilen." : "Compress and extract on your device.";
+    t.formatSupportNote = "ZIP · 7z · TAR.ZST";
+    t.outputLabel = sv ? "Filnamn" : "File name";
+  }
+  const [reading, setReading] = useState(false);
+  const select = async (action: () => Promise<void>) => {
+    if (reading) return;
+    if (android) setReading(true);
+    try {
+      await action();
+    } catch (error) {
+      const message = error && typeof error === "object" && "message" in error
+        ? String(error.message) : String(error);
+      setOpState({ status: "error", mode: "test", message });
+      setView("operation");
+    } finally {
+      setReading(false);
+    }
+  };
 
   useEffect(() => {
     getSystemInfo().then(setSystem).catch(() => {});
@@ -229,6 +252,7 @@ export function App() {
     }
     if (!target) return;
     try {
+      setReading(false);
       const result = await listArchive(target);
       setListing(result);
       setView("archive");
@@ -236,7 +260,10 @@ export function App() {
       setOpState({
         status: "error",
         mode: "test",
-        message: typeof err === "object" && err && "message" in err ? String((err as { message: unknown }).message) : String(err),
+        message: android && typeof err === "object" && err && "code" in err &&
+          (err.code === "backend_unavailable" || err.code === "unsupported")
+          ? (sv ? "Arkivet stöds inte. Välj ZIP, 7z eller TAR.ZST." : "Unsupported archive. Select ZIP, 7z or TAR.ZST.")
+          : typeof err === "object" && err && "message" in err ? String((err as { message: unknown }).message) : String(err),
       });
       setView("operation");
     }
@@ -293,7 +320,7 @@ export function App() {
 
   const handleExtract = async (include: string[]) => {
     if (!listing) return;
-    const dest = preview ? "/data/restored" : await pickFolder();
+    const dest = android ? "picker" : preview ? "/data/restored" : await pickFolder();
     if (!dest) return;
     setOpState({
       status: "running",
@@ -376,7 +403,10 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={android ? "app-shell android" : "app-shell"}>
+      {reading && <div className="read-overlay" role="status"><div>
+        {sv ? "Läser filer…" : "Reading files…"}<progress />
+      </div></div>}
       <header className="app-header">
         <button className="brand" onClick={() => setView("start")}>
           <span className="brand-mark" aria-hidden="true">
@@ -396,12 +426,14 @@ export function App() {
             className={`nav-tab ${view === "start" ? "active" : ""}`}
             onClick={() => setView("start")}
           >
+            {android && <span><Icon name="folder" size={23} /></span>}
             {t.navStart}
           </button>
           <button
             className={`nav-tab ${view === "compress" ? "active" : ""}`}
             onClick={() => setView("compress")}
           >
+            {android && <span><Icon name="minimize" size={23} /></span>}
             {t.navCompress}
           </button>
           <button
@@ -412,6 +444,7 @@ export function App() {
               setView("archive");
             }}
           >
+            {android && <span><Icon name="archive" size={23} /></span>}
             {t.navArchive}
           </button>
         </nav>
@@ -445,7 +478,7 @@ export function App() {
             system={system}
             isPreview={preview}
             onCreate={() => setView("compress")}
-            onOpen={() => handleOpenArchive()}
+            onOpen={() => select(() => handleOpenArchive())}
             onPreviewCompress={() => setView("compress")}
             onPreviewArchive={() => {
               setListing(DEMO_LISTING);
@@ -463,8 +496,8 @@ export function App() {
             t={t}
             inputs={inputs}
             cpuCores={system.cpuCores}
-            onAddFiles={handleAddFiles}
-            onAddFolder={handleAddFolder}
+            onAddFiles={() => select(handleAddFiles)}
+            onAddFolder={() => select(handleAddFolder)}
             onRemoveInput={(p) =>
               setInputs((prev) => prev.filter((item) => item.path !== p))
             }

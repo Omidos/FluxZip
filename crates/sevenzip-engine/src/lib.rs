@@ -41,7 +41,7 @@ impl Default for SevenZipEngine {
 impl SevenZipEngine {
     pub fn new() -> Self {
         Self {
-            binary: locate_7z_binary(),
+            binary: if cfg!(target_os = "android") { None } else { locate_7z_binary() },
         }
     }
 

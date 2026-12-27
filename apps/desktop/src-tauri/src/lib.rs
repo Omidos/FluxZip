@@ -1,3 +1,6 @@
+#[cfg(target_os = "android")]
+mod android;
+
 use fluxzip_core::{
     ArchiveEngine, ArchiveFormat, ArchiveListing, CancelToken, CompressionSettings, ExtractOptions,
     HardwareInfo, OperationSummary, OverwritePolicy, ProgressEvent, detect_hardware,
@@ -93,6 +96,20 @@ fn get_system_info(state: State<'_, AppState>) -> SystemInfo {
 }
 
 #[tauri::command]
+async fn pick_documents(app: AppHandle, kind: String) -> Result<Vec<String>, CommandError> {
+    #[cfg(target_os = "android")]
+    return tauri::async_runtime::spawn_blocking(move || android::pick(&app, &kind))
+        .await
+        .map_err(|e| CommandError { code: "error".into(), message: e.to_string() })?
+        .map_err(map_err);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, kind);
+        Ok(Vec::new())
+    }
+}
+
+#[tauri::command]
 fn inspect_inputs(paths: Vec<String>) -> Vec<InputSummary> {
     let mut results = Vec::with_capacity(paths.len());
     for raw in paths {
@@ -148,6 +165,7 @@ async fn start_compress(
 
     let res = tauri::async_runtime::spawn_blocking(move || {
         let inputs: Vec<PathBuf> = request.inputs.into_iter().map(PathBuf::from).collect();
+        #[cfg(not(target_os = "android"))]
         let output = PathBuf::from(&request.output);
         let settings = CompressionSettings {
             format: request.format,
@@ -163,6 +181,9 @@ async fn start_compress(
         let cb = |ev: ProgressEvent| {
             let _ = app.emit("fluxzip:progress", &ev);
         };
+        #[cfg(target_os = "android")]
+        return android::compress(&app, &router, &inputs, &request.output, &settings, &token, &cb);
+        #[cfg(not(target_os = "android"))]
         router.compress(&inputs, &output, &settings, &token, Some(&cb))
     })
     .await
@@ -205,6 +226,9 @@ async fn start_extract(
         let cb = |ev: ProgressEvent| {
             let _ = app.emit("fluxzip:progress", &ev);
         };
+        #[cfg(target_os = "android")]
+        return android::extract(&app, &router, &archive, options, &token, &cb);
+        #[cfg(not(target_os = "android"))]
         router.extract(&archive, &options, &token, Some(&cb))
     })
     .await
@@ -228,6 +252,11 @@ async fn list_archive(
 ) -> Result<ArchiveListing, CommandError> {
     let router = state.router.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        if !matches!(fluxzip_core::detect_format(Path::new(&path)),
+            ArchiveFormat::Zip | ArchiveFormat::SevenZip | ArchiveFormat::TarZst) {
+            return Err(fluxzip_core::ArchiveError::Unsupported("ZIP, 7z, TAR.ZST".into()));
+        }
         router.list(Path::new(&path), password.as_deref().filter(|p| !p.is_empty()))
     })
     .await
@@ -294,12 +323,19 @@ pub fn run() {
         active_cancel: Arc::new(Mutex::new(None)),
     };
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_android_fs::init()).setup(|app| {
+        android::clean(app.handle());
+        Ok(())
+    });
+    builder
         .manage(state)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_system_info,
+            pick_documents,
             inspect_inputs,
             start_compress,
             start_extract,

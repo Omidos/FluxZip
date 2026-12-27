@@ -1,3 +1,4 @@
+import { android } from "../api";
 import { formatBytes, formatDuration, formatEta, formatSpeed } from "../format";
 import type { Messages } from "../i18n";
 import type { OperationSummary, ProgressEvent } from "../types";
@@ -54,20 +55,20 @@ export function OperationView({
               {state.status === "running"
                 ? state.progress.current_entry || "\u00a0"
                 : state.status === "done"
-                  ? state.summary.output_paths[0] || t.integrityOk
+                  ? (android ? state.summary.output_paths[0]?.split("/").pop() : state.summary.output_paths[0]) || t.integrityOk
                   : state.message}
             </p>
           </div>
-          <div className="op-percent mono">{Math.round(percent)}%</div>
+          {(!android || state.status !== "error") && <div className="op-percent mono">{Math.round(percent)}%</div>}
         </div>
 
-        <BlockGrid
+        {(!android || state.status !== "error") && <BlockGrid
           percent={percent}
           active={state.status === "running"}
           labelPending={t.blocksLegendPending}
           labelActive={t.blocksLegendActive}
           labelDone={t.blocksLegendDone}
-        />
+        />}
 
         {state.status === "running" && (
           <div className="stats-grid">

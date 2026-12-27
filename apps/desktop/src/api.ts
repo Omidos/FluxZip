@@ -18,11 +18,18 @@ export function isTauri(): boolean {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
 }
 
+export const android = isTauri() && /Android/i.test(navigator.userAgent);
+
+async function documents(kind: string) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string[]>("pick_documents", { kind });
+}
+
 export async function getSystemInfo(): Promise<SystemInfo> {
   if (!isTauri()) {
     const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
     return {
-      version: "0.2.0",
+      version: "0.2.1",
       cpuCores: cores,
       hasSevenzip: true,
       sevenzipPath: "/usr/bin/7z",
@@ -57,6 +64,7 @@ export async function inspectInputs(paths: string[]): Promise<InputSummary[]> {
 }
 
 export async function pickFiles(multiple = true, filters?: { name: string; extensions: string[] }[]): Promise<string[]> {
+  if (android) return documents(multiple ? "files" : "archive");
   if (!isTauri()) return [];
   const { open } = await import("@tauri-apps/plugin-dialog");
   const selected = await open({ multiple, directory: false, filters });
@@ -65,6 +73,7 @@ export async function pickFiles(multiple = true, filters?: { name: string; exten
 }
 
 export async function pickFolder(): Promise<string | null> {
+  if (android) return (await documents("folder"))[0] ?? null;
   if (!isTauri()) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
   const selected = await open({ multiple: false, directory: true });

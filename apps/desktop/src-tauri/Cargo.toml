@@ -1,6 +1,6 @@
 [package]
 name = "fluxzip-desktop"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "MIT"
 description = "FluxZip — Fast parallel ZIP/Zip64 & 7-Zip archive manager"
@@ -29,3 +29,7 @@ lto = "thin"
 codegen-units = 1
 opt-level = 3
 strip = "none"
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-android-fs = { version = "=31.0.1", default-features = false }
+tempfile = "3"
