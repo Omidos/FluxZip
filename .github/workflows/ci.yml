@@ -434,6 +434,6 @@ jobs:
           sha256sum * > SHA256SUMS.txt
       - name: Publish FluxZip v0.2.1
         run: |
-          gh release create v0.2.1 release-assets/* --target "$SOURCE_SHA" \
+          gh release create v0.2.1 release-assets/* --target "$GITHUB_SHA" \
             --title "FluxZip 0.2.1" \
             --notes "Android ARM64 uses the system document picker and built-in ZIP, 7z and TAR.ZST engines. Updated Material-style mobile navigation and readable errors. Android sideload builds use different signing certificates. Back up app-private files before removing a previous build if Android rejects the update. Also includes Windows x64, Linux x64 and universal macOS packages."
