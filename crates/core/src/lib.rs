@@ -12,3 +12,5 @@ pub use model::{
     ArchiveEntry, ArchiveFormat, ArchiveListing, BlockState, CompressionProfile,
     CompressionSettings, ExtractOptions, OperationSummary, OverwritePolicy, ProgressEvent,
 };
+
+pub mod safety;

@@ -689,6 +689,8 @@ pub fn compress_zip(
     };
 
     Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
         engine: "fluxzip-zip".to_string(),
         format: ArchiveFormat::Zip,
         files_count: total_files,

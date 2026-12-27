@@ -1,77 +1,69 @@
-name: Publish Release
-
+name: Publish Verified Release
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to create or update (e.g. v0.2.0)"
+        description: 'Release version (v0.4.0)'
         required: true
-        default: "v0.2.0"
+        default: 'v0.4.0'
         type: string
       run_id:
-        description: "CI workflow run ID containing the built artifacts"
+        description: 'Successful CI run ID containing the matching signed installers'
         required: true
         type: string
-
+      gui_verified:
+        description: 'Confirm installed GUI tests and reviewed platform limitations'
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: write
   actions: read
-
 jobs:
   publish:
-    name: Publish GitHub Release (${{ inputs.tag }})
+    if: inputs.gui_verified == true
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download artifacts & stage release assets
+      - uses: actions/checkout@v4
+      - name: Validate CI run and version
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          read -r SHA CONCLUSION BRANCH < <(gh run view "$RUN_ID" --json headSha,conclusion,headBranch --jq '[.headSha,.conclusion,.headBranch]|@tsv')
+          test "$CONCLUSION" = success
+          test "$BRANCH" = main
+          git fetch origin "$SHA"
+          VERSION=$(git show "$SHA:apps/desktop/package.json" | jq -r .version)
+          test "$TAG" = "v$VERSION"
+          echo "RELEASE_SHA=$SHA" >> "$GITHUB_ENV"
+      - name: Verify and stage matching installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG: ${{ inputs.tag }}
         run: |
           mkdir -p raw release-assets
-          gh run download "${{ inputs.run_id }}" -D raw
-          find raw -type f \
-            ! -name 'SHA256SUMS.txt' \
-            ! -name '*.idsig' \
-            -exec cp {} release-assets/ \;
-          ls -lh release-assets/
-          (cd release-assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
-
-      - name: Publish GitHub Release
+          gh run download "$RUN_ID" -D raw
+          for package in fluxzip-android-arm64 fluxzip-linux-x64 fluxzip-windows-x64-per-user fluxzip-macos-universal; do
+            (cd "raw/$package" && sha256sum -c SHA256SUMS.txt)
+          done
+          test -f "raw/fluxzip-android-arm64/fluxzip-${TAG#v}-android-arm64.apk"
+          find raw -type f ! -name SHA256SUMS.txt ! -name '*.idsig' -exec cp {} release-assets/ \;
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+      - name: Publish new release (no overwrite)
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
         run: |
-          TAG="${{ inputs.tag }}"
-          cat <<EOF > release-notes.md
-          ## FluxZip $TAG
-
-          Blixtsnabb parallell ZIP/Zip64, flertrådad Zstandard (\`.tar.zst\`) och 7-Zip-stöd byggd i **Rust + Tauri 2** (svenska/engelska, ljust/mörkt tema, animerad 64-cellers BlockGrid).
-
-          ### Nyheter i $TAG
-          - **SIMD \`libdeflate\` parallell ZIP-motor** — egen ren Rust RFC 1951 \`BFINAL\`-stripper + sync-flush med 100 % standard-ZIP kompatibel med Zipflare, 7-Zip och \`unzip\`.
-          - **3-stegs överlappande I/O-pipeline** — snabb komprimering och uppackning med låg minnesförbrukning.
-          - **Inbyggd ren Rust \`.7z\`-motor (\`sevenz-rust2\`)** — AES-256 + header-kryptering direkt utan extern \`7z\`-binär (används automatiskt på Android, macOS och system utan \`7z\`).
-          - **Android ARM64-app (\`.apk\`)** — release-optimerad, \`zipalign\`:ad och signerad för sideloading, med responsiv mobil-UI.
-          - **macOS Universal (\`.dmg\` + CLI)** — en enda binär för både Apple Silicon (M1–M4) och Intel.
-          - **Per-user Windows-installation (NSIS)** — installeras i \`%LOCALAPPDATA%\\FluxZip\` **utan administratörsrättigheter/UAC**.
-          - **AV-vänliga byggen** — ingen UPX/packers, komplett PE-metadata, \`CREATE_NO_WINDOW\`, kombinerad \`SHA256SUMS.txt\` och GitHub Build Provenance Attestations.
-
-          ### Installation
-          - **Windows x64 (GUI):** Dubbelklicka på \`FluxZip_*.exe\` (per-user, ingen admin/UAC krävs).
-          - **macOS Universal (Apple Silicon + Intel):** Öppna \`.dmg\` och dra **FluxZip** till *Applications*. Ad-hoc signerad: högerklicka → **Öppna** första gången (eller \`xattr -cr /Applications/FluxZip.app\`).
-          - **Linux x64:** \`sudo apt install ./FluxZip_*_amd64.deb\`
-          - **Android ARM64:** Aktivera *Installera okända appar* och öppna \`fluxzip-*-android-arm64.apk\`.
-
-          Verifiera integritet med \`SHA256SUMS.txt\`.
-          EOF
-
+          git show "$RELEASE_SHA:docs/RELEASE-${TAG#v}.md" > release-notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --notes-file release-notes.md
-          else
-            gh release create "$TAG" release-assets/* \
-              --target main \
-              --title "FluxZip $TAG — Windows, macOS, Linux & Android" \
-              --notes-file release-notes.md
+            echo 'Release exists; refusing to replace assets.' >&2
+            exit 1
           fi
+          gh release create "$TAG" --target "$RELEASE_SHA" release-assets/* \
+            --title "FluxZip $TAG — Windows, macOS, Linux & Android" \
+            --notes-file release-notes.md

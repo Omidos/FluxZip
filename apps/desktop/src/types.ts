@@ -48,6 +48,7 @@ export interface InputSummary {
   isDir: boolean;
   sizeBytes: number;
   fileCount: number;
+  modified?: string | null;
 }
 
 export interface ArchiveEntry {
@@ -92,6 +93,8 @@ export interface OperationSummary {
   engine: string;
   format: ArchiveFormat;
   files_count: number;
+  directories_count?: number | null;
+  destination_dir?: string | null;
   input_bytes: number;
   output_bytes: number;
   elapsed_ms: number;
@@ -104,6 +107,7 @@ export interface CompressRequest {
   inputs: string[];
   output: string;
   downloads?: boolean;
+  destination?: string;
   format: ArchiveFormat;
   level: number;
   threads: number;

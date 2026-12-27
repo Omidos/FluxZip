@@ -8,12 +8,20 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 
 [![CI & Build](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml/badge.svg)](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.2.0-0d9488)
+![Version](https://img.shields.io/badge/version-0.4.0-0d9488)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-informational)
 
 </div>
 
-## Screenshots
+## v0.4.0 (development and verification)
+
+- Desktop archive destinations use the chosen absolute location; filenames without a directory default to the user's Downloads or home folder, not the current working directory.
+- Optional Android all-files access is explained before opening Android Settings; the system picker remains available without it. Android 11+ restricts selecting the Download root in SAF.
+- ZIP/Zip64, 7z and TAR.ZST work with native Rust engines. Desktop builds can additionally package official 7-Zip 26.06 as separate, checksum-verified resources, so the end user need not install it. See [notices](THIRD-PARTY-NOTICES.txt).
+- Verification status is recorded in [TESTING.md](docs/TESTING.md); builds are not automatically published as releases. [Android signing setup](docs/SIGNING.md#android--one-persistent-signing-key) must be configured before a signed release.
+- [Reproducible CLI reference comparison](benchmarks/REFERENCE-0.4.0-cli.json), with source and SHA-256 verification. Reference timings are not device performance predictions.
+
+## Historical screenshots (v0.2.x)
 
 <table>
 <tr>
@@ -120,10 +128,10 @@ fluxzip --json compress data.sqlite -o backup.zip
 ## Downloads (Windows, macOS, Linux & Android)
 
 Download pre-built installers from **[GitHub Releases](https://github.com/Omidos/FluxZip/releases/latest)** (bleeding-edge builds are also uploaded on every push to `main` in **GitHub Actions**):
-- `fluxzip-windows-x64-per-user` — Windows per-user NSIS installer (`FluxZip_0.2.0_x64-setup.exe`, **2.72 MiB**, installs in `%LOCALAPPDATA%\FluxZip` without admin rights), standalone `fluxzip-windows-x64.exe` CLI (3.10 MiB), and `SHA256SUMS.txt`.
+- `fluxzip-windows-x64-per-user` — Windows per-user NSIS installer (`FluxZip_<version>_x64-setup.exe`, **2.72 MiB**, installs in `%LOCALAPPDATA%\FluxZip` without admin rights), standalone `fluxzip-windows-x64.exe` CLI (3.10 MiB), and `SHA256SUMS.txt`.
 - `fluxzip-macos-universal` — Universal macOS `.dmg` (Apple Silicon M1–M4 + Intel), universal `fluxzip-macos-universal` CLI, and `SHA256SUMS.txt`. *(Ad-hoc signed build: on first launch, right-click `FluxZip.app` → **Open**, or run `xattr -cr /Applications/FluxZip.app`.)*
-- `fluxzip-linux-x64` — Debian/Ubuntu `.deb` (`FluxZip_0.2.0_amd64.deb`, **5.51 MiB**), standalone `fluxzip-linux-x64` CLI (3.36 MiB), and `SHA256SUMS.txt`.
-- `fluxzip-android-arm64` — Android ARM64 `.apk` (`fluxzip-0.2.0-android-arm64.apk`, **15.70 MiB**, release-optimized & signed for sideloading) and `SHA256SUMS.txt`. Powered by the same Rust engine with pure-Rust `.7z` (`sevenz-rust2`), parallel `.zip`, and `.tar.zst`. Enable *Install unknown apps* on your phone to install the APK.
+- `fluxzip-linux-x64` — Debian/Ubuntu `.deb` (`FluxZip_<version>_amd64.deb`, **5.51 MiB**), standalone `fluxzip-linux-x64` CLI (3.36 MiB), and `SHA256SUMS.txt`.
+- `fluxzip-android-arm64` — Android ARM64 `.apk` (`fluxzip-<version>-android-arm64.apk`, **15.70 MiB**, release-optimized & signed for sideloading) and `SHA256SUMS.txt`. Powered by the same Rust engine with pure-Rust `.7z` (`sevenz-rust2`), parallel `.zip`, and `.tar.zst`. Enable *Install unknown apps* on your phone to install the APK.
 
 ## Development
 
@@ -132,14 +140,16 @@ cargo build -p fluxzip-cli
 cargo test --workspace
 cargo build --release -p fluxzip-cli
 
+python3 scripts/prepare-7zip.py  # desktop build, optional extra formats
 cd apps/desktop
 npm install && npm run build
-npx tauri build --bundles deb                              # Linux
-npx tauri build --bundles nsis                             # Windows (per-user)
-npx tauri build --target universal-apple-darwin --bundles dmg  # macOS (Universal)
+npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb                              # Linux
+npx tauri build --config src-tauri/tauri-sidecar.json --bundles nsis                             # Windows (per-user)
+npx tauri build --config src-tauri/tauri-sidecar.json --target universal-apple-darwin --bundles dmg  # macOS (Universal)
 
 # Android (requires ANDROID_HOME, NDK_HOME, Java 17, rustup target aarch64-linux-android)
 npx tauri android init --ci
+python3 src-tauri/android-support/prepare.py
 npx tauri android build --apk --target aarch64
 ```
 

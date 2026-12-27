@@ -90,15 +90,43 @@ jobs:
         working-directory: apps/desktop
         run: |
           npm ci
-          npx tauri build --bundles deb
+          python3 ../../scripts/prepare-7zip.py
+          npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb
 
       - name: Stage artifacts & SHA256SUMS
         run: |
           mkdir -p dist-linux
           cp target/release/fluxzip dist-linux/fluxzip-linux-x64
           cp apps/desktop/src-tauri/target/release/bundle/deb/*.deb dist-linux/
+          VERSION=$(node -p "require('./apps/desktop/package.json').version")
+          mkdir -p portable
+          dpkg-deb -x dist-linux/*.deb portable
+          printf '#!/bin/sh\nDIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$DIR/usr/bin/fluxzip-desktop" "$@"\n' > portable/FluxZip.sh
+          chmod +x portable/FluxZip.sh
+          tar -czf "dist-linux/fluxzip-$VERSION-linux-x64-portable.tar.gz" -C portable .
           cd dist-linux && sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      - name: Install Linux package and native GUI test tools
+        run: |
+          sudo apt-get install -y -qq webkit2gtk-driver xvfb xauth weston dbus-x11
+          sudo apt-get install -y ./dist-linux/*.deb
+          cargo install tauri-driver --locked
+          test -x /usr/bin/fluxzip-desktop
+      - name: Installed Linux GUI (X11)
+        env:
+          GDK_BACKEND: x11
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: xvfb-run -a dbus-run-session -- python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop
+      - name: Installed Linux GUI (Wayland)
+        env:
+          GDK_BACKEND: wayland
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/fluxzip-wayland"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          export WAYLAND_DISPLAY=fluxzip-test
+          dbus-run-session -- sh -c 'weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 --no-config > "$RUNNER_TEMP/weston.log" 2>&1 & pid=$!; trap "kill $pid" EXIT; for i in $(seq 1 50); do test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break; sleep .2; done; test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop'
 
       - name: Attest build provenance
         if: github.event_name != 'pull_request'
@@ -107,6 +135,7 @@ jobs:
           subject-path: dist-linux/*
 
       - name: Upload Linux artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fluxzip-linux-x64
@@ -142,7 +171,8 @@ jobs:
         working-directory: apps/desktop
         run: |
           npm ci
-          npx tauri build --bundles nsis
+          python ../../scripts/prepare-7zip.py
+          npx tauri build --config src-tauri/tauri-sidecar.json --bundles nsis
 
       - name: Stage artifacts
         shell: pwsh
@@ -248,9 +278,13 @@ jobs:
         run: |
           npm ci
           npx tauri android init --ci
+          python3 src-tauri/android-support/prepare.py
           npx tauri android build --apk --target aarch64
 
       - name: Align, sign, stage APK & SHA256SUMS
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           mkdir -p dist-android
           APK="$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)"
@@ -267,24 +301,25 @@ jobs:
             echo "zipalign/apksigner not found in $BUILD_TOOLS" >&2
             exit 1
           fi
+          VERSION=$(node -p "require('./apps/desktop/package.json').version")
           KEYSTORE="$RUNNER_TEMP/fluxzip-sideload.jks"
           ALIGNED="$RUNNER_TEMP/aligned.apk"
-          keytool -genkeypair -v -keystore "$KEYSTORE" -alias fluxzip \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass fluxzip -keypass fluxzip \
-            -dname "CN=FluxZip, O=Omidos, C=SE"
+          trap 'rm -f "$KEYSTORE" "$ALIGNED"' EXIT
           "$BUILD_TOOLS/zipalign" -P 16 -f 4 "$APK" "$ALIGNED"
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks "$KEYSTORE" \
-            --ks-key-alias fluxzip \
-            --ks-pass pass:fluxzip \
-            --key-pass pass:fluxzip \
-            --out dist-android/fluxzip-0.3.0-android-arm64.apk \
-            "$ALIGNED"
-          rm -f "$KEYSTORE" "$ALIGNED"
-          "$BUILD_TOOLS/apksigner" verify --print-certs dist-android/fluxzip-0.3.0-android-arm64.apk
+          if [ -n "$ANDROID_KEYSTORE_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            umask 077
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
+            "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias fluxzip \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --out "dist-android/fluxzip-$VERSION-android-arm64.apk" "$ALIGNED"
+            "$BUILD_TOOLS/apksigner" verify --print-certs "dist-android/fluxzip-$VERSION-android-arm64.apk"
+          else
+            # Test builds may be unsigned, but the release job refuses them.
+            echo '::warning::Persistent Android signing secrets are not configured. This APK must be signed before installation.'
+            cp "$ALIGNED" "dist-android/fluxzip-$VERSION-android-arm64-unsigned.apk"
+          fi
           unzip -Z1 dist-android/*.apk | grep -E '^lib/arm64-v8a/lib[^/]+[.]so$'
-          ls -lh dist-android/fluxzip-0.3.0-android-arm64.apk
+          ls -lh dist-android/*.apk
           cd dist-android && sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -339,7 +374,8 @@ jobs:
         working-directory: apps/desktop
         run: |
           npm ci
-          npx tauri build --target universal-apple-darwin --bundles dmg
+          python3 ../../scripts/prepare-7zip.py
+          npx tauri build --config src-tauri/tauri-sidecar.json --target universal-apple-darwin --bundles dmg
 
       - name: Stage .dmg & SHA256SUMS
         run: |
@@ -360,40 +396,3 @@ jobs:
           name: fluxzip-macos-universal
           path: dist-macos/*
           retention-days: 30
-
-  release:
-    name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Release FluxZip v0.3.0')
-    env:
-      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.0' }}
-    needs: [test, build-linux, build-windows, build-android, build-macos]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: raw
-
-      - name: Stage release assets & combined SHA256SUMS
-        run: |
-          for package in fluxzip-android-arm64 fluxzip-linux-x64 fluxzip-windows-x64-per-user fluxzip-macos-universal; do
-            (cd "raw/$package" && sha256sum -c SHA256SUMS.txt)
-          done
-          mkdir -p release-assets
-          find raw -type f \
-            ! -name 'SHA256SUMS.txt' \
-            ! -name '*.idsig' \
-            -exec cp {} release-assets/ \;
-          ls -lh release-assets/
-          (cd release-assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
-
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" release-assets/* \
-            --title "FluxZip $RELEASE_TAG — Windows, macOS, Linux & Android" \
-            --notes "Step-by-step archive creation, searchable file browser, and ZIP reference timings. Android 10+ can save and extract in Downloads without selecting a folder. The file browser uses Android-selected folders. On Android 11+ select files in Downloads individually or choose a subfolder. Sideload builds use different signing certificates. Save any app-private data before removing an older APK if Android rejects the update."

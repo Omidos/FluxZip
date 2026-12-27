@@ -117,20 +117,5 @@ pub fn encode_winzip_aes_extra(actual_method: u16) -> Vec<u8> {
 
 /// Sanitize a ZIP entry path to prevent Zip Slip directory traversal.
 pub fn sanitize_entry_path(raw: &str) -> Option<std::path::PathBuf> {
-    let normalized = raw.replace('\\', "/");
-    let mut out = std::path::PathBuf::new();
-    for comp in normalized.split('/') {
-        if comp.is_empty() || comp == "." {
-            continue;
-        }
-        if comp == ".." {
-            return None;
-        }
-        // Reject drive letters like "C:"
-        if comp.contains(':') {
-            return None;
-        }
-        out.push(comp);
-    }
-    Some(out)
+    fluxzip_core::safety::safe_archive_path(raw).ok()
 }

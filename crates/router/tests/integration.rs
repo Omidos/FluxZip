@@ -442,3 +442,99 @@ fn corrupt_archive_and_cli_exit_codes() {
     let stdout_ok = String::from_utf8_lossy(&out_ok.stdout);
     assert!(stdout_ok.contains("\"event\":\"done\""));
 }
+
+#[test]
+fn router_refuses_existing_files_and_leaves_existing_bytes_intact() {
+    let scratch = tempdir().unwrap();
+    let src = scratch.path().join("original.txt");
+    fs::write(&src, b"new data").unwrap();
+    let archive = scratch.path().join("archive.zip");
+    let router = FluxZipRouter::new();
+    let opts = CompressionSettings::default();
+    router.compress(&[src.clone()], &archive, &opts, &CancelToken::new(),None).unwrap();
+    let original_archive = fs::read(&archive).unwrap();
+    fs::write(&src,b"updated data").unwrap();
+    assert!(matches!(router.compress(&[src], &archive, &opts, &CancelToken::new(),None),Err(ArchiveError::AlreadyExists(_))));
+    assert_eq!(fs::read(&archive).unwrap(),original_archive);
+    let dst = scratch.path().join("out");
+    fs::create_dir(&dst).unwrap();
+    fs::write(dst.join("original.txt"),b"keep").unwrap();
+    assert!(matches!(router.extract(&archive,&make_extract_opts(dst.clone(),None),&CancelToken::new(),None),Err(ArchiveError::AlreadyExists(_))));
+    assert_eq!(fs::read(dst.join("original.txt")).unwrap(),b"keep");
+    assert_eq!(fs::read_dir(dst).unwrap().count(),1);
+}
+
+#[cfg(unix)]
+#[test]
+fn router_never_follows_archive_destination_symlinks_or_input_links() {
+    use std::os::unix::fs::symlink;
+    let scratch = tempdir().unwrap();
+    let folder = scratch.path().join("input");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("test.txt"), b"new").unwrap();
+    let archive = scratch.path().join("archive.zip");
+    let router = FluxZipRouter::new();
+    router.compress(&[folder.clone()],&archive,&CompressionSettings::default(),&CancelToken::new(),None).unwrap();
+    let dst = scratch.path().join("out");
+    let external = scratch.path().join("outside");
+    fs::create_dir(&dst).unwrap(); fs::create_dir(&external).unwrap();
+    fs::write(external.join("test.txt"),b"keep").unwrap();
+    symlink(&external,dst.join("input")).unwrap();
+    let mut options = make_extract_opts(dst,None); options.overwrite = OverwritePolicy::Overwrite;
+    assert!(router.extract(&archive,&options,&CancelToken::new(),None).is_err());
+    assert_eq!(fs::read(external.join("test.txt")).unwrap(),b"keep");
+    symlink(external.join("test.txt"),folder.join("link")).unwrap();
+    assert!(router.compress(&[folder],&scratch.path().join("bad.zip"),&CompressionSettings::default(),&CancelToken::new(),None).is_err());
+    assert!(!scratch.path().join("bad.zip").exists());
+}
+
+#[test]
+fn corrupt_zip_paths_and_oversized_entries_do_not_publish() {
+    let scratch = tempdir().unwrap();
+    let src = scratch.path().join("okay.txt");
+    fs::write(&src, b"small content").unwrap();
+    let archive = scratch.path().join("archive.zip");
+    let router = FluxZipRouter::new();
+    router.compress(&[src], &archive, &CompressionSettings::default(), &CancelToken::new(),None).unwrap();
+    let zip = fs::read(&archive).unwrap();
+    let central = zip.windows(4).position(|w| w == [0x50,0x4b,0x01,0x02]).unwrap();
+    let mut traversal = zip.clone();
+    traversal[central+46..central+54].copy_from_slice(b"../x.txt");
+    let bad = scratch.path().join("traversal.zip");
+    fs::write(&bad, traversal).unwrap();
+    let out = scratch.path().join("out");
+    assert!(router.extract(&bad,&make_extract_opts(out.clone(),None),&CancelToken::new(),None).is_err());
+    assert!(!scratch.path().join("x.txt").exists());
+    let mut oversized = zip.clone();
+    oversized[central+24..central+28].copy_from_slice(&0xF0000000u32.to_le_bytes());
+    let bad = scratch.path().join("oversized.zip");
+    fs::write(&bad, oversized).unwrap();
+    assert!(router.extract(&bad,&make_extract_opts(out.clone(),None),&CancelToken::new(),None).is_err());
+    let mut undersized=zip;
+    undersized[central+24..central+28].copy_from_slice(&1u32.to_le_bytes());
+    let bad = scratch.path().join("undersized.zip");
+    fs::write(&bad,undersized).unwrap();
+    assert!(router.extract(&bad,&make_extract_opts(out.clone(),None),&CancelToken::new(),None).is_err());
+    assert_eq!(fs::read_dir(out).unwrap().count(),0);
+}
+
+#[test]
+fn router_7z_folder_roundtrip_counts_and_merges_empty_directories() {
+    let scratch=tempdir().unwrap();
+    let input=scratch.path().join("folder");
+    fs::create_dir_all(input.join("empty")).unwrap();
+    fs::write(input.join("hello à 😊.txt"),b"nordic").unwrap();
+    fs::write(input.join("second.txt"),b"again").unwrap();
+    let router=FluxZipRouter::new();
+    let archive=scratch.path().join("data.7z");
+    let summary=router.compress(&[input],&archive,&CompressionSettings {format: ArchiveFormat::SevenZip,..Default::default()},&CancelToken::new(),None).unwrap();
+    assert_eq!(summary.files_count,2);
+    let listing=router.list(&archive,None).unwrap();
+    assert!(listing.entries.iter().any(|e| e.is_dir && e.path.trim_end_matches('/') == "folder/empty"));
+    let out=scratch.path().join("out");
+    fs::create_dir_all(out.join("folder/empty")).unwrap();
+    let summary=router.extract(&archive,&make_extract_opts(out.clone(),None),&CancelToken::new(),None).unwrap();
+    assert_eq!(summary.files_count,2);
+    assert_eq!(summary.output_bytes,11);
+    assert_eq!(fs::read(out.join("folder/hello à 😊.txt")).unwrap(),b"nordic");
+}

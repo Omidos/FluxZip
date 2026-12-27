@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Comparison } from "./Comparison";
-import { android } from "../api";
+import { android, isTauri } from "../api";
 import { formatBytes, formatDuration, formatEta, formatSpeed } from "../format";
 import type { Messages } from "../i18n";
 import type { OperationSummary, ProgressEvent } from "../types";
@@ -8,7 +9,7 @@ import { Icon } from "./Icon";
 
 export type OperationState =
   | { status: "running"; mode: "compress" | "extract" | "test"; progress: ProgressEvent }
-  | { status: "done"; mode: "compress" | "extract" | "test"; summary: OperationSummary }
+  | { status: "done"; mode: "compress" | "extract" | "test"; summary: OperationSummary; partial?:boolean }
   | { status: "error"; mode: "compress" | "extract" | "test"; message: string; cancelled?: boolean };
 
 interface OperationViewProps {
@@ -18,6 +19,8 @@ interface OperationViewProps {
   onCancel: () => void;
   onDone: () => void;
   onOpenArchive?: (path: string) => void;
+  onOpenDestination?: (path:string, isArchive:boolean)=>Promise<void>;
+  onBrowseDestination?: (path:string)=>void;
 }
 
 export function OperationView({
@@ -27,7 +30,13 @@ export function OperationView({
   onCancel,
   onDone,
   onOpenArchive,
+  onOpenDestination,
+  onBrowseDestination,
 }: OperationViewProps) {
+  const [openError,setOpenError] = useState("");
+  const androidPath=state.status==="done"&&android?state.summary.output_paths[0]||"":"";
+  const androidDirect=androidPath.startsWith("/");
+  const androidFolder=state.mode==="compress"?androidPath.slice(0,androidPath.lastIndexOf("/")):androidPath;
   const title =
     state.status === "done"
       ? t.opDone
@@ -58,14 +67,14 @@ export function OperationView({
               {state.status === "running"
                 ? state.progress.current_entry || "\u00a0"
                 : state.status === "done"
-                  ? (android && state.mode === "compress" ? state.summary.output_paths[0]?.split("/").pop() : state.summary.output_paths[0]) || t.integrityOk
+                  ? state.summary.output_paths[0] || t.integrityOk
                   : state.message}
             </p>
           </div>
           {(!android || state.status !== "error") && <div className="op-percent mono">{Math.round(percent)}%</div>}
         </div>
 
-        {(!android || state.status === "running") && <BlockGrid
+        {state.status === "running" && <BlockGrid
           percent={percent}
           active={state.status === "running"}
           labelPending={t.blocksLegendPending}
@@ -100,36 +109,30 @@ export function OperationView({
           </div>
         )}
 
-        {state.status === "done" && (
-          <div className="stats-grid">
-            <div className="stat-box">
-              <span className="stat-label">{t.elapsedLabel}</span>
-              <span className="stat-value mono">
-                {formatDuration(state.summary.elapsed_ms)}
-              </span>
-            </div>
-            <div className="stat-box">
-              <span className="stat-label">{t.speedLabel}</span>
-              <span className="stat-value mono">
-                {formatSpeed(state.summary.speed_bytes_per_sec)}
-              </span>
-            </div>
-            <div className="stat-box">
-              <span className="stat-label">{t.sizeResultLabel}</span>
-              <span className="stat-value mono">
-                {formatBytes(state.summary.output_bytes)}
-              </span>
-            </div>
-            <div className="stat-box">
-              <span className="stat-label">{t.ratioLabel}</span>
-              <span className="stat-value mono">
-                {state.summary.ratio_percent.toFixed(1)}%
-              </span>
-            </div>
-          </div>
-        )}
+        {state.status === "done" && (() => {
+          const result = state.summary;
+          const original = state.mode === "extract" ? result.output_bytes : result.input_bytes;
+          const packed = state.mode === "extract" ? result.input_bytes : result.output_bytes;
+          const saved = original-packed;
+          const stats:[string,string][] = [
+            [sv?"Total tid":"Elapsed",formatDuration(result.elapsed_ms)],
+            [sv?"Genomsnittlig hastighet":"Average speed",formatSpeed(result.speed_bytes_per_sec)],
+            [state.mode==="extract"?(sv?"Arkivstorlek":"Archive size"):(sv?"Ursprunglig storlek":"Original size"),formatBytes(result.input_bytes)],
+            [state.mode==="extract"?(sv?"Uppackad storlek":"Extracted size"):(sv?"Slutlig storlek":"Final size"),formatBytes(result.output_bytes)],
+            [sv?"Filer":"Files",result.files_count.toLocaleString()],
+            [sv?"Mappar":"Folders",result.directories_count?.toLocaleString()??"—"],
+          ];
+          if(state.mode!=="test"&&!state.partial){
+            stats.push([sv?"Sparat utrymme i arkivet":"Space saved in archive",(saved<0?"−":"")+formatBytes(Math.abs(saved))]);
+            stats.push([sv?"Komprimeringsgrad (packad/original)":"Compression ratio (packed/original)",original>0?`${(packed/original*100).toFixed(1)}%`:"—"]);
+          }
+          return <div className="stats-grid result-stats">{stats.map(([label,value])=><div className="stat-box" key={label}>
+            <span className="stat-label">{label}</span><span className="stat-value mono">{value}</span>
+          </div>)}</div>;
+        })()}
 
         {state.status === "done" && state.mode !== "test" && <Comparison sv={sv} summary={state.summary} extract={state.mode === "extract"}/>}
+        {openError && <p role="alert" className="error-text">{openError}</p>}
         <div className="op-actions">
           {state.status === "running" ? (
             <button className="btn secondary" onClick={onCancel}>
@@ -142,16 +145,22 @@ export function OperationView({
                 <Icon name="arrowLeft" size={16} />
                 {t.doneBackBtn}
               </button>
+              {state.status === "done" && state.mode !== "test" && isTauri() && !android && (state.summary.destination_dir || state.summary.output_paths[0]) && onOpenDestination &&
+                <button className="btn secondary" onClick={()=>{setOpenError("");onOpenDestination(state.summary.destination_dir || state.summary.output_paths[0],!state.summary.destination_dir).catch(e=>setOpenError(String(e)));}}>
+                  <Icon name="folder"/>{sv?"Öppna destinationsmapp":"Open destination"}
+                </button>}
+              {state.status === "done" && androidDirect && androidFolder && state.mode!=="test" && onBrowseDestination &&
+                <button className="btn secondary" onClick={()=>onBrowseDestination(androidFolder)}><Icon name="folder"/>{sv?"Öppna destinationsmapp":"Open destination"}</button>}
               {state.status === "done" &&
                 state.mode === "compress" &&
                 state.summary.output_paths[0] &&
                 onOpenArchive && (
                   <button
                     className="btn primary"
-                    onClick={() => onOpenArchive(state.summary.output_paths[0])}
+                    onClick={() => onOpenArchive(android && !androidDirect ? "" : state.summary.output_paths[0])}
                   >
                     <Icon name="archive" size={16} />
-                    {t.openArchiveResult}
+                    {android&&!androidDirect?t.openArchive:t.openArchiveResult}
                   </button>
                 )}
             </>

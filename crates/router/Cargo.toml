@@ -9,5 +9,6 @@ fluxzip-core.workspace = true
 fluxzip-zip-engine.workspace = true
 fluxzip-sevenzip-engine.workspace = true
 
-[dev-dependencies]
 tempfile.workspace = true
+walkdir.workspace = true
+fs2 = "0.4"

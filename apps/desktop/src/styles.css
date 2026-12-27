@@ -2,33 +2,33 @@
 :root {
   color-scheme: light dark;
 
-  --bg: light-dark(#f6f7f9, #0d1117);
-  --surface: light-dark(#ffffff, #161b22);
-  --surface-muted: light-dark(#eef1f5, #1f2630);
-  --surface-hover: light-dark(#f0f4f8, #242c37);
-  --border: light-dark(#d8dee6, #2d3642);
-  --border-strong: light-dark(#b9c3d0, #424f61);
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-muted: #eef1f5;
+  --surface-hover: #f0f4f8;
+  --border: #d8dee6;
+  --border-strong: #b9c3d0;
 
-  --text: light-dark(#0f172a, #e6edf3);
-  --text-muted: light-dark(#475569, #9aa6b8);
-  --text-subtle: light-dark(#64748b, #7d899b);
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-subtle: #64748b;
 
   --teal: #0d9488;
-  --teal-bright: light-dark(#0f766e, #2dd4bf);
-  --teal-bg: light-dark(#ccfbf1, rgba(20, 184, 166, 0.16));
+  --teal-bright: #0f766e;
+  --teal-bg: #ccfbf1;
   --amber: #d97706;
-  --amber-bright: light-dark(#b45309, #fbbf24);
-  --amber-bg: light-dark(#fef3c7, rgba(245, 158, 11, 0.16));
+  --amber-bright: #b45309;
+  --amber-bg: #fef3c7;
 
-  --accent: light-dark(#0f766e, #14b8a6);
-  --accent-hover: light-dark(#0d655e, #2dd4bf);
-  --accent-fg: light-dark(#ffffff, #042f2e);
+  --accent: #0f766e;
+  --accent-hover: #0d655e;
+  --accent-fg: #ffffff;
 
-  --shadow-sm: light-dark(0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(0, 0, 0, 0.35));
-  --shadow-md: light-dark(0 8px 24px rgba(15, 23, 42, 0.07), 0 8px 24px rgba(0, 0, 0, 0.45));
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.07);
 
-  --scrollbar-track: light-dark(#eceff3, #11161d);
-  --scrollbar-thumb: light-dark(#94a3b8, #4b5563);
+  --scrollbar-track: #eceff3;
+  --scrollbar-thumb: #94a3b8;
 
   accent-color: var(--teal);
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
@@ -1221,14 +1221,14 @@ select {
 
 /* Material 3 surfaces and navigation, scoped to the Android WebView. */
 .android {
-  --bg: light-dark(#f5fbf8,#0e1513);
-  --surface: light-dark(#fff,#19211f);
-  --surface-muted: light-dark(#e6efeb,#232d29);
-  --accent: light-dark(#006b5e,#77daca);
-  --accent-fg: light-dark(#fff,#00382f);
-  --teal-bg: light-dark(#b4f1e4,#154e46);
-  --text: light-dark(#171d1b,#dce5e1);
-  --text-muted: light-dark(#414945,#becac5);
+  --bg: #f5fbf8;
+  --surface: #fff;
+  --surface-muted: #e6efeb;
+  --accent: #006b5e;
+  --accent-fg: #fff;
+  --teal-bg: #b4f1e4;
+  --text: #171d1b;
+  --text-muted: #414945;
   font-family: Roboto, system-ui, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -1336,3 +1336,200 @@ select {
   .file-dialog button {min-height:48px}
   .review .card-header {flex-wrap:wrap}
 }
+
+/* Explicit color values work on older WebKitGTK as well as modern Chromium. */
+:root[data-theme="dark"] {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-muted: #1f2630;
+  --surface-hover: #242c37;
+  --border: #2d3642;
+  --border-strong: #424f61;
+  --text: #e6edf3;
+  --text-muted: #9aa6b8;
+  --text-subtle: #7d899b;
+  --teal-bright: #2dd4bf;
+  --teal-bg: rgba(20, 184, 166, 0.16);
+  --amber-bright: #fbbf24;
+  --amber-bg: rgba(245, 158, 11, 0.16);
+  --accent: #14b8a6;
+  --accent-hover: #2dd4bf;
+  --accent-fg: #042f2e;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --scrollbar-track: #11161d;
+  --scrollbar-thumb: #4b5563;
+}
+:root[data-theme="dark"] .android {
+  --bg: #0e1513;
+  --surface: #19211f;
+  --surface-muted: #232d29;
+  --accent: #77daca;
+  --accent-fg: #00382f;
+  --teal-bg: #154e46;
+  --text: #dce5e1;
+  --text-muted: #becac5;
+}
+@media(prefers-color-scheme:dark) {
+:root:not([data-theme="light"]) {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-muted: #1f2630;
+  --surface-hover: #242c37;
+  --border: #2d3642;
+  --border-strong: #424f61;
+  --text: #e6edf3;
+  --text-muted: #9aa6b8;
+  --text-subtle: #7d899b;
+  --teal-bright: #2dd4bf;
+  --teal-bg: rgba(20, 184, 166, 0.16);
+  --amber-bright: #fbbf24;
+  --amber-bg: rgba(245, 158, 11, 0.16);
+  --accent: #14b8a6;
+  --accent-hover: #2dd4bf;
+  --accent-fg: #042f2e;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --scrollbar-track: #11161d;
+  --scrollbar-thumb: #4b5563;
+}
+:root:not([data-theme="light"]) .android {
+  --bg: #0e1513;
+  --surface: #19211f;
+  --surface-muted: #232d29;
+  --accent: #77daca;
+  --accent-fg: #00382f;
+  --teal-bg: #154e46;
+  --text: #dce5e1;
+  --text-muted: #becac5;
+}
+}
+
+/* Native-sized shell, bounded content region and always-visible workflow actions. */
+html,body,#root {height:100%; overflow:hidden}
+.app-shell {height:100%;min-height:0;position:relative}
+.app-main {min-height:0;overflow:auto}
+.btn {min-width:0}
+.btn:disabled {opacity:.45;cursor:not-allowed}
+.error-text {color:var(--text);background:var(--amber-bg);padding:10px;border-radius:8px;overflow-wrap:anywhere}
+.destination-name {overflow-wrap:anywhere;white-space:normal;display:block;padding:8px;background:var(--surface-muted);border-radius:8px}
+.workflow-dialog {color:var(--text);background:var(--surface);width:min(820px,94vw);height:min(690px,90vh);height:min(690px,90dvh);max-width:100%;max-height:100%;border:1px solid var(--border);border-radius:18px;padding:20px;box-shadow:var(--shadow-md);overflow:hidden}
+.workflow-dialog[open] {display:flex;flex-direction:column}
+.workflow-dialog::backdrop {background:#121c2880}
+.workflow-screen {flex:1;min-height:0;display:flex}
+.wizard,.android .wizard {flex:1;min-height:0;height:100%;overflow:hidden;gap:12px}
+.wizard-content {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 2px 10px}
+.wizard-progress {display:flex;align-items:center;gap:12px;flex-shrink:0}
+.wizard-progress button {display:flex;gap:8px;align-items:center;justify-content:center;flex:1;background:transparent;border:none;border-bottom:2px solid var(--border);padding:8px 0;color:var(--text-muted);font-weight:550;min-width:0}
+.wizard-progress button span {width:24px;height:24px;background:var(--surface-muted);border-radius:50%;display:grid;place-items:center;flex-shrink:0}
+.wizard-progress .current {color:var(--accent);border-bottom-color:var(--accent)}
+.wizard-progress .current span {background:var(--teal-bg);color:var(--teal-bright)}
+.wizard-progress button:disabled {opacity:.7}
+.wizard-footer,.file-footer {flex-shrink:0;padding:12px 0 0;margin:0;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.wizard-footer .muted-sm:first-child {margin-right:auto}
+.wizard .input-list {max-height:unset;overflow:visible}
+.wizard .card {box-shadow:none}
+.wizard .view-header {flex-wrap:nowrap;align-items:center}
+.wizard .view-header h1 {font-size:clamp(18px,4vw,25px)}
+.wizard .view-header .btn {padding:0 10px}
+.archive-workflow,.android .archive-workflow {flex:1;min-height:0;overflow:hidden}
+.archive-workflow .table-card {min-height:0;overflow:auto}
+.archive-workflow .toolbar {position:static;flex-shrink:0}
+.archive-workflow .view-header {flex-shrink:0}
+.operation-view,.android .operation-view {margin:0;flex:1;min-height:0;align-items:flex-start}
+.op-card {margin:auto;min-width:0;max-height:100%;overflow:auto}
+.op-actions {position:sticky;bottom:-1px;background:var(--surface);padding:6px;flex-wrap:wrap;z-index:2;flex-shrink:0}
+.op-header>div {min-width:0}
+.op-entry {white-space:normal;overflow-wrap:anywhere}
+.result-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+.result-stats .stat-box {padding:12px 14px;min-width:0}
+.result-stats .stat-value {font-size:clamp(15px,3vw,19px)}
+.result-stats .stat-label {white-space:normal}
+.file-browser {width:min(850px,95vw);height:min(760px,94vh);height:min(760px,94dvh);padding:16px;max-height:96%;overflow:hidden}
+.file-browser.dual {width:min(1200px,96vw)}
+.file-browser .file-head,.file-browser .file-shortcuts,.browser-shortcuts,.path-entry,.browser-tools,.file-footer {flex-shrink:0}
+.browser-shortcuts {display:flex;gap:4px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.browser-shortcuts .btn {padding:0 8px}
+.browser-tools {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.browser-tools label {display:flex;align-items:center;gap:6px;font-size:12px}
+.path-entry {display:flex;gap:6px}
+.path-entry .text-input {flex:1;min-width:0}
+.browser-panes {display:flex;gap:8px;min-height:0;flex:1;overflow:hidden}
+.browser-pane {display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;border:1px solid var(--border);border-radius:10px;padding:6px;gap:6px;overflow:hidden}
+.browser-pane.focused {border-color:var(--accent)}
+.browser-pane>.text-input {width:100%;flex-shrink:0}
+.file-crumb {flex-shrink:0;min-width:0}
+.file-crumb strong {font-variant-numeric:tabular-nums;font-weight:500;direction:ltr}
+.file-list {height:auto;min-height:0;flex:1;overflow:auto}
+.file-item {position:relative;flex-wrap:wrap;align-items:center;border-radius:6px}
+.file-item.selected {background:var(--teal-bg)}
+.file-name {min-width:0;overflow-wrap:anywhere;font-weight:550}
+.file-name small {font-size:11.5px;font-weight:400;line-height:1.55}
+.file-name time {margin-left:8px}
+.file-item .entry-menu {width:32px;min-height:32px}
+.file-item .file-entry {flex:1;min-width:0}
+.entry-actions {flex:0 0 100%;display:flex;gap:4px;flex-wrap:wrap;padding:5px}
+.entry-actions>.btn {flex:auto}
+.file-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));align-content:start;gap:8px}
+.file-grid .file-item {border:1px solid var(--border);align-content:start;padding:4px;min-width:0}
+.file-grid .file-entry {flex:0 0 100%;display:grid;justify-items:center;text-align:center;gap:8px;min-height:90px}
+.file-grid .file-name time {display:block;margin:0}
+.file-grid .file-item label,.file-grid .entry-menu {width:32px;min-height:32px}
+.file-grid .file-item label {margin-left:auto}
+.file-browser .access-info {padding:10px;overflow:auto;max-height:36%;flex-shrink:0}
+.file-browser .access-info p {margin:6px 0;font-size:13px}
+.file-browser .access-info .btn {white-space:normal}
+.file-footer .primary {margin-left:auto}
+.cutefish {font-family:"Noto Sans",system-ui,-apple-system,sans-serif}
+.cutefish .app-header {background:var(--surface);border-bottom:1px solid var(--border);padding:10px 18px}
+.cutefish .top-nav {padding:4px;border:0;border-radius:12px}
+.cutefish .btn,.cutefish .ctrl-btn {border-radius:9px}
+.cutefish .file-dialog,.cutefish .workflow-dialog {border:1px solid var(--border);border-radius:16px}
+.windows {font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.windows .app-header {background:var(--bg)}
+.windows .top-nav {background:transparent;border:none;gap:2px}
+.windows .nav-tab.active {box-shadow:inset 0 -3px 0 var(--accent);background:var(--surface)}
+.windows .btn,.windows .ctrl-btn,.windows .text-input,.windows .select-input {border-radius:6px}
+.windows .workflow-dialog,.windows .file-dialog {border-radius:8px}
+@media(min-width:950px) {
+  .cutefish .app-header {height:58px}
+  .cutefish .top-nav {position:absolute;top:58px;left:0;bottom:0;width:165px;border-radius:0;padding:16px 10px;display:flex;flex-direction:column;align-items:stretch;gap:4px;background:var(--surface);border-right:1px solid var(--border)}
+  .cutefish .nav-tab {text-align:left;padding:10px 12px;border-radius:8px}
+  .cutefish .nav-tab.active {background:var(--teal-bg);color:var(--teal-bright);box-shadow:none}
+  .cutefish .app-main {margin-left:165px}
+}
+@media(max-width:640px) {
+  .app-shell {min-height:0;height:100%}
+  .workflow-screen {height:100%;min-height:0}
+  .wizard .action-bar {flex-direction:row;align-items:center}
+  .wizard-progress {gap:4px}
+  .wizard-progress button {gap:4px;font-size:12px}
+  .wizard-progress button span{width:21px;height:21px}
+  .android .wizard .view-header .btn {min-height:44px}
+  .android:has(.workflow-screen) {padding-bottom:0}
+  .android:has(.workflow-screen) .top-nav {display:none}
+  .android .workflow-screen {padding-bottom:env(safe-area-inset-bottom)}
+  .android .wizard .card {border:1px solid var(--border);border-radius:14px}
+  .file-browser,.file-browser.dual {width:100%;max-width:100%;height:100%;height:100dvh;max-height:100%;margin:0!important;border-radius:0!important;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))!important}
+  .file-browser .access-info {max-height:36%;flex-shrink:1}
+  .file-browser .access-info .btn {font-size:12px;padding:5px;line-height:1.3}
+  .file-browser .btn.small {min-height:36px}
+  .file-browser .icon-btn {min-height:40px;width:40px}
+  .dual-toggle {display:none}
+  .browser-panes {gap:4px}
+  .browser-panes .browser-pane:nth-child(2) {display:none}
+  .browser-shortcuts {flex-wrap:nowrap;overflow-x:auto}
+  .browser-shortcuts .btn {flex-shrink:0}
+  .file-name time {display:block;margin:0}
+  .file-footer .btn {white-space:normal}
+  .op-card {padding:14px 12px;gap:14px;min-height:0}
+  .op-actions {flex-direction:row;justify-content:stretch;gap:6px}
+  .op-actions .btn {flex:1;white-space:normal;padding:5px 8px}
+  .archive-workflow .search-wrap {min-width:0;max-width:none;flex-basis:100%}
+  .archive-workflow .toolbar .btn-group {width:100%;flex-wrap:wrap}
+  .archive-workflow .toolbar .btn {flex:1;white-space:normal;padding:6px 8px}
+}
+
+.read-overlay {position:fixed;inset:0;display:grid;place-items:center;background:#0005;z-index:10}
+.read-overlay div {padding:24px;background:var(--surface);color:var(--text);border-radius:16px;box-shadow:var(--shadow-md)}
+.read-overlay progress {display:block;margin-top:12px}

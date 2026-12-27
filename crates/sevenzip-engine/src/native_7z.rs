@@ -10,7 +10,7 @@ use sevenz_rust2::{
 };
 use std::fs::{self, File};
 use std::io::{self, BufWriter};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 use walkdir::WalkDir;
 
@@ -223,6 +223,8 @@ pub fn compress_7z_native(
     }
 
     Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
         engine: ENGINE_NAME.into(),
         format: ArchiveFormat::SevenZip,
         files_count: total_files,
@@ -291,7 +293,8 @@ pub fn extract_7z_native(
         }
 
         let Some(rel_path) = sanitize_entry_path(&norm_name) else {
-            return Ok(EntryDecision::Continue);
+            io_err = Some(ArchiveError::CorruptArchive(format!("Unsafe path in archive: {norm_name}")));
+            return Ok(EntryDecision::Stop);
         };
         let dest = out_dir.join(rel_path);
 
@@ -329,6 +332,7 @@ pub fn extract_7z_native(
             }
         };
         let mut writer = BufWriter::with_capacity(256 * 1024, file);
+        let mut file_bytes = 0u64;
         let mut buf = [0u8; 128 * 1024];
         loop {
             if cancel.is_cancelled() {
@@ -339,6 +343,8 @@ pub fn extract_7z_native(
             match entry_reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
+                    file_bytes = file_bytes.saturating_add(n as u64);
+                    if file_bytes > entry.size { io_err = Some(ArchiveError::CorruptArchive("7z entry exceeds declared size".into())); return Ok(EntryDecision::Stop); }
                     if let Err(e) = std::io::Write::write_all(&mut writer, &buf[..n]) {
                         io_err = Some(ArchiveError::Io(e));
                         return Ok(EntryDecision::Stop);
@@ -421,6 +427,8 @@ pub fn extract_7z_native(
     }
 
     Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
         engine: ENGINE_NAME.into(),
         format: ArchiveFormat::SevenZip,
         files_count: files_processed,
@@ -471,8 +479,8 @@ pub fn list_7z_native(archive: &Path, password: Option<&str>) -> Result<ArchiveL
         });
     }
 
-    let total_uncompressed = entries.iter().map(|e| e.uncompressed_size).sum();
-    let total_compressed: u64 = sz_arch.pack_sizes().iter().sum();
+    let total_uncompressed = entries.iter().fold(0u64, |sum,e| sum.saturating_add(e.uncompressed_size));
+    let total_compressed: u64 = sz_arch.pack_sizes().iter().fold(0u64, |sum,n| sum.saturating_add(*n));
 
     Ok(ArchiveListing {
         path: archive.to_path_buf(),
@@ -597,6 +605,8 @@ pub fn test_7z_native(
     }
 
     Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
         engine: ENGINE_NAME.into(),
         format: ArchiveFormat::SevenZip,
         files_count: files_processed,
@@ -670,20 +680,7 @@ fn matches_include(entry_path: &str, include: &[String]) -> bool {
 }
 
 fn sanitize_entry_path(raw: &str) -> Option<PathBuf> {
-    let cleaned = raw.replace('\\', "/");
-    let mut out = PathBuf::new();
-    for comp in Path::new(&cleaned).components() {
-        match comp {
-            Component::Normal(part) => out.push(part),
-            Component::CurDir => {}
-            Component::RootDir | Component::Prefix(_) | Component::ParentDir => return None,
-        }
-    }
-    if out.as_os_str().is_empty() {
-        None
-    } else {
-        Some(out)
-    }
+    fluxzip_core::safety::safe_archive_path(raw).ok().filter(|p| !p.as_os_str().is_empty())
 }
 
 fn map_sz_error(err: SzError, encrypted_or_pw: bool) -> ArchiveError {

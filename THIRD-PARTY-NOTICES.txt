@@ -16,3 +16,11 @@ external sidecar process to support `.7z`, `.tar`, `.xz`, `.gz`, `.bz2`,
 ## Inspiration & Design Credits
 FluxZip's parallel block-indexed ZIP architecture and calm BlockGrid visual
 language are inspired by Zipflare (MIT License).
+
+Desktop distribution includes unmodified upstream 7-Zip 26.06 executables and,
+on Windows, 7z.dll as separately replaceable resources. The included License.txt
+contains the GNU LGPL, BSD and unRAR license terms. Corresponding complete
+upstream source is available from https://github.com/ip7z/7zip/releases/tag/26.06
+and https://www.7-zip.org/. Android uses the existing native Rust engines only.
+
+Icons: lucide-react 0.468.0 (ISC and Feather MIT notices), see docs/licenses/lucide-react.txt.

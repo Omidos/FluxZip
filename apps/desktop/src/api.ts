@@ -29,7 +29,7 @@ export async function getSystemInfo(): Promise<SystemInfo> {
   if (!isTauri()) {
     const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
     return {
-      version: "0.3.0",
+      version: "0.4.0",
       cpuCores: cores,
       hasSevenzip: true,
       sevenzipPath: "/usr/bin/7z",
@@ -81,9 +81,43 @@ export async function pickFolder(): Promise<string | null> {
 }
 
 export async function pickSavePath(defaultPath: string): Promise<string | null> {
-  if (!isTauri()) return defaultPath;
+  if (!isTauri()) return "/demo/"+defaultPath;
   const { save } = await import("@tauri-apps/plugin-dialog");
-  return save({ defaultPath });
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { join, homeDir } = await import("@tauri-apps/api/path");
+  const dir=await invoke<{path:string}>("browse_files",{path:"downloads"}).then(value=>value.path).catch(()=>homeDir());
+  const path=await save({ defaultPath: await join(dir, defaultPath) });
+  if(!path)return null;
+  const extension=defaultPath.match(/(\.tar\.zst|\.zip|\.7z)$/i)?.[1];
+  return extension&&!path.toLowerCase().endsWith(extension.toLowerCase())?path+extension:path;
+}
+
+export async function clearStagedInputs(): Promise<void> {
+  if(!android)return;
+  const {invoke}=await import("@tauri-apps/api/core");
+  await invoke("clear_staged_inputs");
+}
+
+export async function chooseAndroidDestination(): Promise<string | null> {
+  return (await documents("destination"))[0] ?? null;
+}
+
+export async function getStorageAccess(): Promise<boolean> {
+  if (!android) return true;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<boolean>("get_storage_access");
+}
+
+export async function requestStorageAccess(): Promise<void> {
+  if (!android) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("request_storage_access");
+}
+
+export async function openDestination(path: string, isArchive: boolean): Promise<void> {
+  if (!isTauri()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("open_destination", {path, isArchive});
 }
 
 export async function listArchive(path: string, password?: string): Promise<ArchiveListing> {
@@ -154,14 +188,14 @@ export async function cancelOperation(): Promise<void> {
 
 export const DEMO_INPUTS: InputSummary[] = [
   {
-    path: "/data/backup/kundregister_2026.sqlite",
+    path: "./demo/kundregister_2026.sqlite",
     name: "kundregister_2026.sqlite",
     isDir: false,
     sizeBytes: 268_435_456,
     fileCount: 1,
   },
   {
-    path: "/data/backup/kvitton_2026",
+    path: "./demo/kvitton_2026",
     name: "kvitton_2026",
     isDir: true,
     sizeBytes: 24_812_544,
@@ -170,7 +204,7 @@ export const DEMO_INPUTS: InputSummary[] = [
 ];
 
 export const DEMO_LISTING: ArchiveListing = {
-  path: "/data/backup/backup_2026.zip",
+  path: "./demo/backup_2026.zip",
   format: "zip",
   engine: "fluxzip-zip",
   encrypted: true,
@@ -287,12 +321,13 @@ function runDemoOperation(
           engine,
           format,
           files_count: 1843,
-          input_bytes: total,
-          output_bytes: 44_302_336,
+          input_bytes: phase==="extract"?44_302_336:total,
+          output_bytes: phase==="extract"?total:44_302_336,
+          directories_count: 1,
           elapsed_ms: 1420,
           speed_bytes_per_sec: 189 * 1024 * 1024,
           ratio_percent: 16.5,
-          output_paths: ["/data/backup/backup_2026.zip"],
+          output_paths: ["./demo/backup_2026.zip"],
         });
       }
     }, 120);

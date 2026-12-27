@@ -1,5 +1,5 @@
-import { android } from "../api";
-import { useState } from "react";
+import { android, chooseAndroidDestination } from "../api";
+import { useEffect, useState } from "react";
 import { formatBytes } from "../format";
 import type { Messages } from "../i18n";
 import type {
@@ -48,8 +48,17 @@ export function CompressView({
   onStart,
   onBack,
 }: CompressViewProps) {
-  const [review, setReview] = useState(false);
-  const [downloads, setDownloads] = useState(true);
+  const [step, setStep] = useState(0);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(()=>{
+    const back=(event:Event)=>{
+      if(step>0){event.preventDefault();setStep(step-1);}
+    };
+    window.addEventListener("fluxzip:wizardBack",back);
+    return()=>window.removeEventListener("fluxzip:wizardBack",back);
+  },[step]);
+  const [destination, setDestination] = useState("downloads");
   const [profile, setProfile] = useState<CompressionProfile>("fast_zip");
   const [level, setLevel] = useState(6);
   const [threads, setThreads] = useState(0);
@@ -62,44 +71,61 @@ export function CompressView({
 
   const defaultBase =
     inputs.length > 0
-      ? inputs[0].name.replace(/\.[^.]+$/, "")
+      ? (inputs[0].isDir ? inputs[0].name : inputs[0].name.replace(/\.[^.]+$/, ""))
       : "archive";
   const [outputPath, setOutputPath] = useState("");
 
   const format = PROFILE_FORMAT[profile];
+  const absoluteOutput=/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(outputPath) && !/[\\/]$/.test(outputPath) && !/^(?:\.|\.\.)$/.test(outputPath.split(/[\\/]/).pop()||"");
   const totalBytes = inputs.reduce((s, i) => s + i.sizeBytes, 0);
   const totalFiles = inputs.reduce((s, i) => s + i.fileCount, 0);
 
   const selectProfile = (next: CompressionProfile) => {
     setProfile(next);
-    setReview(true);
-    document.querySelector(".app-main")?.scrollTo(0,0);
+    setStep(1);
+    setError("");
     if (!inputs.length) onChoose();
     if (next === "fast_zip") setLevel(6);
     if (next === "smallest_7z") setLevel(7);
     if (next === "ultra_fast_zst") setLevel(3);
-    if (!outputPath) return;
-    setOutputPath((prev) =>
-      prev.replace(/\.(zip|7z|tar\.zst|tar\.xz|tar\.gz|tar)$/i, "") +
-      PROFILE_EXT[next],
-    );
+    if(!outputPath)return;
+    if(!android){setOutputPath("");return;}
+    setOutputPath(prev=>prev.replace(/\.(zip|7z|tar\.zst|tar\.xz|tar\.gz|tar)$/i,"") + PROFILE_EXT[next]);
   };
 
   const handleBrowse = async () => {
-    const picked = await onPickOutput(`${defaultBase}${PROFILE_EXT[profile]}`);
-    if (picked) setOutputPath(picked);
+    setError("");
+    try {
+      if (android) {
+        const picked = await chooseAndroidDestination();
+        if (picked) setDestination(picked);
+      } else {
+        const picked = await onPickOutput(`${defaultBase}${PROFILE_EXT[profile]}`);
+        if (picked) setOutputPath(picked);
+      }
+    } catch (e) {
+      setError(String(e));
+    }
   };
 
   const handleSubmit = async () => {
-    if (inputs.length === 0) return;
+    if (!inputs.length || busy) return;
+    setError("");
+    if (!android && !absoluteOutput) return;
+    const name = outputPath.trim() || defaultBase;
+    if (android && (name === "." || name === ".." || /[\\/]/.test(name))) {
+      setError(sv ? "Ange endast ett filnamn." : "Enter a file name only.");
+      return;
+    }
     const output = android
-      ? (outputPath.trim() || defaultBase).replace(/\.(zip|7z|tar\.zst)$/i, "") + PROFILE_EXT[profile]
-      : outputPath || await onPickOutput(defaultBase + PROFILE_EXT[profile]);
-    if (!output) return;
+      ? name.replace(/\.(zip|7z|tar\.zst)$/i, "") + PROFILE_EXT[profile]
+      : outputPath.toLowerCase().endsWith(PROFILE_EXT[profile])?outputPath:outputPath+PROFILE_EXT[profile];
+    setBusy(true);
     onStart({
       inputs: inputs.map((i) => i.path),
       output,
-      downloads,
+      downloads: destination === "downloads",
+      ...(android ? {destination} : {}),
       format,
       level,
       threads,
@@ -121,20 +147,27 @@ export function CompressView({
           : t.levelSmallest;
 
   return (
-    <div className={review ? "panel-view review" : "panel-view"}>
+    <div className="panel-view wizard">
+      <div className="wizard-progress" aria-label={sv ? "Steg" : "Steps"}>
+        {(sv ? ["Format","Filer","Inställningar"] : ["Format","Files","Settings"]).map((label,i)=>
+          <button key={label} type="button" className={i===step?"current":""} aria-current={i===step?"step":undefined} disabled={i>step} onClick={()=>setStep(i)}>
+            <span>{i<step?<Icon name="check" size={14}/>:i+1}</span>{label}
+          </button>)}
+      </div>
       <div className="view-header">
         <div>
-          <h1>{review ? t.compressHeading + " · " + PROFILE_EXT[profile].slice(1).toUpperCase() : t.compressHeading}</h1>
-          {!review && <p className="subtitle">{t.compressSub}</p>}
+          <h1>{step === 0 ? t.compressHeading : step === 1 ? t.inputsHeading : sv ? "Inställningar" : "Settings"}</h1>
+          {step === 0 && <p className="subtitle">{t.compressSub}</p>}
         </div>
-        <button className="btn ghost" onClick={() => review ? setReview(false) : onBack()}>
+        <button className="btn ghost" onClick={() => step ? setStep(step-1) : onBack()}>
           <Icon name="arrowLeft" size={16} />
           {t.backBtn}
         </button>
       </div>
 
+      <div className="wizard-content">
       {/* 3 human-friendly compression profiles */}
-      {!review && <div className="profile-grid" role="radiogroup" aria-label={t.compressHeading}>
+      {step === 0 && <div className="profile-grid" role="radiogroup" aria-label={t.compressHeading}>
         <button
           type="button"
           role="radio"
@@ -186,8 +219,8 @@ export function CompressView({
           <div className="profile-desc">{t.profileZstDesc}</div>
         </button>
       </div>}
-      {review && <>
-      {/* Input files card */}
+      {step === 1 && (
+      /* Input files card */
       <section className="card">
         <div className="card-header">
           <div className="card-title-row">
@@ -232,9 +265,10 @@ export function CompressView({
             ))}
           </ul>
         )}
-      </section>
+      </section>)}
 
-      {/* Output + collapsible Advanced */}
+      {step === 2 && (
+      /* Output + collapsible Advanced */
       <section className="card">
         <div className="field-row">
           <label htmlFor="output-path" className="field-label">
@@ -255,10 +289,16 @@ export function CompressView({
           </div>
         </div>
 
+        {!android && <small className="muted-sm">{sv?"Välj destination eller ange en fullständig sökväg.":"Choose a destination or enter an absolute path."}</small>}
         {android && <div className="save-choice">
-          <button className="btn" aria-pressed={downloads} onClick={() => setDownloads(true)}><Icon name="download"/>{sv ? "Hämtade filer" : "Downloads"}</button>
-          <button className="btn" aria-pressed={!downloads} onClick={() => setDownloads(false)}>{sv ? "Spara som…" : "Save as…"}</button>
+          <button className="btn" aria-pressed={destination === "downloads"} onClick={() => setDestination("downloads")}><Icon name="download"/>{sv ? "Hämtade filer" : "Downloads"}</button>
+          <button className="btn" aria-pressed={destination !== "downloads"} onClick={handleBrowse}>{sv ? "Spara som…" : "Save as…"}</button>
         </div>}
+        {android && destination !== "downloads" && <div className="muted-sm destination-name">{destination.startsWith("tree/") ? (sv ? "Vald systemmapp" : "Selected system folder") : destination}</div>}
+        <div className="field">
+          <label htmlFor="comp-level">{t.levelLabel}: <strong>{level}</strong> ({levelHint})</label>
+          <input id="comp-level" type="range" min={0} max={9} value={level} onChange={(e) => setLevel(Number(e.target.value))} />
+        </div>
         <button
           type="button"
           className="disclosure-toggle"
@@ -271,20 +311,6 @@ export function CompressView({
 
         {showAdvanced && (
           <div className="advanced-grid">
-            <div className="field">
-              <label htmlFor="comp-level">
-                {t.levelLabel}: <strong>{level}</strong> ({levelHint})
-              </label>
-              <input
-                id="comp-level"
-                type="range"
-                min={0}
-                max={9}
-                value={level}
-                onChange={(e) => setLevel(Number(e.target.value))}
-              />
-            </div>
-
             <div className="field">
               <label htmlFor="comp-threads">{t.threadsLabel}</label>
               <select
@@ -379,22 +405,19 @@ export function CompressView({
             )}
           </div>
         )}
-      </section>
-
-      <div className="action-bar">
-        <span className="muted-sm">
-          {formatBytes(totalBytes)} → <strong>{(outputPath || defaultBase + PROFILE_EXT[profile]).split(/[\\/]/).pop()}</strong>
-        </span>
-        <button
-          className="btn primary"
-          disabled={inputs.length === 0}
-          onClick={handleSubmit}
-        >
-          <Icon name="archive" size={16} />
-          {t.startCompressBtn}
-        </button>
+      </section>)}
       </div>
-      </>}
+      {error && <p role="alert" className="error-text">{error}</p>}
+      <footer className="action-bar wizard-footer">
+        <span className="muted-sm">{inputs.length ? formatBytes(totalBytes) : ""}</span>
+        {step === 1 && <button className="btn primary" disabled={!inputs.length} onClick={()=>setStep(2)}>
+          {sv ? "Nästa" : "Next"}<Icon name="chevronRight"/>
+        </button>}
+        {step === 2 && <button className="btn primary" disabled={!inputs.length || busy || (!android && !absoluteOutput)} onClick={handleSubmit}>
+          <Icon name="archive" size={16}/>{t.startCompressBtn}
+        </button>}
+        {step === 0 && <span className="muted-sm">{sv ? "Välj ett format" : "Choose a format"}</span>}
+      </footer>
     </div>
   );
 }

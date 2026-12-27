@@ -1,0 +1,67 @@
+"""Installed Linux UI regression test using native Tauri WebDriver, not a mock.
+Run inside X11 or Wayland with tauri-driver and WebKitWebDriver installed.
+"""
+import argparse, hashlib, json, os, pathlib, subprocess, tempfile, time, urllib.request
+
+p=argparse.ArgumentParser(); p.add_argument('application'); p.add_argument('--port',type=int,default=4444); a=p.parse_args()
+root=f'http://127.0.0.1:{a.port}'
+def call(method,path,body=None):
+    data=None if body is None else json.dumps(body).encode()
+    req=urllib.request.Request(root+path,data=data,method=method,headers={'Content-Type':'application/json'})
+    with urllib.request.urlopen(req,timeout=60) as r: return json.load(r)['value']
+def eventually(fn, seconds=25):
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        try:
+            if value:=fn(): return value
+        except Exception: pass
+        time.sleep(.25)
+    raise AssertionError(f'UI condition timed out: {fn}')
+driver=subprocess.Popen(['tauri-driver','--port',str(a.port)])
+session=None
+try:
+    eventually(lambda:call('GET','/status').get('ready'),20)
+    session=call('POST','/session',{'capabilities':{'alwaysMatch':{'tauri:options':{'application':str(pathlib.Path(a.application).resolve())}}}})['sessionId']
+    prefix=f'/session/{session}'
+    def js(script,*args): return call('POST',prefix+'/execute/sync',{'script':script,'args':list(args)})
+    def elem(selector): return call('POST',prefix+'/element',{'using':'css selector','value':selector})['element-6066-11e4-a52e-4f735466cecf']
+    def text_button(label,selector='button'):
+        # The WebDriver clicks the actual rendered control, not the backend API.
+        escaped=json.dumps(label)
+        idx=eventually(lambda:js('return [...document.querySelectorAll(arguments[0])].findIndex(x=>x.innerText.trim()===arguments[1]&&!x.disabled&&x.getClientRects().length)>-1? [...document.querySelectorAll(arguments[0])].findIndex(x=>x.innerText.trim()===arguments[1]&&!x.disabled&&x.getClientRects().length)+1:0',selector,label))
+        ids=call('POST',prefix+'/elements',{'using':'css selector','value':selector}); e=ids[idx-1]['element-6066-11e4-a52e-4f735466cecf'];call('POST',prefix+'/element/'+e+'/click',{})
+    def enter(selector,value):
+        e=eventually(lambda:elem(selector));call('POST',prefix+'/element/'+e+'/clear',{});call('POST',prefix+'/element/'+e+'/value',{'text':value,'value':list(value)})
+    def click(selector):
+        e=eventually(lambda:elem(selector));call('POST',prefix+'/element/'+e+'/click',{})
+    def wait_text(s): return eventually(lambda:js('return document.body.innerText.includes(arguments[0])',s))
+    def button_contains(label, selector='button'):
+        idx=eventually(lambda:js('let i=[...document.querySelectorAll(arguments[0])].findIndex(x=>x.innerText.includes(arguments[1])&&!x.disabled&&x.getClientRects().length);return i+1',selector,label))
+        e=call('POST',prefix+'/elements',{'using':'css selector','value':selector})[idx-1]['element-6066-11e4-a52e-4f735466cecf'];call('POST',prefix+'/element/'+e+'/click',{})
+    with tempfile.TemporaryDirectory(prefix='fluxzip-gui-') as tmp:
+        base=pathlib.Path(tmp); source=base/'källor'; source.mkdir(); (source/'Mapp med mellanrum').mkdir(); (source/'Mapp med mellanrum'/'Tom').mkdir()
+        fixture={'År 2027.txt':b'hello'*1000,'Mapp med mellanrum/ö.txt':b'\x00\x01'*10000}
+        for name,data in fixture.items(): (source/name).write_bytes(data)
+        # Force Swedish through the visible setting if the UI follows the runner's locale.
+        wait_text('FluxZip')
+        if not js('return document.body.innerText.includes("Skapa arkiv")'):
+            click('button[aria-label="Byt till svenska"]')
+        text_button('Skapa arkiv');button_contains('Snabb & kompatibel','[role=radio]')
+        enter('input[aria-label="Sökväg"]',str(source));text_button('Gå')
+        click('input[aria-label="Markera År 2027.txt"]');click('input[aria-label="Markera Mapp med mellanrum"]')
+        text_button('Lägg till (2)');text_button('Nästa')
+        archive=base/'ny mapp'/'Årsarkiv.zip';enter('#output-path',str(archive));text_button('Komprimera nu');wait_text('Klart!')
+        assert archive.exists() and archive.stat().st_size>0,archive
+        text_button('Visa arkiv');wait_text('År 2027.txt');text_button('Packa upp allt')
+        out=base/'ny destination';enter('#extract-path',str(out));text_button('Packa upp','.destination button');wait_text('Klart!')
+        for name,data in fixture.items():
+            assert hashlib.sha256((out/name).read_bytes()).digest()==hashlib.sha256(data).digest(),name
+        assert (out/'Mapp med mellanrum'/'Tom').is_dir()
+        print('PASS installed Tauri GUI',os.environ.get('GDK_BACKEND'), 'ZIP, selected file+folder, Unicode, automatic destination, byte hashes, empty directory')
+finally:
+    if session:
+        try: call('DELETE',f'/session/{session}')
+        except Exception: pass
+    driver.terminate()
+    try: driver.wait(timeout=10)
+    except subprocess.TimeoutExpired: driver.kill()

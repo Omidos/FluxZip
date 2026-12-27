@@ -5,6 +5,8 @@ use fluxzip_core::{
 use fluxzip_sevenzip_engine::SevenZipEngine;
 use fluxzip_zip_engine::ParallelZipEngine;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
+mod staging;
 
 /// Routes archive operations to the optimal backend:
 /// - `.zip` / `.zip64` -> `ParallelZipEngine` (FluxZip native multi-threaded Rust engine)
@@ -22,6 +24,10 @@ impl FluxZipRouter {
             zip: ParallelZipEngine::new(),
             sevenzip: SevenZipEngine::new(),
         }
+    }
+
+    pub fn with_sevenzip_binary(binary: PathBuf) -> Self {
+        Self { zip: ParallelZipEngine::new(), sevenzip: SevenZipEngine::with_binary(binary) }
     }
 
     pub fn has_sevenzip(&self) -> bool {
@@ -46,12 +52,16 @@ impl ArchiveEngine for FluxZipRouter {
         cancel: &CancelToken,
         on_progress: Option<ProgressCallback<'_>>,
     ) -> Result<OperationSummary> {
-        match settings.format {
-            ArchiveFormat::Zip => self.zip.compress(inputs, output, settings, cancel, on_progress),
-            _ => self
-                .sevenzip
-                .compress(inputs, output, settings, cancel, on_progress),
-        }
+        let start = Instant::now();
+        let mut summary = staging::compress(inputs, output, settings, cancel, |staged, config| {
+            match config.format {
+                ArchiveFormat::Zip => self.zip.compress(inputs, staged, config, cancel, on_progress),
+                _ => self.sevenzip.compress(inputs, staged, config, cancel, on_progress),
+            }
+        })?;
+        summary.elapsed_ms = start.elapsed().as_millis().max(1) as u64;
+        summary.speed_bytes_per_sec = summary.input_bytes as f64 / start.elapsed().as_secs_f64().max(0.001);
+        Ok(summary)
     }
 
     fn extract(
@@ -61,25 +71,33 @@ impl ArchiveEngine for FluxZipRouter {
         cancel: &CancelToken,
         on_progress: Option<ProgressCallback<'_>>,
     ) -> Result<OperationSummary> {
-        match detect_format(archive) {
-            ArchiveFormat::Zip => {
-                match self.zip.extract(archive, options, cancel, on_progress) {
-                    // Automatically fall back to 7-Zip for legacy Deflate64 or ZipCrypto ZIPs
-                    Err(ArchiveError::Unsupported(_)) if self.has_sevenzip() => {
-                        self.sevenzip.extract(archive, options, cancel, on_progress)
+        let start = Instant::now();
+        let listing = self.list(archive, options.password.as_deref())?;
+        let mut summary = staging::extract(&listing, options, cancel, |staged| {
+            match detect_format(archive) {
+                ArchiveFormat::Zip => {
+                    match self.zip.extract(archive, staged, cancel, on_progress) {
+                        Err(ArchiveError::Unsupported(_)) if self.has_sevenzip() => {
+                            // ZIP errors can occur after some entries were staged. Reset before fallback.
+                            staging::clear_stage(&staged.output_dir)?;
+                            self.sevenzip.extract(archive, staged, cancel, on_progress)
+                        }
+                        other => other,
                     }
-                    other => other,
                 }
+                _ => self.sevenzip.extract(archive, staged, cancel, on_progress),
             }
-            _ => self.sevenzip.extract(archive, options, cancel, on_progress),
-        }
+        })?;
+        summary.elapsed_ms = start.elapsed().as_millis().max(1) as u64;
+        summary.speed_bytes_per_sec = summary.output_bytes as f64 / start.elapsed().as_secs_f64().max(0.001);
+        Ok(summary)
     }
 
     fn list(&self, archive: &Path, password: Option<&str>) -> Result<ArchiveListing> {
         match detect_format(archive) {
             ArchiveFormat::Zip => match self.zip.list(archive, password) {
                 Ok(listing) => Ok(listing),
-                Err(_) if self.has_sevenzip() => self.sevenzip.list(archive, password),
+                Err(ArchiveError::Unsupported(_)) if self.has_sevenzip() => self.sevenzip.list(archive, password),
                 Err(e) => Err(e),
             },
             _ => self.sevenzip.list(archive, password),

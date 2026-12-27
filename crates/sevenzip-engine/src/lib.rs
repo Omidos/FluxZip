@@ -205,6 +205,8 @@ impl ArchiveEngine for SevenZipEngine {
         };
 
         Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
             engine: "7-zip".into(),
             format: settings.format,
             files_count: inputs.len() as u64,
@@ -247,7 +249,7 @@ impl ArchiveEngine for SevenZipEngine {
         match options.overwrite {
             OverwritePolicy::Overwrite => args.push("-aoa".to_string()),
             OverwritePolicy::Skip => args.push("-aos".to_string()),
-            OverwritePolicy::Error => args.push("-aou".to_string()),
+            OverwritePolicy::Error => args.push("-aos".to_string()), // never rename or clobber on conflict
         }
 
         if let Some(pw) = options.password.as_deref() {
@@ -257,6 +259,21 @@ impl ArchiveEngine for SevenZipEngine {
             args.push("-p".to_string());
         }
 
+        // Protect against 7-Zip's switch/list-file parsing. Validate raw names
+        // before any filesystem writes, including for direct engine callers.
+        let listing = self.list(archive, options.password.as_deref())?;
+        fluxzip_core::safety::check_archive_size(listing.total_uncompressed, archive_size)?;
+        if options.overwrite == OverwritePolicy::Error {
+            for entry in &listing.entries {
+                if !options.include.is_empty() && !options.include.iter().any(|inc| {
+                    let inc=inc.trim_end_matches('/'); entry.path==inc || entry.path.starts_with(&format!("{inc}/"))
+                }) { continue; }
+                if !entry.is_dir && options.output_dir.join(fluxzip_core::safety::safe_archive_path(&entry.path)?).exists() {
+                    return Err(ArchiveError::AlreadyExists(entry.path.clone()));
+                }
+            }
+        }
+        args.push("--".into());
         args.push(archive.to_string_lossy().to_string());
         for inc in &options.include {
             args.push(inc.clone());
@@ -266,6 +283,8 @@ impl ArchiveEngine for SevenZipEngine {
 
         let elapsed_ms = start.elapsed().as_millis().max(1) as u64;
         Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
             engine: "7-zip".into(),
             format,
             files_count: 0,
@@ -305,9 +324,17 @@ impl ArchiveEngine for SevenZipEngine {
         }
 
         let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let Some((key,value)) = line.trim().split_once(" = ") else { continue; };
+            if matches!(key, "Symbolic Link" | "Hard Link" | "Alternate Stream") && !value.is_empty()
+                || key == "Attributes" && value.split_whitespace().any(|a| a.starts_with('l') && a.len() >= 10) {
+                return Err(ArchiveError::CorruptArchive("Archive contains a link or alternate stream".into()));
+            }
+        }
         let entries = parse_slt_listing(&text);
-        let total_uncompressed = entries.iter().map(|e| e.uncompressed_size).sum();
-        let total_compressed = entries.iter().map(|e| e.compressed_size).sum();
+        for entry in &entries { fluxzip_core::safety::safe_archive_path(&entry.path)?; }
+        let total_uncompressed = entries.iter().fold(0u64, |sum,e| sum.saturating_add(e.uncompressed_size));
+        let total_compressed = entries.iter().fold(0u64, |sum,e| sum.saturating_add(e.compressed_size));
         let encrypted = entries.iter().any(|e| e.encrypted);
 
         Ok(ArchiveListing {
@@ -362,6 +389,8 @@ impl ArchiveEngine for SevenZipEngine {
 
         let elapsed_ms = start.elapsed().as_millis().max(1) as u64;
         Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
             engine: "7-zip".into(),
             format,
             files_count: 0,
@@ -584,6 +613,7 @@ fn parse_slt_listing(text: &str) -> Vec<ArchiveEntry> {
             match k {
                 "Path" => cur_path = Some(v.to_string()),
                 "Folder" => cur_is_dir = v == "+",
+                "Attributes" => { if v.starts_with('D') || v.split_whitespace().any(|a| a.starts_with('d') && a.len() >= 10) { cur_is_dir = true; } },
                 "Size" => cur_size = v.parse().unwrap_or(0),
                 "Packed Size" => cur_packed = v.parse().unwrap_or(0),
                 "Modified" => {

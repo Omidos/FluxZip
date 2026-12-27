@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 import {
   android,
   cancelOperation,
+  chooseAndroidDestination,
+  clearStagedInputs,
+  openDestination,
   DEMO_INPUTS,
   DEMO_LISTING,
   getSystemInfo,
@@ -21,6 +24,7 @@ import { CompressView } from "./components/CompressView";
 import { Icon } from "./components/Icon";
 import { OperationView, type OperationState } from "./components/OperationView";
 import { StartView } from "./components/StartView";
+import { isArchiveExtension } from "./format";
 import { getMessages } from "./i18n";
 import type {
   AppView,
@@ -112,9 +116,9 @@ export function App() {
   });
 
   const [system, setSystem] = useState<SystemInfo>({
-    version: "0.3.0",
+    version: "0.4.0",
     cpuCores: 8,
-    hasSevenzip: true,
+    hasSevenzip: false,
     sevenzipPath: null,
     os: "linux",
   });
@@ -150,12 +154,64 @@ export function App() {
     t.outputLabel = sv ? "Filnamn" : "File name";
   }
   const [files, setFiles] = useState<FileMode | null>(null);
+  const [browserPath,setBrowserPath] = useState<string|null>(null);
+  const openFiles=(mode:FileMode,path:string|null=null)=>{setBrowserPath(path);setFiles(mode);};
   const [destination, setDestination] = useState<string[] | null>(null);
+  const [extractPath, setExtractPath] = useState("");
+  const [extractError, setExtractError] = useState("");
+  const [archivePassword, setArchivePassword] = useState("");
+  const [secretPrompt,setSecretPrompt] = useState<{path:string;wrong:boolean}|null>(null);
+  const [secret,setSecret] = useState("");
+  const fullFormats = !android && system.hasSevenzip;
+  const reset = () => {
+    if(android){setInputs([]);setListing(null);void clearStagedInputs().catch(()=>{});}
+    setArchivePassword("");setView("start");
+  };
+  if(!fullFormats){
+    t.formatSupportNote="ZIP · 7z · TAR.ZST";
+    t.profileSmallestDesc=sv?"Inbyggd 7z med LZMA2.":"Built-in 7z with LZMA2.";
+  }else{
+    t.formatSupportNote=sv?"Skapar ZIP, 7z, TAR.ZST · Öppnar även RAR, ISO, WIM, CAB med 7-Zip":"Creates ZIP, 7z, TAR.ZST · Also opens RAR, ISO, WIM, CAB with 7-Zip";
+  }
+  const running = opState?.status === "running" && view === "operation";
+  const beginExtract = (include: string[]) => {
+    setDestination(include);
+    setExtractPath(android ? "downloads" : preview ? "/demo/restored" : "");
+    setExtractError("");
+  };
+  const selectExtractPath = async () => {
+    setExtractError("");
+    try {
+      const picked = android ? await chooseAndroidDestination() : await pickFolder();
+      if (picked) setExtractPath(picked);
+    } catch (e) {setExtractError(String(e));}
+  };
+  useEffect(() => {
+    const back = () => {
+      if (files) setFiles(null);
+      else if (secretPrompt) setSecretPrompt(null);
+      else if (destination) setDestination(null);
+      else if(view==="compress"){
+        const handled=!window.dispatchEvent(new Event("fluxzip:wizardBack",{cancelable:true}));
+        if(!handled)reset();
+      } else if (!running && view !== "start") reset();
+    };
+    window.addEventListener("fluxzip:back",back);
+    window.addEventListener("popstate",back);
+    let disposed=false;
+    let unregister:(()=>Promise<void>)|undefined;
+    if(android&&(files||secretPrompt||destination||view!=="start")){
+      import("@tauri-apps/api/core").then(({addPluginListener})=>addPluginListener("app","back-button",back)).then(listener=>{
+        if(disposed)void listener.unregister();else unregister=()=>listener.unregister();
+      }).catch(()=>{});
+    }
+    return () => {disposed=true;void unregister?.();window.removeEventListener("fluxzip:back",back);window.removeEventListener("popstate",back);};
+  }, [files,destination,secretPrompt,view,running]);
   useEffect(() => { document.querySelector(".app-main")?.scrollTo(0, 0); }, [view]);
   const [reading, setReading] = useState(false);
   const select = async (action: () => Promise<void>) => {
     if (reading) return;
-    if (android) setReading(true);
+    setReading(true);
     try {
       await action();
     } catch (error) {
@@ -204,9 +260,12 @@ export function App() {
       window.matchMedia("(prefers-color-scheme: dark)").matches);
 
   const stage = async (paths: string[]) => {
-    if (!android || !paths[0]?.startsWith("tree/")) return paths;
+    if (!android) return paths;
+    const treePaths=paths.filter(path=>path.startsWith("tree/"));
+    if(!treePaths.length)return paths;
     const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<string[]>("pick_documents", { kind: "tree:" + JSON.stringify(paths) });
+    const staged=await invoke<string[]>("pick_documents", { kind: "tree:" + JSON.stringify(treePaths) });
+    return [...paths.filter(path=>!path.startsWith("tree/")),...staged];
   };
   const addInputs = async (paths: string[]) => {
     if (!paths.length) return;
@@ -220,7 +279,7 @@ export function App() {
     setView("compress");
   };
 
-  const handleOpenArchive = async (explicitPath?: string) => {
+  const handleOpenArchive = async (explicitPath?: string, password?: string) => {
     let target = explicitPath ? (await stage([explicitPath]))[0] : undefined;
     if (!target) {
       if (preview) {
@@ -231,7 +290,7 @@ export function App() {
       const picked = await pickFiles(false, [
         {
           name: "Archives",
-          extensions: [
+          extensions: fullFormats ? [
             "zip",
             "zipx",
             "001",
@@ -247,7 +306,7 @@ export function App() {
             "iso",
             "wim",
             "cab",
-          ],
+          ] : ["zip","7z","tar.zst","zst","tzst"],
         },
       ]);
       target = picked[0];
@@ -255,10 +314,16 @@ export function App() {
     if (!target) return;
     try {
       setReading(false);
-      const result = await listArchive(target);
+      const result = await listArchive(target,password);
       setListing(result);
+      setArchivePassword(password||"");
+      setSecretPrompt(null);
       setView("archive");
     } catch (err) {
+      const code=typeof err==="object"&&err&&"code" in err?String(err.code):"";
+      if(code==="password_required"||code==="wrong_password"){
+        setSecretPrompt({path:target,wrong:code==="wrong_password"});setSecret("");return;
+      }
       setOpState({
         status: "error",
         mode: "test",
@@ -271,6 +336,18 @@ export function App() {
     }
   };
 
+  useEffect(()=>{
+    if(!isTauri()||android||view!=="start")return;
+    let disposed=false;
+    let off:(()=>void)|undefined;
+    import("@tauri-apps/api/webview").then(({getCurrentWebview})=>getCurrentWebview().onDragDropEvent(({payload})=>{
+      if(payload.type!=="drop")return;
+      const paths=payload.paths;
+      if(paths.length===1&&isArchiveExtension(paths[0]))void select(()=>handleOpenArchive(paths[0]));
+      else void select(()=>addInputs(paths));
+    })).then(unlisten=>{if(disposed)unlisten();else off=unlisten;}).catch(()=>{});
+    return()=>{disposed=true;off?.();};
+  },[view,system.hasSevenzip]);
   const handleStartCompress = async (req: CompressRequest) => {
     setOpState({
       status: "running",
@@ -320,9 +397,8 @@ export function App() {
     }
   };
 
-  const handleExtract = async (include: string[], location = "picker") => {
+  const handleExtract = async (include: string[], dest: string) => {
     if (!listing) return;
-    const dest = android ? location : preview ? "/data/restored" : await pickFolder();
     if (!dest) return;
     setOpState({
       status: "running",
@@ -351,20 +427,20 @@ export function App() {
           outputDir: dest,
           include,
           threads: 0,
-          password: null,
+          password: archivePassword || null,
           overwrite: "error",
         },
         (progress) => {
           setOpState({ status: "running", mode: "extract", progress });
         },
       );
-      setOpState({ status: "done", mode: "extract", summary });
+      setOpState({ status: "done", mode: "extract", summary, partial: include.length>0 });
     } catch (err) {
       const message =
         typeof err === "object" && err && "message" in err
           ? String((err as { message: unknown }).message)
           : String(err);
-      setOpState({ status: "error", mode: "extract", message });
+      setOpState({ status: "error", mode: "extract", message, cancelled: typeof err === "object" && !!err && "code" in err && err.code === "cancelled" });
     }
   };
 
@@ -391,7 +467,7 @@ export function App() {
     });
     setView("operation");
     try {
-      const summary = await testArchive(listing.path, undefined, (progress) => {
+      const summary = await testArchive(listing.path, archivePassword || undefined, (progress) => {
         setOpState({ status: "running", mode: "test", progress });
       });
       setOpState({ status: "done", mode: "test", summary });
@@ -400,13 +476,13 @@ export function App() {
         typeof err === "object" && err && "message" in err
           ? String((err as { message: unknown }).message)
           : String(err);
-      setOpState({ status: "error", mode: "test", message });
+      setOpState({ status: "error", mode: "test", message, cancelled: typeof err === "object" && !!err && "code" in err && err.code === "cancelled" });
     }
   };
 
   return (
-    <div className={android ? "app-shell android" : "app-shell"}>
-      {files && <Files sv={sv} mode={files} close={() => setFiles(null)}
+    <div className={`app-shell ${android || system.os === "android" ? "android" : system.os === "windows" ? "windows" : "cutefish"}`}>
+      {files && <Files sv={sv} mode={files} fullFormats={fullFormats} initialPath={browserPath} close={() => setFiles(null)}
         open={path => { setFiles(null); select(() => handleOpenArchive(path)); }}
         add={paths => { setFiles(null); select(() => addInputs(paths)); }}
         system={folder => {
@@ -419,23 +495,33 @@ export function App() {
           });
         }}
       />}
+      {secretPrompt&&<dialog className="file-dialog destination" ref={el=>{if(el&&!el.open)el.showModal();}} onCancel={e=>{e.preventDefault();setSecretPrompt(null);}}>
+        <h2>{t.passwordPromptTitle}</h2><p>{secretPrompt.wrong?(sv?"Fel lösenord, försök igen.":"Wrong password, try again."):t.passwordPromptDesc}</p>
+        <form onSubmit={e=>{e.preventDefault();if(secret){const path=secretPrompt.path;setSecretPrompt(null);void select(()=>handleOpenArchive(path,secret));}}}>
+          <input type="password" className="text-input" value={secret} onChange={e=>setSecret(e.target.value)} aria-label={t.passwordLabel} autoFocus/>
+          <div className="op-actions"><button type="button" className="btn ghost" onClick={()=>setSecretPrompt(null)}>{t.cancelBtn}</button><button type="submit" className="btn primary" disabled={!secret}>{t.confirmBtn}</button></div>
+        </form>
+      </dialog>}
       {destination && <dialog className="file-dialog destination" ref={el => {if (el && !el.open) el.showModal();}}
-        onCancel={() => setDestination(null)}>
-        <h2>{sv ? "Packa upp till" : "Extract to"}</h2>
-        <p>{sv ? "Filerna hamnar i en ny mapp med arkivets namn." : "Files go in a new folder named after the archive."}</p>
-        <button className="btn primary" onClick={() => {setDestination(null); handleExtract(destination, "downloads");}}>
+        onCancel={e=>{e.preventDefault();setDestination(null);}}>
+        <div className="file-head"><h2>{sv ? "Packa upp till" : "Extract to"}</h2><button className="icon-btn" onClick={()=>setDestination(null)} aria-label={sv?"Stäng":"Close"}><Icon name="x"/></button></div>
+        <p>{destination.length ? `${destination.length} ${t.entriesCount}` : sv ? "Alla poster i arkivet" : "All archive entries"}</p>
+        {android && <button className={`btn ${extractPath === "downloads" ? "primary" : "secondary"}`} onClick={()=>setExtractPath("downloads")}>
           <Icon name="download"/>{sv ? "Hämtade filer" : "Downloads"}
-        </button>
-        <button className="btn secondary" onClick={() => {setDestination(null); handleExtract(destination);}}>
-          <Icon name="folder"/>{sv ? "Välj annan mapp" : "Choose another folder"}
-        </button>
-        <button className="btn ghost" onClick={() => setDestination(null)}>{t.cancelBtn}</button>
+        </button>}
+        <button className="btn secondary" onClick={selectExtractPath}><Icon name="folder"/>{sv ? "Välj destinationsmapp" : "Choose destination folder"}</button>
+        {android?<output className="destination-name">{extractPath.startsWith("tree/") ? (sv?"Vald systemmapp":"Selected system folder") : extractPath === "downloads" ? (sv?"Hämtade filer":"Downloads") : extractPath || (sv?"Ingen mapp vald":"No folder selected")}</output>:
+          <div className="field"><label htmlFor="extract-path">{sv?"Destinationssökväg":"Destination path"}</label><input id="extract-path" type="text" className="text-input" value={extractPath} onChange={e=>setExtractPath(e.target.value)} placeholder={sv?"Fullständig sökväg":"Absolute path"}/></div>}
+        {listing?.encrypted && <label>{t.passwordLabel}<input type="password" className="text-input" value={archivePassword} onChange={e=>setArchivePassword(e.target.value)}/></label>}
+        {extractError && <p role="alert">{extractError}</p>}
+        <div className="op-actions"><button className="btn ghost" onClick={() => setDestination(null)}>{t.cancelBtn}</button>
+          <button className="btn primary" disabled={android?!extractPath:!/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(extractPath)} onClick={()=>{setDestination(null);void handleExtract(destination,extractPath);}}><Icon name="download"/>{sv?"Packa upp":"Extract"}</button></div>
       </dialog>}
       {reading && <div className="read-overlay" role="status"><div>
         {sv ? "Läser filer…" : "Reading files…"}<progress />
       </div></div>}
       <header className="app-header">
-        <button className="brand" onClick={() => setView("start")}>
+        <button className="brand" disabled={running} onClick={reset}>
           <span className="brand-mark" aria-hidden="true">
             <span className="bm c1" />
             <span className="bm c2" />
@@ -451,30 +537,31 @@ export function App() {
         <nav className="top-nav" aria-label="Main">
           <button
             className={`nav-tab ${view === "start" ? "active" : ""}`}
-            onClick={() => setView("start")}
+            disabled={running} onClick={reset}
           >
             {android && <span><Icon name="home" size={23} /></span>}
             {t.navStart}
           </button>
           <button
             className={`nav-tab ${view === "compress" ? "active" : ""}`}
-            onClick={() => setView("compress")}
+            disabled={running} onClick={() => setView("compress")}
           >
             {android && <span><Icon name="minimize" size={23} /></span>}
             {t.navCompress}
           </button>
           <button
             className={`nav-tab ${view === "archive" ? "active" : ""}`}
-            disabled={!listing && !preview}
+            disabled={running}
             onClick={() => {
-              if (!listing && preview) setListing(DEMO_LISTING);
-              setView("archive");
+              if (!listing && preview) {setListing(DEMO_LISTING);setView("archive");}
+              else if (!listing) openFiles("open");
+              else setView("archive");
             }}
           >
             {android && <span><Icon name="archive" size={23} /></span>}
             {t.navArchive}
           </button>
-          <button className="nav-tab" onClick={() => setFiles("browse")}>
+          <button className="nav-tab" disabled={running} onClick={() => openFiles("browse")}>
             {android && <span><Icon name="folder" size={23}/></span>}
             {sv ? "Filer" : "Files"}
           </button>
@@ -509,7 +596,7 @@ export function App() {
             system={system}
             isPreview={preview}
             onCreate={() => setView("compress")}
-            onOpen={() => preview ? handleOpenArchive() : setFiles("open")}
+            onOpen={() => preview ? handleOpenArchive() : openFiles("open")}
             onPreviewCompress={() => setView("compress")}
             onPreviewArchive={() => {
               setListing(DEMO_LISTING);
@@ -523,29 +610,29 @@ export function App() {
         )}
 
         {view === "compress" && (
-          <CompressView
+          <Workflow close={reset}><CompressView
             t={t}
             inputs={inputs}
             cpuCores={system.cpuCores}
             sv={sv}
-            onChoose={() => setFiles("compress")}
+            onChoose={() => openFiles("compress")}
             onRemoveInput={(p) =>
               setInputs((prev) => prev.filter((item) => item.path !== p))
             }
             onClearInputs={() => setInputs([])}
             onPickOutput={pickSavePath}
             onStart={handleStartCompress}
-            onBack={() => setView("start")}
-          />
+            onBack={reset}
+          /></Workflow>
         )}
 
         {view === "archive" && listing && (
           <ArchiveView
             t={t}
             listing={listing}
-            onBack={() => setView("start")}
+            onBack={reset}
             onTest={handleTest}
-            onExtract={include => android ? setDestination(include) : handleExtract(include)}
+            onExtract={beginExtract}
           />
         )}
 
@@ -557,11 +644,24 @@ export function App() {
             onCancel={() => {
               cancelOperation().catch(() => {});
             }}
-            onDone={() => setView("start")}
+            onDone={reset}
             onOpenArchive={(p) => handleOpenArchive(p)}
+            onBrowseDestination={(p)=>openFiles("browse",p)}
+            onOpenDestination={(p, isArchive)=>openDestination(p,isArchive)}
           />
         )}
       </main>
     </div>
   );
+}
+
+function Workflow({children,close}:{children:React.ReactNode;close:()=>void}) {
+  const [wide,setWide]=useState(window.innerWidth>640 && !android);
+  useEffect(()=>{
+    const update=()=>setWide(window.innerWidth>640&&!android);
+    window.addEventListener("resize",update);
+    return ()=>window.removeEventListener("resize",update);
+  },[]);
+  const show=(el:HTMLDialogElement|null)=>{if(el&&!el.open)el.showModal();};
+  return wide?<dialog className="workflow-dialog" ref={show} onCancel={e=>{e.preventDefault();close();}}>{children}</dialog>:<section className="workflow-screen">{children}</section>;
 }

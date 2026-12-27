@@ -12,3 +12,14 @@ Cargo.lock
 *.tar.*
 .DS_Store
 Thumbs.db
+
+/apps/desktop/src-tauri/binaries/7zip/
+/apps/desktop/src-tauri/tauri-sidecar.json
+# Signing keys and passwords must never be committed.
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+__pycache__/
+*.pyc

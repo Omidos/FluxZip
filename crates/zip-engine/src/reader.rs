@@ -46,8 +46,8 @@ pub fn list_zip(path: &Path) -> Result<ArchiveListing> {
     let entries: Vec<ArchiveEntry> = parsed
         .into_iter()
         .map(|e| {
-            total_uncompressed += e.uncompressed_size;
-            total_compressed += e.compressed_size;
+            total_uncompressed = total_uncompressed.saturating_add(e.uncompressed_size);
+            total_compressed = total_compressed.saturating_add(e.compressed_size);
             if e.encrypted {
                 any_encrypted = true;
             }
@@ -147,7 +147,8 @@ fn run_extract_or_test(
     }
 
     let total_files = selected.iter().filter(|e| !e.is_dir).count() as u64;
-    let total_bytes: u64 = selected.iter().map(|e| e.uncompressed_size).sum();
+    let total_bytes = selected.iter().try_fold(0u64, |sum, e| sum.checked_add(e.uncompressed_size)).ok_or_else(|| ArchiveError::CorruptArchive("Uncompressed size overflow".into()))?;
+    fluxzip_core::safety::check_archive_size(total_bytes, archive_bytes)?;
     let total_blocks: u64 = selected
         .iter()
         .filter(|e| !e.is_dir)
@@ -190,6 +191,7 @@ fn run_extract_or_test(
             continue;
         }
 
+        if safe_rel.as_os_str().is_empty() { return Err(ArchiveError::CorruptArchive("Empty file path".into())); }
         if entry.actual_method == METHOD_DEFLATE64 {
             return Err(ArchiveError::Unsupported("Deflate64".into()));
         }
@@ -235,6 +237,9 @@ fn run_extract_or_test(
         };
 
         let data_offset = locate_entry_data_offset(&mut reader, entry.local_header_offset)?;
+        if data_offset.checked_add(entry.compressed_size).is_none_or(|end| end > archive_bytes) {
+            return Err(ArchiveError::CorruptArchive(format!("Entry data outside archive: {}", entry.path)));
+        }
         reader.seek(SeekFrom::Start(data_offset))?;
 
         let mut out_file = match &dest_path {
@@ -247,6 +252,11 @@ fn run_extract_or_test(
             && entry.actual_method == METHOD_DEFLATE
             && let Some(spans) = &entry.block_spans
         {
+            if spans.is_empty() || spans.iter().any(|sp| sp.uncompressed_len > 16 * 1024 * 1024 || sp.compressed_len > 17 * 1024 * 1024)
+                || spans.iter().map(|sp| sp.compressed_len as u64).sum::<u64>() != entry.compressed_size
+                || spans.iter().map(|sp| sp.uncompressed_len as u64).sum::<u64>() != entry.uncompressed_size {
+                return Err(ArchiveError::CorruptArchive(format!("Invalid block index: {}", entry.path)));
+            }
             let batch_size = (threads * 2).clamp(4, 32);
             let total_spans = spans.len();
             let (tx_write, rx_write) = bounded::<Vec<Vec<u8>>>(2);
@@ -421,6 +431,8 @@ fn run_extract_or_test(
     };
 
     Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
         engine: "fluxzip-zip".to_string(),
         format: ArchiveFormat::Zip,
         files_count: total_files,
@@ -450,11 +462,11 @@ fn decompress_block_simd(
 
 fn decompress_deflate_block_fallback(comp: &[u8], expected_len: usize) -> Result<Vec<u8>> {
     let mut decomp = Decompress::new(false);
-    let mut out = Vec::with_capacity(expected_len);
+    let mut out = Vec::with_capacity(expected_len.saturating_add(1));
     let mut consumed = 0usize;
     while consumed < comp.len() {
         if out.len() == out.capacity() {
-            out.reserve(65536);
+            return Err(ArchiveError::CorruptArchive("Deflate exceeds declared block size".into()));
         }
         let before_in = decomp.total_in() as usize;
         let before_out = out.len();
@@ -562,6 +574,9 @@ fn extract_entry_streaming(
                 if n == 0 {
                     break;
                 }
+                if actual_uncomp.saturating_add(n as u64) > entry.uncompressed_size {
+                    return Err(ArchiveError::CorruptArchive(format!("Entry exceeds declared size: {}", entry.path)));
+                }
                 hasher.update(&buf[..n]);
                 if let Some(w) = out_file.as_deref_mut() {
                     w.write_all(&buf[..n])?;
@@ -598,6 +613,9 @@ fn extract_entry_streaming(
                 })?;
                 if n == 0 {
                     break;
+                }
+                if actual_uncomp.saturating_add(n as u64) > entry.uncompressed_size {
+                    return Err(ArchiveError::CorruptArchive(format!("Entry exceeds declared size: {}", entry.path)));
                 }
                 hasher.update(&buf[..n]);
                 if let Some(w) = out_file.as_deref_mut() {
@@ -720,6 +738,9 @@ fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>
         }
     }
 
+    if cd_size > 256 * 1024 * 1024 || total_entries > 1_000_000 || cd_offset.checked_add(cd_size).is_none_or(|end| end > eocd_pos) {
+        return Err(ArchiveError::CorruptArchive("Invalid or oversized central directory".into()));
+    }
     reader.seek(SeekFrom::Start(cd_offset))?;
     let mut cd_buf = vec![0u8; cd_size as usize];
     reader
@@ -757,6 +778,10 @@ fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>
         let name = String::from_utf8_lossy(&cd_buf[pos + 46..pos + 46 + name_len]).to_string();
         let extra = &cd_buf[pos + 46 + name_len..pos + 46 + name_len + extra_len];
 
+        let external_attributes = u32::from_le_bytes(cd_buf[pos + 38..pos + 42].try_into().unwrap());
+        if (external_attributes >> 16) & 0xF000 == 0xA000 {
+            return Err(ArchiveError::CorruptArchive("Symbolic links in ZIP archives are not supported".into()));
+        }
         let mut actual_method = method;
         let mut aes_version = None;
         let mut aes_strength = None;
@@ -820,6 +845,7 @@ fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>
         pos = end_entry;
     }
 
+    if entries.len() as u64 != total_entries { return Err(ArchiveError::CorruptArchive("Central directory entry count mismatch".into())); }
     Ok(entries)
 }
 

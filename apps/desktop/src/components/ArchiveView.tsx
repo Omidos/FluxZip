@@ -43,7 +43,7 @@ export function ArchiveView({
       : "—";
 
   return (
-    <div className="panel-view">
+    <div className="panel-view archive-workflow">
       <div className="view-header">
         <div className="archive-title-wrap">
           <h1 title={listing.path}>{baseName(listing.path)}</h1>

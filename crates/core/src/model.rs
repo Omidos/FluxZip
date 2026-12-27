@@ -249,6 +249,10 @@ pub struct OperationSummary {
     pub engine: String,
     pub format: ArchiveFormat,
     pub files_count: u64,
+    #[serde(default)]
+    pub directories_count: Option<u64>,
+    #[serde(default)]
+    pub destination_dir: Option<PathBuf>,
     pub input_bytes: u64,
     pub output_bytes: u64,
     pub elapsed_ms: u64,

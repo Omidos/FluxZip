@@ -41,3 +41,28 @@ To eliminate Windows SmartScreen warnings on first launch, add a code-signing ce
 - **SignPath Foundation** (free for public open-source repos)
 - **Azure Trusted Signing**
 - **Standard OV/EV `.pfx` certificate** configured via `WINDOWS_CERTIFICATE` (base64) and `WINDOWS_CERTIFICATE_PASSWORD` repository secrets — `.github/workflows/ci.yml` will automatically sign the CLI and NSIS installer when present.
+
+# Android – one persistent signing key
+
+Versions through 0.3.0 were signed with a disposable key for each CI run. A new
+certificate cannot update an already installed app signed by a different key.
+Back up any app-private data before the one-time uninstall/reinstall if Android
+rejects the update. Shared Download files should not be removed during app
+uninstallation. Thereafter keep the same certificate and increasing versionCode.
+
+Create and securely back up one keystore (alias `fluxzip`, same key/store
+password), using a strong password. Store it privately; **never commit the
+keystore or password**. In the authenticated GitHub CLI on a trusted machine:
+
+```sh
+# Run only once if there is no existing key. This prompts for a strong password.
+keytool -genkeypair -keystore fluxzip.jks -alias fluxzip -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=FluxZip, O=Omidos, C=SE'
+# Use the existing key for every subsequent build.
+base64 -w0 fluxzip.jks | gh secret set ANDROID_KEYSTORE_B64 --repo Omidos/FluxZip
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo Omidos/FluxZip
+```
+
+The CI build signs only with those persistent secrets. Without them it produces
+an explicitly unsigned test artifact; GitHub Release will not publish it.
+The signing certificate SHA-256 printed by `apksigner verify --print-certs`
+should stay constant across releases. Do not upload if it changes unexpectedly.

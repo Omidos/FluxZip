@@ -4,7 +4,7 @@ use fluxzip_core::{
     ExtractOptions, OperationSummary, OverwritePolicy, ProgressCallback, ProgressEvent, Result,
 };
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use walkdir::WalkDir;
@@ -189,6 +189,8 @@ pub fn compress_tar_zst(
     };
 
     Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
         engine: "fluxzip-zstd".into(),
         format: ArchiveFormat::TarZst,
         files_count: total_files,
@@ -219,7 +221,11 @@ pub fn list_tar_zst(archive: &Path) -> Result<ArchiveListing> {
             .replace('\\', "/");
         let is_dir = entry.header().entry_type().is_dir();
         let size = if is_dir { 0 } else { entry.size() };
-        total_uncompressed += size;
+        if !is_dir && !entry.header().entry_type().is_file() { return Err(ArchiveError::CorruptArchive(format!("Links or special entry in TAR: {path}"))); }
+        fluxzip_core::safety::safe_archive_path(&path)?;
+        total_uncompressed = total_uncompressed.checked_add(size).ok_or_else(|| ArchiveError::CorruptArchive("TAR size overflow".into()))?;
+        fluxzip_core::safety::check_archive_size(total_uncompressed, archive_size)?;
+        if entries.len() >= 1_000_000 { return Err(ArchiveError::InvalidInput("Archive contains too many entries".into())); }
         let modified = entry
             .header()
             .mtime()
@@ -288,12 +294,9 @@ pub fn extract_tar_zst(
             continue;
         }
 
-        // Prevent path traversal
-        if rel_path.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir)) {
-            return Err(ArchiveError::CorruptArchive(format!("Unsafe path: {rel_str}")));
-        }
-
-        let dest = options.output_dir.join(&rel_path);
+        let safe_rel = fluxzip_core::safety::safe_archive_path(&rel_str)?;
+        if !entry.header().entry_type().is_dir() && !entry.header().entry_type().is_file() { return Err(ArchiveError::CorruptArchive(format!("Links or special entry in TAR: {rel_str}"))); }
+        let dest = options.output_dir.join(&safe_rel);
         if entry.header().entry_type().is_dir() {
             fs::create_dir_all(&dest)?;
             continue;
@@ -313,7 +316,16 @@ pub fn extract_tar_zst(
         }
 
         let mut out = File::create(&dest)?;
-        let n = io::copy(&mut entry, &mut out)?;
+        let mut n = 0u64;
+        let mut buffer = vec![0u8; 128 * 1024];
+        loop {
+            if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+            let read = entry.read(&mut buffer)?;
+            if read == 0 { break; }
+            n += read as u64;
+            fluxzip_core::safety::check_archive_size(output_bytes.saturating_add(n), archive_size)?;
+            out.write_all(&buffer[..read])?;
+        }
         output_bytes += n;
         files_count += 1;
         output_paths.push(dest);
@@ -340,6 +352,8 @@ pub fn extract_tar_zst(
 
     let elapsed_ms = start.elapsed().as_millis().max(1) as u64;
     Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
         engine: "fluxzip-zstd".into(),
         format: ArchiveFormat::TarZst,
         files_count,
@@ -411,6 +425,8 @@ pub fn test_tar_zst(
 
     let elapsed_ms = start.elapsed().as_millis().max(1) as u64;
     Ok(OperationSummary {
+            directories_count: None,
+            destination_dir: None,
         engine: "fluxzip-zstd".into(),
         format: ArchiveFormat::TarZst,
         files_count,
