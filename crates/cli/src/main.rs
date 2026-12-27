@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use fluxzip_core::{
     ArchiveEngine, ArchiveError, ArchiveFormat, CancelToken, CompressionSettings, ExtractOptions,
-    OverwritePolicy, ProgressEvent, detect_format_from_path,
+    OverwritePolicy, ProgressEvent, detect_format_from_path, detect_hardware,
 };
 use fluxzip_router::FluxZipRouter;
 use serde::Serialize;
@@ -45,7 +45,7 @@ enum Commands {
         threads: usize,
 
         /// Parallel block size for ZIP (e.g. 64k, 1m, 4m)
-        #[arg(long, default_value = "1m")]
+        #[arg(long, default_value = "2m")]
         block_size: String,
 
         /// Split archive into volumes (e.g. 100m, 1g)
@@ -126,6 +126,9 @@ enum Commands {
         #[arg(long)]
         password_stdin: bool,
     },
+
+    /// Show detected CPU SIMD, GPU, and backend acceleration capabilities
+    Info,
 }
 
 #[derive(Serialize)]
@@ -387,6 +390,53 @@ fn run(cli: Cli, router: &FluxZipRouter, cancel: &CancelToken) -> fluxzip_core::
                     "OK — verified in {:.2}s [{}]",
                     summary.elapsed_ms as f64 / 1000.0,
                     summary.engine
+                );
+            }
+        }
+
+        Commands::Info => {
+            let hw = detect_hardware();
+            if json {
+                #[derive(Serialize)]
+                struct InfoPayload<'a> {
+                    version: &'static str,
+                    has_sevenzip: bool,
+                    sevenzip_path: Option<String>,
+                    hardware: &'a fluxzip_core::HardwareInfo,
+                }
+                let payload = InfoPayload {
+                    version: env!("CARGO_PKG_VERSION"),
+                    has_sevenzip: router.has_sevenzip(),
+                    sevenzip_path: router.sevenzip_path().map(|p| p.to_string_lossy().to_string()),
+                    hardware: &hw,
+                };
+                println!(
+                    "{}",
+                    serde_json::to_string(&JsonEvent {
+                        event: "info",
+                        data: payload
+                    })
+                    .unwrap()
+                );
+            } else {
+                println!("FluxZip v{}", env!("CARGO_PKG_VERSION"));
+                println!("CPU:      {} logical cores ({})", hw.cpu_cores, hw.arch);
+                println!("SIMD:     {}", hw.acceleration_summary);
+                println!(
+                    "GPU:      {}",
+                    hw.gpu_name.as_deref().unwrap_or("not detected")
+                );
+                println!(
+                    "CUDA:     {}  |  nvCOMP: {}",
+                    if hw.cuda_available { "yes" } else { "no" },
+                    if hw.nvcomp_available { "yes" } else { "no" }
+                );
+                println!(
+                    "7-Zip:    {}",
+                    router
+                        .sevenzip_path()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "not found".into())
                 );
             }
         }

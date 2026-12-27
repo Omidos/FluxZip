@@ -1,55 +1,95 @@
+<div align="center">
+
 # FluxZip
 
-**Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format support — in one modern desktop app and CLI.**
+**Blixtsnabb parallell ZIP/Zip64, flertrådad Zstandard och 7-Zip i en modern Rust + Tauri 2-app.**
 
-Built with **Rust** + **Tauri 2** (light & dark themes, Swedish & English UI, animated BlockGrid progress, and **per-user Windows installation** with no administrator rights required).
+Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format support — with SIMD `libdeflate`, 3-stage pipelined I/O, light/dark themes, Swedish & English UI, and **per-user Windows installation** (no admin rights required).
 
-## Measured Benchmarks
+[![CI & Build](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml/badge.svg)](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Version](https://img.shields.io/badge/version-0.2.0-0d9488)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-informational)
 
-Measured on a 4-core VM (`Intel(R) Xeon(R) CPU @ 2.30GHz`, release build) via `benchmarks/run_benchmark.sh` — full report in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+</div>
 
-### Single 256 MiB Database-Like File
+## Screenshots
 
-| Tool / Format | Compress Time | Speed | Extract Time (Speed) | Archive Size (Ratio) | Peak RSS |
+<table>
+<tr>
+  <th align="center">Start (Light)</th>
+  <th align="center">Compress (Dark)</th>
+</tr>
+<tr>
+  <td><img src="docs/images/start-light.png" alt="FluxZip start screen showing dropzone and detected SIMD hardware acceleration" width="480"></td>
+  <td><img src="docs/images/compress-dark.png" alt="FluxZip compress screen with 3 human-friendly profiles: ZIP, 7z, and TAR.ZST" width="480"></td>
+</tr>
+<tr>
+  <th align="center">Browse Archive (Light)</th>
+  <th align="center">BlockGrid Progress (Dark)</th>
+</tr>
+<tr>
+  <td><img src="docs/images/archive-light.png" alt="FluxZip archive browser showing sizes, packed sizes, ratios, AES-256 and block-index badges" width="480"></td>
+  <td><img src="docs/images/operation-dark.png" alt="FluxZip 64-cell animated teal-to-amber BlockGrid progress screen" width="480"></td>
+</tr>
+</table>
+
+## Benchmarks vs. Common Archivers (`v0.2.0`)
+
+Measured head-to-head on **2026-12-27** on the same 4-core VM (`Intel Xeon @ 2.30 GHz`, `AVX2 · BMI2 · SSE4.2 · PCLMULQDQ · AES-NI`). Every extracted file was verified with **SHA-256**. Full details in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+
+### 1. Single Structured Database File (392 MiB)
+
+| Tool / Format | Compress | Speed | Extract | Speed | Ratio |
 |---|---:|---:|---:|---:|---:|
-| **FluxZip `.zip`** (parallel, L6) | **2.50 s** | **103 MB/s** | 3.75 s (68 MB/s) | 37.63 MiB (14.70%) | 15.5 MiB |
-| **FluxZip `.tar.zst`** (native mt, L3) | **0.26 s** | **988 MB/s** | **1.53 s (168 MB/s)** | 2.46 MiB (0.96%) | 62.4 MiB |
-| **FluxZip `.7z`** (7-Zip LZMA2 mt, L5) | 69.92 s | 4 MB/s | 5.96 s (43 MB/s) | **0.19 MiB (0.07%)** | 462.9 MiB |
-| 7-Zip `.zip` (default L5) | 53.80 s | 5 MB/s | 3.79 s (68 MB/s) | 31.03 MiB (12.12%) | 9.5 MiB |
+| **FluxZip `.tar.zst` (L3, mt)** | **0.26 s** | **1,522 MB/s** | **0.51 s** | **772 MB/s** | **0.8%** |
+| `zstd -T0` (L3) | 0.26 s | 1,510 MB/s | 1.34 s | 292 MB/s | 0.8% |
+| **FluxZip `.zip` (L6, parallel)** | **2.31 s** | **170 MB/s** | **2.49 s** | **157 MB/s** | **14.6%** |
+| `pigz -6` (parallel gzip) | 2.65 s | 148 MB/s | 4.93 s | 80 MB/s | 17.8% |
+| Zipflare v0.3.1 `.zip` (L6) | 2.78 s | 141 MB/s | 2.69 s | 146 MB/s | 18.0% |
+| Info-ZIP `zip -6` | 10.56 s | 37 MB/s | 6.12 s | 64 MB/s | 17.8% |
+| 7-Zip `.zip` (L5) | 45.76 s | 9 MB/s | 5.54 s | 71 MB/s | 13.8% |
 
-On the 256 MiB single-file test, **FluxZip `.zip` is 21.5× faster than 7-Zip `.zip`** while staying under 16 MiB RAM and remaining 100% compatible with `7z` and `unzip`. Every extracted file was verified with **SHA-256**.
+> FluxZip `test` (no disk writes): **1,459 MB/s (0.27 s)**.
 
-## Features
+### 2. Single Mixed-Entropy File (512 MiB, ~55% compressible)
 
-- **Parallel ZIP / Zip64 engine (pure Rust):** splits large files into independent blocks compressed across all CPU cores with `rayon` + `zlib-rs`, combines CRC-32 via `crc32_combine`, and embeds an optional block index extra field for parallel extraction. Other tools (`7z`, Windows Explorer, `unzip`) safely ignore the extra field.
-- **WinZip AE-2 AES-256 encryption** and **split volumes** (`.zip.001`, `.zip.002`, …).
-- **Native multi-threaded `.tar.zst`** (Zstandard) for ultra-fast local backups.
-- **7-Zip backend (`7zz` / `7z` sidecar, LGPL-2.1):** creates `.7z` (LZMA2 + optional `-mhe=on` header encryption), `.tar.gz`, `.tar.xz`, `.tar.bz2`, `.tar`, and extracts `.rar`, `.iso`, `.wim`, `.cab`, `.msi`, plus legacy Deflate64 / ZipCrypto ZIPs.
-- **Modern Tauri 2 desktop app:** Light & Dark themes (follows OS + toggle), **Svenska & English**, 3 human-friendly profiles, archive browser with search & selective extraction, and the 64-cell teal-to-amber **BlockGrid** progress visualization.
-- **Per-user Windows installer:** NSIS configured with `installMode: "currentUser"` — installs into `%LOCALAPPDATA%\FluxZip` without UAC/administrator prompts.
-- **AV-friendly & signing-ready builds:** No UPX/packers, full Windows PE metadata, `CREATE_NO_WINDOW` when invoking `7z`, `SHA256SUMS.txt`, and GitHub Build Provenance Attestations. See [`docs/SIGNING.md`](docs/SIGNING.md).
-- **Scriptable CLI** with `--json` (NDJSON) events and standard exit codes (`0` ok, `1` error, `2` usage, `3` password, `4` corrupt, `5` cancelled).
+| Tool / Format | Compress | Speed | Extract | Speed | Ratio |
+|---|---:|---:|---:|---:|---:|
+| **FluxZip `.tar.zst` (L3, mt)** | **2.46 s** | **208 MB/s** | **1.27 s** | **403 MB/s** | **54.7%** |
+| `zstd -T0` (L3) | 2.73 s | 188 MB/s | 4.84 s | 106 MB/s | 54.7% |
+| Zipflare v0.3.1 `.zip` (L6) | 3.03 s | 169 MB/s | 4.52 s | 113 MB/s | 55.0% |
+| **FluxZip `.zip` (L6, parallel)** | **3.12 s** | **164 MB/s** | **1.77 s** | **290 MB/s** | **54.9%** |
+| `pigz -6` (parallel gzip) | 4.65 s | 110 MB/s | 6.51 s | 79 MB/s | 54.8% |
+| Info-ZIP `zip -6` | 15.29 s | 33 MB/s | 8.37 s | 61 MB/s | 54.9% |
+| 7-Zip `.zip` (L5) | 29.08 s | 18 MB/s | 6.62 s | 77 MB/s | 54.9% |
 
-## Architecture
+### 3. 2,000 Small Mixed Files (22.9 MiB)
 
-```text
-FluxZip/
-├── crates/
-│   ├── core/              # Shared models, ArchiveEngine trait, format detection, error codes
-│   ├── zip-engine/        # Native parallel ZIP/Zip64, AES-256, CRC32 combine, split volumes
-│   ├── sevenzip-engine/   # 7-Zip (7zz/7z) LGPL sidecar adapter + native multi-threaded TAR.ZST
-│   ├── router/            # Dispatches ZIP -> zip-engine, TAR.ZST -> zstd, others -> 7-Zip
-│   └── cli/               # Standalone `fluxzip` CLI with NDJSON (--json) protocol
-├── apps/desktop/          # Tauri 2 + React + TypeScript desktop UI (SV/EN, Light/Dark, BlockGrid)
-├── benchmarks/            # Reproducible benchmark script & measured results
-├── docs/SIGNING.md        # Windows code signing & antivirus trust guide
-└── .github/workflows/     # CI/CD: Linux + Windows tests, CLI, .deb, per-user NSIS installer
-```
+| Tool / Format | Compress | Speed | Extract | Speed | Ratio |
+|---|---:|---:|---:|---:|---:|
+| **FluxZip `.tar.zst` (L3, mt)** | **0.10 s** | **222 MB/s** | **0.15 s** | **148 MB/s** | **0.2%** |
+| **FluxZip `.zip` (L6, parallel)** | **0.13 s** | **172 MB/s** | **0.20 s** | **115 MB/s** | **2.0%** |
+| Info-ZIP `zip -6 -r` | 0.27 s | 84 MB/s | 0.26 s | 88 MB/s | 2.4% |
+| Zipflare v0.3.1 `.zip` (L6) | 0.32 s | 72 MB/s | 0.37 s | 62 MB/s | 2.5% |
+| 7-Zip `.zip` (L5) | 0.70 s | 33 MB/s | 0.24 s | 96 MB/s | 2.2% |
+
+## Why FluxZip Is So Fast
+
+- **SIMD `libdeflate` for parallel ZIP blocks:** a pure-Rust RFC 1951 `BFINAL`-stripper and byte-aligned sync-flusher (`crates/zip-engine/src/deflate_sync.rs`, 64-bit bit-refills + 11-bit L1 Huffman lookup table) lets FluxZip compress independent 2 MiB blocks with `libdeflate` inside a **100% standard ZIP** stream verified by **Zipflare v0.3.1**, **7-Zip**, and **`unzip`**.
+- **Parallel SIMD decompression:** appends the 2-byte RFC 1951 final marker in memory to decode sync-flushed blocks with `libdeflater` at up to **1.46 GB/s** on 4 cores.
+- **3-stage bounded overlapping I/O pipeline:** reader thread, Rayon SIMD workers with thread-local reusable compressors & scratch buffers, and 2 MiB buffered writer thread run concurrently with bounded memory.
+- **Hardware-aware (`fluxzip info`):** detects `AVX-512F`, `AVX2`, `BMI2`, `SSE4.2`, `PCLMULQDQ`, `AES-NI`, `SHA-NI`, ARM `NEON`/`AES`/`CRC`/`SHA2`, plus GPU / CUDA / `nvCOMP` availability.
+- **Native multi-threaded `.tar.zst`** (`zstdmt`) and **7-Zip (`7zz`/`7z` LGPL-2.1 sidecar)** for `.7z` (LZMA2 + `-mhe=on`), `.tar.gz`, `.tar.xz`, `.tar.bz2`, and extracting `.rar`, `.iso`, `.wim`, `.cab`, `.msi`, Deflate64, and ZipCrypto.
+- **Per-user Windows installer & AV-friendly builds:** NSIS `installMode: "currentUser"` (no admin/UAC), no UPX/packers, complete PE metadata, `CREATE_NO_WINDOW` for `7z`, `SHA256SUMS.txt`, and GitHub Build Provenance Attestations. See [`docs/SIGNING.md`](docs/SIGNING.md).
 
 ## CLI Usage
 
 ```bash
-# Compress (format auto-detected from output extension)
+# Show detected CPU SIMD, GPU, and backend status
+fluxzip info
+
+# Compress (format auto-detected; default block size 2m)
 fluxzip compress data.sqlite -o backup.zip --level 6
 fluxzip compress folder/ -o backup.tar.zst --level 3
 fluxzip compress folder/ -o archive.7z --level 7 --encrypt-headers --password-stdin
@@ -64,32 +104,24 @@ fluxzip extract backup.zip -d restored/ --overwrite
 fluxzip --json compress data.sqlite -o backup.zip
 ```
 
-## Development & Building
-
-```bash
-# Run unit, integration, and cross-compatibility tests (7z / unzip)
-cargo build -p fluxzip-cli
-cargo test --workspace
-
-# Build release CLI
-cargo build --release -p fluxzip-cli
-
-# Run reproducible benchmarks
-./benchmarks/run_benchmark.sh
-
-# Build desktop app (requires Node 22 + Tauri 2 system deps)
-cd apps/desktop
-npm install
-npm run build
-npx tauri build --bundles deb    # Linux
-npx tauri build --bundles nsis   # Windows (per-user, no admin required)
-```
-
 ## Downloads (Windows & Linux)
 
-Pre-built artifacts are produced on every push to `main` via **GitHub Actions**:
-- `fluxzip-windows-x64-per-user` — Windows per-user NSIS installer (`.exe`, no admin required), standalone `fluxzip-windows-x64.exe` CLI, and `SHA256SUMS.txt`.
+Pre-built artifacts are uploaded on every push to `main` in **GitHub Actions**:
+- `fluxzip-windows-x64-per-user` — Windows per-user NSIS installer (`.exe`, installs in `%LOCALAPPDATA%\FluxZip` without admin rights), standalone `fluxzip-windows-x64.exe` CLI, and `SHA256SUMS.txt`.
 - `fluxzip-linux-x64` — Debian/Ubuntu `.deb`, standalone `fluxzip-linux-x64` CLI, and `SHA256SUMS.txt`.
+
+## Development
+
+```bash
+cargo build -p fluxzip-cli
+cargo test --workspace
+cargo build --release -p fluxzip-cli
+
+cd apps/desktop
+npm install && npm run build
+npx tauri build --bundles deb    # Linux
+npx tauri build --bundles nsis   # Windows (per-user)
+```
 
 ## License
 

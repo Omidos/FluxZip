@@ -72,10 +72,21 @@ export function StartView({
             <Icon name="cpu" size={14} />
             {system.cpuCores} {t.coresLabel}
           </span>
+          {system.hardware?.accelerationSummary && (
+            <span className="pill ok">
+              <Icon name="zap" size={14} />
+              {system.hardware.accelerationSummary}
+            </span>
+          )}
           <span className={`pill ${system.hasSevenzip ? "ok" : "warn"}`}>
             <Icon name="shield" size={14} />
             {system.hasSevenzip ? t.engineReady : t.engineMissing}
           </span>
+          {system.hardware?.gpuName && (
+            <span className="pill subtle">
+              GPU: {system.hardware.gpuName}
+            </span>
+          )}
           <span className="pill subtle">
             <Icon name="check" size={14} />
             {t.perUserNote}

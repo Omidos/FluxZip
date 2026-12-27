@@ -87,7 +87,7 @@ impl VolumeWriter {
         let temp_path = PathBuf::from(format!("{}.fluxzip.{pid}.{idx}.tmp", final_path.display()));
         let file = File::create(&temp_path)?;
         self.parts.push((temp_path, final_path));
-        self.current = Some(BufWriter::with_capacity(256 * 1024, file));
+        self.current = Some(BufWriter::with_capacity(2 * 1024 * 1024, file));
         self.current_written = 0;
         Ok(())
     }

@@ -1,6 +1,6 @@
 use fluxzip_core::{
     ArchiveEngine, ArchiveFormat, ArchiveListing, CancelToken, CompressionSettings, ExtractOptions,
-    OperationSummary, OverwritePolicy, ProgressEvent,
+    HardwareInfo, OperationSummary, OverwritePolicy, ProgressEvent, detect_hardware,
 };
 use fluxzip_router::FluxZipRouter;
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,7 @@ struct SystemInfo {
     has_sevenzip: bool,
     sevenzip_path: Option<String>,
     os: String,
+    hardware: HardwareInfo,
 }
 
 #[derive(Debug, Serialize)]
@@ -77,18 +78,17 @@ fn map_err(err: fluxzip_core::ArchiveError) -> CommandError {
 
 #[tauri::command]
 fn get_system_info(state: State<'_, AppState>) -> SystemInfo {
-    let cpu_cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
+    let hardware = detect_hardware();
     SystemInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        cpu_cores,
+        cpu_cores: hardware.cpu_cores,
         has_sevenzip: state.router.has_sevenzip(),
         sevenzip_path: state
             .router
             .sevenzip_path()
             .map(|p| p.to_string_lossy().to_string()),
         os: std::env::consts::OS.to_string(),
+        hardware,
     }
 }
 

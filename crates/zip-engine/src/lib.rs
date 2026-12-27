@@ -1,5 +1,6 @@
 mod crc32_combine;
 mod crypto;
+mod deflate_sync;
 mod reader;
 mod volumes;
 mod writer;

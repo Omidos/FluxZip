@@ -4,12 +4,14 @@ use crate::crypto::{
 use crate::volumes::VolumeReader;
 use crate::zip_format::*;
 use chrono::{DateTime, Utc};
+use crossbeam_channel::bounded;
 use flate2::read::DeflateDecoder;
 use flate2::{Decompress, FlushDecompress};
 use fluxzip_core::{
     ArchiveEntry, ArchiveError, ArchiveFormat, ArchiveListing, CancelToken, ExtractOptions,
     OperationSummary, OverwritePolicy, ProgressCallback, ProgressEvent, Result,
 };
+use libdeflater::Decompressor;
 use rayon::prelude::*;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
@@ -85,7 +87,14 @@ pub fn extract_zip(
     cancel: &CancelToken,
     on_progress: Option<ProgressCallback<'_>>,
 ) -> Result<OperationSummary> {
-    run_extract_or_test(archive, Some(options), options.password.as_deref(), options.effective_threads(), cancel, on_progress)
+    run_extract_or_test(
+        archive,
+        Some(options),
+        options.password.as_deref(),
+        options.effective_threads(),
+        cancel,
+        on_progress,
+    )
 }
 
 pub fn test_zip(
@@ -96,7 +105,9 @@ pub fn test_zip(
     on_progress: Option<ProgressCallback<'_>>,
 ) -> Result<OperationSummary> {
     let eff_threads = if threads == 0 {
-        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
     } else {
         threads.max(1)
     };
@@ -179,7 +190,6 @@ fn run_extract_or_test(
             continue;
         }
 
-        // Check unsupported methods (e.g. Deflate64 or ZipCrypto) so caller/router can fall back to 7zz
         if entry.actual_method == METHOD_DEFLATE64 {
             return Err(ArchiveError::Unsupported("Deflate64".into()));
         }
@@ -228,50 +238,95 @@ fn run_extract_or_test(
         reader.seek(SeekFrom::Start(data_offset))?;
 
         let mut out_file = match &dest_path {
-            Some(p) => Some(BufWriter::with_capacity(256 * 1024, File::create(p)?)),
+            Some(p) => Some(BufWriter::with_capacity(512 * 1024, File::create(p)?)),
             None => None,
         };
 
-        // Fast path: Parallel decompression when FluxZip block index is present (unencrypted Deflate)
+        // Fast path: SIMD libdeflater parallel decompression + overlapping disk writer thread!
         if !entry.encrypted
             && entry.actual_method == METHOD_DEFLATE
             && let Some(spans) = &entry.block_spans
         {
             let batch_size = (threads * 2).clamp(4, 32);
-            let mut hasher = crc32fast::Hasher::new();
-            let mut actual_uncomp = 0u64;
+            let total_spans = spans.len();
+            let (tx_write, rx_write) = bounded::<Vec<Vec<u8>>>(2);
 
-            for chunk_spans in spans.chunks(batch_size) {
-                if cancel.is_cancelled() {
-                    return Err(ArchiveError::Cancelled);
-                }
-
-                let mut raw_blocks = Vec::with_capacity(chunk_spans.len());
-                for s in chunk_spans {
-                    let mut buf = vec![0u8; s.compressed_len as usize];
-                    reader.read_exact(&mut buf).map_err(|_| {
-                        ArchiveError::CorruptArchive(format!("Truncated block in {}", entry.path))
-                    })?;
-                    raw_blocks.push((buf, s.uncompressed_len as usize));
-                }
-
-                let decompressed: Result<Vec<Vec<u8>>> = pool.install(|| {
-                    raw_blocks
-                        .into_par_iter()
-                        .map(|(comp_data, expected_len)| {
-                            decompress_deflate_block(&comp_data, expected_len)
-                        })
-                        .collect()
+            let (actual_uncomp, actual_crc) = std::thread::scope(|s| -> Result<(u64, u32)> {
+                let out_ref = &mut out_file;
+                let writer_handle = s.spawn(move || -> Result<(u64, u32)> {
+                    let mut hasher = crc32fast::Hasher::new();
+                    let mut written = 0u64;
+                    for batch in rx_write {
+                        for plain in batch {
+                            hasher.update(&plain);
+                            if let Some(w) = out_ref.as_mut() {
+                                w.write_all(&plain)?;
+                            }
+                            written += plain.len() as u64;
+                        }
+                    }
+                    Ok((written, hasher.finalize()))
                 });
 
-                for plain in decompressed? {
-                    hasher.update(&plain);
-                    if let Some(w) = out_file.as_mut() {
-                        w.write_all(&plain)?;
+                let mut span_idx = 0usize;
+                let mut decomp_err: Option<ArchiveError> = None;
+
+                for chunk_spans in spans.chunks(batch_size) {
+                    if cancel.is_cancelled() {
+                        decomp_err = Some(ArchiveError::Cancelled);
+                        break;
                     }
-                    actual_uncomp += plain.len() as u64;
-                    bytes_processed += plain.len() as u64;
-                    blocks_completed += 1;
+
+                    let mut raw_blocks = Vec::with_capacity(chunk_spans.len());
+                    for sp in chunk_spans {
+                        let is_final = span_idx + 1 == total_spans;
+                        // Pre-reserve 2 extra bytes for the empty final fixed-Huffman block marker
+                        let cap = sp.compressed_len as usize + if is_final { 0 } else { 2 };
+                        let mut buf = Vec::with_capacity(cap);
+                        buf.resize(sp.compressed_len as usize, 0);
+                        if reader.read_exact(&mut buf).is_err() {
+                            decomp_err = Some(ArchiveError::CorruptArchive(format!(
+                                "Truncated block in {}",
+                                entry.path
+                            )));
+                            break;
+                        }
+                        if !is_final {
+                            // Append RFC 1951 empty final fixed-Huffman block (BFINAL=1, BTYPE=01, EOB=0)
+                            // so SIMD libdeflater can decode the sync-flushed block directly!
+                            buf.extend_from_slice(&[0x03, 0x00]);
+                        }
+                        raw_blocks.push((buf, sp.uncompressed_len as usize));
+                        span_idx += 1;
+                    }
+                    if decomp_err.is_some() {
+                        break;
+                    }
+
+                    let decompressed: Result<Vec<Vec<u8>>> = pool.install(|| {
+                        raw_blocks
+                            .into_par_iter()
+                            .map_init(Decompressor::new, |decomp, (comp_data, expected_len)| {
+                                decompress_block_simd(decomp, &comp_data, expected_len)
+                            })
+                            .collect()
+                    });
+
+                    match decompressed {
+                        Ok(plains) => {
+                            let batch_bytes: u64 = plains.iter().map(|p| p.len() as u64).sum();
+                            let batch_blocks = plains.len() as u64;
+                            if tx_write.send(plains).is_err() {
+                                break;
+                            }
+                            bytes_processed += batch_bytes;
+                            blocks_completed += batch_blocks;
+                        }
+                        Err(e) => {
+                            decomp_err = Some(e);
+                            break;
+                        }
+                    }
 
                     if let Some(cb) = on_progress
                         && last_emit.elapsed().as_millis() >= 60
@@ -292,16 +347,25 @@ fn run_extract_or_test(
                         );
                     }
                 }
-            }
 
-            if actual_uncomp != entry.uncompressed_size || hasher.finalize() != entry.crc32 {
+                drop(tx_write);
+                let write_res = writer_handle
+                    .join()
+                    .map_err(|_| ArchiveError::Other("Writer thread panicked".into()))?;
+                if let Some(e) = decomp_err {
+                    return Err(e);
+                }
+                write_res
+            })?;
+
+            if actual_uncomp != entry.uncompressed_size || actual_crc != entry.crc32 {
                 return Err(ArchiveError::CorruptArchive(format!(
                     "CRC or size mismatch in {}",
                     entry.path
                 )));
             }
         } else {
-            // Standard streaming extraction (supports Store, Deflate, and WinZip AES-256)
+            // Streaming path (Store, single-block Deflate, WinZip AES-256)
             extract_entry_streaming(
                 &mut reader,
                 entry,
@@ -369,7 +433,22 @@ fn run_extract_or_test(
     })
 }
 
-fn decompress_deflate_block(comp: &[u8], expected_len: usize) -> Result<Vec<u8>> {
+/// Fast SIMD decompression using `libdeflater`, falling back to `flate2` on any unexpected stream shape.
+fn decompress_block_simd(
+    decomp: &mut Decompressor,
+    comp: &[u8],
+    expected_len: usize,
+) -> Result<Vec<u8>> {
+    let mut out = vec![0u8; expected_len];
+    if let Ok(written) = decomp.deflate_decompress(comp, &mut out)
+        && written == expected_len
+    {
+        return Ok(out);
+    }
+    decompress_deflate_block_fallback(comp, expected_len)
+}
+
+fn decompress_deflate_block_fallback(comp: &[u8], expected_len: usize) -> Result<Vec<u8>> {
     let mut decomp = Decompress::new(false);
     let mut out = Vec::with_capacity(expected_len);
     let mut consumed = 0usize;
@@ -545,7 +624,6 @@ fn extract_entry_streaming(
                     );
                 }
             }
-            // Drain any remaining encrypted bytes before auth code
             let mut rem_reader = decoder.into_inner();
             let mut sink = [0u8; 64];
             while rem_reader.remaining > 0 {
@@ -570,7 +648,6 @@ fn extract_entry_streaming(
         )));
     }
 
-    // AE-2 uses HMAC instead of CRC32 (CRC32 in header is 0)
     if entry.aes_version != Some(2) && hasher.finalize() != entry.crc32 {
         return Err(ArchiveError::CorruptArchive(format!(
             "CRC32 mismatch in {}",
@@ -622,7 +699,6 @@ fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>
     let mut cd_size = u32::from_le_bytes(eocd[12..16].try_into().unwrap()) as u64;
     let mut cd_offset = u32::from_le_bytes(eocd[16..20].try_into().unwrap()) as u64;
 
-    // Check for Zip64 EOCD Locator immediately before EOCD
     if eocd_pos >= 20 {
         reader.seek(SeekFrom::Start(eocd_pos - 20))?;
         let mut loc = [0u8; 20];
@@ -686,7 +762,6 @@ fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>
         let mut aes_strength = None;
         let mut block_spans = None;
 
-        // Parse extra fields
         let mut ep = 0usize;
         while ep + 4 <= extra.len() {
             let id = u16::from_le_bytes(extra[ep..ep + 2].try_into().unwrap());

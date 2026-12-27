@@ -132,7 +132,7 @@ impl Default for CompressionSettings {
             format: ArchiveFormat::Zip,
             level: 6,
             threads: 0,
-            block_size: 1024 * 1024, // 1 MiB
+            block_size: 2 * 1024 * 1024, // 2 MiB
             volume_size: None,
             password: None,
             encrypt_headers: false,

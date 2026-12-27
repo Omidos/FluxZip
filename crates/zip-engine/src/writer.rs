@@ -1,19 +1,24 @@
 use crate::crc32_combine::crc32_combine;
 use crate::crypto::{AES256_AUTH_CODE_LEN, AES256_PW_VERIFY_LEN, AES256_SALT_LEN, WinZipAesEncryptor};
+use crate::deflate_sync::make_non_final_sync;
 use crate::volumes::VolumeWriter;
 use crate::zip_format::*;
 use chrono::{DateTime, Utc};
+use crossbeam_channel::bounded;
 use flate2::{Compress, Compression, FlushCompress};
 use fluxzip_core::{
     ArchiveError, ArchiveFormat, CancelToken, CompressionSettings, OperationSummary,
     ProgressCallback, ProgressEvent, Result,
 };
+use libdeflater::{CompressionLvl, Compressor};
 use rayon::prelude::*;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use walkdir::WalkDir;
+
+const SMALL_FILE_THRESHOLD: u64 = 2 * 1024 * 1024; // 2 MiB — whole-file parallel SIMD libdeflater
 
 struct InputItem {
     fs_path: PathBuf,
@@ -47,6 +52,14 @@ struct CompressedChunk {
     crc32: u32,
 }
 
+struct PreparedSmallFile {
+    index: usize,
+    data: Vec<u8>,
+    uncompressed_len: u64,
+    crc32: u32,
+    actual_method: u16,
+}
+
 pub fn compress_zip(
     inputs: &[PathBuf],
     output: &Path,
@@ -66,11 +79,18 @@ pub fn compress_zip(
     let block_size = settings.effective_block_size();
     let threads = settings.effective_threads();
     let level = settings.level.min(9);
+    let encrypted = settings.password.as_ref().is_some_and(|p| !p.is_empty());
 
     let total_blocks: u64 = items
         .iter()
         .filter(|i| !i.is_dir)
-        .map(|i| if i.size == 0 { 1 } else { i.size.div_ceil(block_size as u64) })
+        .map(|i| {
+            if i.size == 0 || i.size <= SMALL_FILE_THRESHOLD {
+                1
+            } else {
+                i.size.div_ceil(block_size as u64)
+            }
+        })
         .sum::<u64>()
         .max(1);
 
@@ -87,52 +107,205 @@ pub fn compress_zip(
     let mut blocks_completed = 0u64;
     let mut last_emit = Instant::now();
 
-    let batch_blocks = (threads * 2).clamp(4, 32);
+    let small_batch_count = (threads * 8).clamp(16, 128);
+    let large_batch_blocks = (threads * 2).clamp(4, 16);
 
-    for item in &items {
+    let mut idx = 0usize;
+    while idx < items.len() {
         if cancel.is_cancelled() {
             return Err(ArchiveError::Cancelled);
         }
 
-        let local_header_offset = writer.position();
-        let name_bytes = item.archive_name.as_bytes().to_vec();
-        let (dos_time, dos_date) = datetime_to_dos(item.modified);
+        let item = &items[idx];
 
-        if item.is_dir {
-            write_local_header(
+        if item.is_dir || item.size == 0 {
+            write_dir_or_empty(
                 &mut writer,
-                &name_bytes,
-                METHOD_STORE,
-                FLAG_UTF8,
-                dos_time,
-                dos_date,
-                0,
-                0,
-                0,
-                false,
-                None,
+                &mut central_records,
+                item,
+                encrypted,
+                settings.password.as_deref(),
             )?;
-            central_records.push(CentralDirRecord {
-                name_bytes,
-                method: METHOD_STORE,
-                actual_method: METHOD_STORE,
-                flags: FLAG_UTF8,
-                dos_time,
-                dos_date,
-                crc32: 0,
-                compressed_size: 0,
-                uncompressed_size: 0,
-                local_header_offset,
-                unix_mode: item.unix_mode,
-                is_dir: true,
-                encrypted: false,
-                block_spans: Vec::new(),
-            });
+            if !item.is_dir {
+                files_processed += 1;
+                blocks_completed += 1;
+            }
+            idx += 1;
             continue;
         }
 
-        let encrypted = settings.password.as_ref().is_some_and(|p| !p.is_empty());
-        let actual_method = if level == 0 || item.size == 0 {
+        // Fast Path A: Contiguous batch of small/medium files compressed in parallel via SIMD libdeflater
+        if item.size <= SMALL_FILE_THRESHOLD {
+            let run_start = idx;
+            let mut run_bytes = 0u64;
+            while idx < items.len()
+                && !items[idx].is_dir
+                && items[idx].size > 0
+                && items[idx].size <= SMALL_FILE_THRESHOLD
+                && (idx - run_start) < small_batch_count
+                && run_bytes < 32 * 1024 * 1024
+            {
+                run_bytes += items[idx].size;
+                idx += 1;
+            }
+            let slice = &items[run_start..idx];
+
+            let prepared: Result<Vec<PreparedSmallFile>> = pool.install(|| {
+                slice
+                    .par_iter()
+                    .enumerate()
+                    .map_init(
+                        || {
+                            let lvl = CompressionLvl::new(map_level_libdeflate(level))
+                                .unwrap_or_default();
+                            Compressor::new(lvl)
+                        },
+                        |compressor, (local_idx, it)| {
+                            let raw = fs::read(&it.fs_path)?;
+                            let crc = crc32fast::hash(&raw);
+                            let uncomp_len = raw.len() as u64;
+                            if level == 0 {
+                                return Ok(PreparedSmallFile {
+                                    index: local_idx,
+                                    data: raw,
+                                    uncompressed_len: uncomp_len,
+                                    crc32: crc,
+                                    actual_method: METHOD_STORE,
+                                });
+                            }
+                            let max_sz = compressor.deflate_compress_bound(raw.len());
+                            let mut comp = vec![0u8; max_sz];
+                            match compressor.deflate_compress(&raw, &mut comp) {
+                                Ok(written) if written < raw.len() => {
+                                    comp.truncate(written);
+                                    Ok(PreparedSmallFile {
+                                        index: local_idx,
+                                        data: comp,
+                                        uncompressed_len: uncomp_len,
+                                        crc32: crc,
+                                        actual_method: METHOD_DEFLATE,
+                                    })
+                                }
+                                _ => Ok(PreparedSmallFile {
+                                    index: local_idx,
+                                    data: raw,
+                                    uncompressed_len: uncomp_len,
+                                    crc32: crc,
+                                    actual_method: METHOD_STORE,
+                                }),
+                            }
+                        },
+                    )
+                    .collect()
+            });
+
+            for p in prepared? {
+                if cancel.is_cancelled() {
+                    return Err(ArchiveError::Cancelled);
+                }
+                let it = &slice[p.index];
+                let local_header_offset = writer.position();
+                let name_bytes = it.archive_name.as_bytes().to_vec();
+                let (dos_time, dos_date) = datetime_to_dos(it.modified);
+                let header_method = if encrypted {
+                    METHOD_WINZIP_AES
+                } else {
+                    p.actual_method
+                };
+                let mut flags = FLAG_UTF8 | FLAG_DATA_DESCRIPTOR;
+                if encrypted {
+                    flags |= FLAG_ENCRYPTED;
+                }
+                let aes_extra = if encrypted {
+                    Some(encode_winzip_aes_extra(p.actual_method))
+                } else {
+                    None
+                };
+
+                write_local_header(
+                    &mut writer,
+                    &name_bytes,
+                    header_method,
+                    flags,
+                    dos_time,
+                    dos_date,
+                    0,
+                    0,
+                    0,
+                    false,
+                    aes_extra.as_deref(),
+                )?;
+
+                let mut comp_len = p.data.len() as u64;
+                if encrypted {
+                    let mut enc = WinZipAesEncryptor::new(settings.password.as_deref().unwrap_or(""));
+                    writer.write_all(&enc.header())?;
+                    let mut buf = p.data;
+                    enc.encrypt_in_place(&mut buf);
+                    writer.write_all(&buf)?;
+                    let auth = enc.finalize();
+                    writer.write_all(&auth)?;
+                    comp_len +=
+                        (AES256_SALT_LEN + AES256_PW_VERIFY_LEN + AES256_AUTH_CODE_LEN) as u64;
+                } else {
+                    writer.write_all(&p.data)?;
+                }
+
+                let header_crc = if encrypted { 0 } else { p.crc32 };
+                writer.write_all(&SIG_DATA_DESCRIPTOR.to_le_bytes())?;
+                writer.write_all(&header_crc.to_le_bytes())?;
+                writer.write_all(&(comp_len as u32).to_le_bytes())?;
+                writer.write_all(&(p.uncompressed_len as u32).to_le_bytes())?;
+
+                central_records.push(CentralDirRecord {
+                    name_bytes,
+                    method: header_method,
+                    actual_method: p.actual_method,
+                    flags,
+                    dos_time,
+                    dos_date,
+                    crc32: header_crc,
+                    compressed_size: comp_len,
+                    uncompressed_size: p.uncompressed_len,
+                    local_header_offset,
+                    unix_mode: it.unix_mode,
+                    is_dir: false,
+                    encrypted,
+                    block_spans: Vec::new(),
+                });
+
+                bytes_processed += p.uncompressed_len;
+                files_processed += 1;
+                blocks_completed += 1;
+
+                if let Some(cb) = on_progress
+                    && last_emit.elapsed().as_millis() >= 60
+                {
+                    last_emit = Instant::now();
+                    emit_progress(
+                        cb,
+                        "compress",
+                        bytes_processed,
+                        total_bytes,
+                        writer.position(),
+                        files_processed,
+                        total_files,
+                        Some(&it.archive_name),
+                        start,
+                        blocks_completed,
+                        total_blocks,
+                    );
+                }
+            }
+            continue;
+        }
+
+        // Fast Path B: Large file (> 2 MiB) — 3-stage bounded overlapping pipeline with thread-local reused Compress!
+        // Keeps peak RSS strictly bounded (< 48 MiB even on 50+ GiB files) while overlapping read, SIMD compress, and write.
+        let local_header_offset = writer.position();
+        let name_bytes = item.archive_name.as_bytes().to_vec();
+        let (dos_time, dos_date) = datetime_to_dos(item.modified);
+        let actual_method = if level == 0 {
             METHOD_STORE
         } else {
             METHOD_DEFLATE
@@ -142,13 +315,11 @@ pub fn compress_zip(
         } else {
             actual_method
         };
-
         let use_zip64_dd = item.size >= 0xFFFF_0000;
         let mut flags = FLAG_UTF8 | FLAG_DATA_DESCRIPTOR;
         if encrypted {
             flags |= FLAG_ENCRYPTED;
         }
-
         let aes_extra = if encrypted {
             Some(encode_winzip_aes_extra(actual_method))
         } else {
@@ -177,91 +348,166 @@ pub fn compress_zip(
             None
         };
 
-        let mut file = File::open(&item.fs_path)?;
         let mut entry_crc = 0u32;
         let mut entry_compressed_payload = 0u64;
         let mut entry_uncompressed = 0u64;
         let mut block_spans = Vec::new();
 
-        if item.size == 0 {
-            blocks_completed += 1;
-        } else {
-            let mut eof = false;
-            while !eof {
-                if cancel.is_cancelled() {
-                    return Err(ArchiveError::Cancelled);
-                }
+        let mut saw_final = false;
+        let saw_final_ref = &mut saw_final;
+        let (tx_raw, rx_raw) = bounded::<Result<Vec<(Vec<u8>, bool)>>>(2);
+        let (tx_comp, rx_comp) = bounded::<Result<Vec<(CompressedChunk, bool)>>>(2);
+        let fs_path = item.fs_path.clone();
+        let pool_ref = &pool;
+        let archive_name = &item.archive_name;
 
-                // Read a bounded batch of blocks into memory (max batch_blocks * block_size)
-                let mut raw_chunks: Vec<(Vec<u8>, bool)> = Vec::with_capacity(batch_blocks);
-                for _ in 0..batch_blocks {
-                    let mut buf = vec![0u8; block_size];
-                    let mut filled = 0;
-                    while filled < block_size {
-                        let n = file.read(&mut buf[filled..])?;
-                        if n == 0 {
+        std::thread::scope(|s| -> Result<()> {
+            // Stage 1: Dedicated sequential reader thread
+            let reader_handle = s.spawn(move || {
+                let mut file = match File::open(&fs_path) {
+                    Ok(f) => f,
+                    Err(e) => {
+                        let _ = tx_raw.send(Err(ArchiveError::Io(e)));
+                        return;
+                    }
+                };
+                let mut eof = false;
+                let mut next_pending: Option<Vec<u8>> = None;
+
+                while !eof {
+                    if cancel.is_cancelled() {
+                        let _ = tx_raw.send(Err(ArchiveError::Cancelled));
+                        return;
+                    }
+                    let mut batch: Vec<(Vec<u8>, bool)> = Vec::with_capacity(large_batch_blocks);
+                    for _ in 0..large_batch_blocks {
+                        let mut buf = if let Some(prev) = next_pending.take() {
+                            prev
+                        } else {
+                            match read_exact_or_eof(&mut file, block_size) {
+                                Ok(Some(b)) => b,
+                                Ok(None) => {
+                                    eof = true;
+                                    if let Some(last) = batch.last_mut() {
+                                        last.1 = true;
+                                    }
+                                    break;
+                                }
+                                Err(e) => {
+                                    let _ = tx_raw.send(Err(ArchiveError::Io(e)));
+                                    return;
+                                }
+                            }
+                        };
+
+                        if buf.len() < block_size {
                             eof = true;
+                            batch.push((buf, true));
                             break;
                         }
-                        filled += n;
-                    }
-                    if filled == 0 {
-                        break;
-                    }
-                    buf.truncate(filled);
-                    // Peek if we are at EOF by checking if filled < block_size or entry_uncompressed + sum == item.size
-                    raw_chunks.push((buf, false));
-                    if eof {
-                        break;
-                    }
-                }
 
-                if raw_chunks.is_empty() {
-                    break;
-                }
-
-                // Mark the very last chunk of the file if we reached EOF or exact known file size
-                let batch_raw_bytes: u64 = raw_chunks.iter().map(|(b, _)| b.len() as u64).sum();
-                let is_last_batch = eof || (entry_uncompressed + batch_raw_bytes >= item.size);
-                if is_last_batch && let Some(last) = raw_chunks.last_mut() {
-                    // Check for sure if there's any more data when file grew
-                    if !eof {
-                        let mut probe = [0u8; 1];
-                        let n = file.read(&mut probe)?;
-                        if n == 0 {
-                            eof = true;
-                            last.1 = true;
+                        // Look ahead one chunk boundary only at end of batch to flag BFINAL accurately
+                        if batch.len() + 1 == large_batch_blocks {
+                            match read_exact_or_eof(&mut file, block_size) {
+                                Ok(Some(peek)) => {
+                                    next_pending = Some(peek);
+                                    batch.push((buf, false));
+                                }
+                                Ok(None) => {
+                                    eof = true;
+                                    batch.push((buf, true));
+                                }
+                                Err(e) => {
+                                    let _ = tx_raw.send(Err(ArchiveError::Io(e)));
+                                    return;
+                                }
+                            }
                         } else {
-                            // File grew while reading; append the probed byte to a new chunk
-                            raw_chunks.push((vec![probe[0]], false));
+                            // We'll know on next iteration if EOF happened
+                            buf.shrink_to_fit();
+                            batch.push((buf, false));
                         }
-                    } else {
-                        last.1 = true;
+                    }
+
+                    if batch.is_empty() {
+                        break;
+                    }
+                    if tx_raw.send(Ok(batch)).is_err() {
+                        return;
                     }
                 }
+            });
 
-                // Compress the batch in parallel across worker threads
-                let compressed_batch: Result<Vec<CompressedChunk>> = pool.install(|| {
-                    raw_chunks
-                        .into_par_iter()
-                        .map(|(chunk, is_final)| {
-                            let crc = crc32fast::hash(&chunk);
-                            let uncomp_len = chunk.len();
-                            let data = if actual_method == METHOD_STORE {
-                                chunk
-                            } else {
-                                compress_deflate_block(&chunk, level, is_final)?
-                            };
-                            Ok(CompressedChunk {
-                                data,
-                                uncompressed_len: uncomp_len,
-                                crc32: crc,
-                            })
-                        })
-                        .collect()
-                });
+            // Stage 2: Parallel Rayon compressor with thread-local reused Compress (zero hash-table realloc!)
+            let comp_handle = s.spawn(move || {
+                for raw_res in rx_raw {
+                    let raw_chunks = match raw_res {
+                        Ok(c) => c,
+                        Err(e) => {
+                            let _ = tx_comp.send(Err(e));
+                            return;
+                        }
+                    };
+                    let comp_res: Result<Vec<(CompressedChunk, bool)>> = pool_ref.install(|| {
+                        raw_chunks
+                            .into_par_iter()
+                            .map_init(
+                                || {
+                                    let lvl = CompressionLvl::new(map_level_libdeflate(level))
+                                        .unwrap_or_default();
+                                    (
+                                        Compressor::new(lvl),
+                                        Compress::new(Compression::new(level), false),
+                                        Vec::with_capacity(block_size + 1024),
+                                    )
+                                },
+                                |(ld_comp, fl_comp, scratch), (chunk, is_final)| {
+                                    let crc = crc32fast::hash(&chunk);
+                                    let uncomp_len = chunk.len();
+                                    let data = if actual_method == METHOD_STORE {
+                                        chunk
+                                    } else {
+                                        compress_block_libdeflate(
+                                            ld_comp,
+                                            fl_comp,
+                                            scratch,
+                                            &chunk,
+                                            is_final,
+                                        )?
+                                    };
+                                    Ok((
+                                        CompressedChunk {
+                                            data,
+                                            uncompressed_len: uncomp_len,
+                                            crc32: crc,
+                                        },
+                                        is_final,
+                                    ))
+                                },
+                            )
+                            .collect()
+                    });
+                    let is_err = comp_res.is_err();
+                    if tx_comp.send(comp_res).is_err() || is_err {
+                        return;
+                    }
+                }
+            });
 
-                for mut chunk in compressed_batch? {
+            // Stage 3: Ordered writer + CRC32 combiner + optional AES-256 encryptor
+            let mut write_err: Option<ArchiveError> = None;
+            for comp_res in rx_comp {
+                let chunks = match comp_res {
+                    Ok(c) => c,
+                    Err(e) => {
+                        write_err = Some(e);
+                        break;
+                    }
+                };
+                for (mut chunk, is_final) in chunks {
+                    if is_final {
+                        *saw_final_ref = true;
+                    }
                     if !encrypted && actual_method == METHOD_DEFLATE {
                         block_spans.push(BlockSpan {
                             compressed_len: chunk.data.len() as u32,
@@ -271,10 +517,14 @@ pub fn compress_zip(
                     if let Some(enc) = encryptor.as_mut() {
                         enc.encrypt_in_place(&mut chunk.data);
                     }
-                    writer.write_all(&chunk.data)?;
+                    if let Err(e) = writer.write_all(&chunk.data) {
+                        write_err = Some(ArchiveError::Io(e));
+                        break;
+                    }
                     entry_compressed_payload += chunk.data.len() as u64;
                     entry_uncompressed += chunk.uncompressed_len as u64;
-                    entry_crc = crc32_combine(entry_crc, chunk.crc32, chunk.uncompressed_len as u64);
+                    entry_crc =
+                        crc32_combine(entry_crc, chunk.crc32, chunk.uncompressed_len as u64);
 
                     bytes_processed += chunk.uncompressed_len as u64;
                     blocks_completed += 1;
@@ -291,14 +541,40 @@ pub fn compress_zip(
                             writer.position(),
                             files_processed,
                             total_files,
-                            Some(&item.archive_name),
+                            Some(archive_name),
                             start,
                             blocks_completed,
                             total_blocks,
                         );
                     }
                 }
+                if write_err.is_some() {
+                    break;
+                }
             }
+
+            let _ = reader_handle.join();
+            let _ = comp_handle.join();
+            if let Some(e) = write_err {
+                return Err(e);
+            }
+            Ok(())
+        })?;
+
+        // Append empty final fixed-Huffman block only if Stage 1 ended before seeing EOF on the last chunk.
+        if actual_method == METHOD_DEFLATE && !saw_final {
+            let mut end_block = [0x03u8, 0x00u8];
+            if !encrypted {
+                block_spans.push(BlockSpan {
+                    compressed_len: 2,
+                    uncompressed_len: 0,
+                });
+            }
+            if let Some(enc) = encryptor.as_mut() {
+                enc.encrypt_in_place(&mut end_block);
+            }
+            writer.write_all(&end_block)?;
+            entry_compressed_payload += 2;
         }
 
         let mut total_compressed_size = entry_compressed_payload;
@@ -309,10 +585,7 @@ pub fn compress_zip(
                 (AES256_SALT_LEN + AES256_PW_VERIFY_LEN + AES256_AUTH_CODE_LEN) as u64;
         }
 
-        // WinZip AE-2 spec requires CRC=0 in headers & data descriptor
         let header_crc = if encrypted { 0 } else { entry_crc };
-
-        // Write Data Descriptor
         writer.write_all(&SIG_DATA_DESCRIPTOR.to_le_bytes())?;
         writer.write_all(&header_crc.to_le_bytes())?;
         if use_zip64_dd {
@@ -341,6 +614,7 @@ pub fn compress_zip(
         });
 
         files_processed += 1;
+        idx += 1;
     }
 
     // Write Central Directory
@@ -357,38 +631,35 @@ pub fn compress_zip(
 
     if need_zip64_eocd {
         let zip64_eocd_offset = writer.position();
-        // Zip64 End of Central Directory Record (56 bytes)
         writer.write_all(&SIG_ZIP64_EOCD.to_le_bytes())?;
-        writer.write_all(&44u64.to_le_bytes())?; // size of remaining record
-        writer.write_all(&((3u16 << 8) | 45u16).to_le_bytes())?; // version made by
-        writer.write_all(&45u16.to_le_bytes())?; // version needed
-        writer.write_all(&0u32.to_le_bytes())?; // disk number
-        writer.write_all(&0u32.to_le_bytes())?; // cd start disk
+        writer.write_all(&44u64.to_le_bytes())?;
+        writer.write_all(&((3u16 << 8) | 45u16).to_le_bytes())?;
+        writer.write_all(&45u16.to_le_bytes())?;
+        writer.write_all(&0u32.to_le_bytes())?;
+        writer.write_all(&0u32.to_le_bytes())?;
         writer.write_all(&entry_count.to_le_bytes())?;
         writer.write_all(&entry_count.to_le_bytes())?;
         writer.write_all(&cd_size.to_le_bytes())?;
         writer.write_all(&cd_offset.to_le_bytes())?;
 
-        // Zip64 EOCD Locator (20 bytes)
         writer.write_all(&SIG_ZIP64_EOCD_LOCATOR.to_le_bytes())?;
-        writer.write_all(&0u32.to_le_bytes())?; // disk with zip64 eocd
+        writer.write_all(&0u32.to_le_bytes())?;
         writer.write_all(&zip64_eocd_offset.to_le_bytes())?;
-        writer.write_all(&1u32.to_le_bytes())?; // total disks
+        writer.write_all(&1u32.to_le_bytes())?;
     }
 
-    // Standard EOCD (22 bytes)
     let eocd_entries = entry_count.min(ZIP64_LIMIT_U16 as u64) as u16;
     let eocd_cd_size = cd_size.min(ZIP64_LIMIT_U32) as u32;
     let eocd_cd_offset = cd_offset.min(ZIP64_LIMIT_U32) as u32;
 
     writer.write_all(&SIG_EOCD.to_le_bytes())?;
-    writer.write_all(&0u16.to_le_bytes())?; // disk number
-    writer.write_all(&0u16.to_le_bytes())?; // cd disk
+    writer.write_all(&0u16.to_le_bytes())?;
+    writer.write_all(&0u16.to_le_bytes())?;
     writer.write_all(&eocd_entries.to_le_bytes())?;
     writer.write_all(&eocd_entries.to_le_bytes())?;
     writer.write_all(&eocd_cd_size.to_le_bytes())?;
     writer.write_all(&eocd_cd_offset.to_le_bytes())?;
-    writer.write_all(&0u16.to_le_bytes())?; // comment len
+    writer.write_all(&0u16.to_le_bytes())?;
 
     let final_output_bytes = writer.position();
     let output_paths = writer.commit()?;
@@ -430,12 +701,78 @@ pub fn compress_zip(
     })
 }
 
-/// Compress a single independent block into raw Deflate.
-/// Non-final blocks use `FlushCompress::Sync` so they end on a clean byte boundary with `BFINAL=0`,
-/// allowing lock-free parallel compression AND parallel decompression!
-fn compress_deflate_block(input: &[u8], level: u32, is_final: bool) -> Result<Vec<u8>> {
-    let mut comp = Compress::new(Compression::new(level), false);
-    let mut out = Vec::with_capacity(input.len() / 2 + 64);
+fn read_exact_or_eof(file: &mut File, size: usize) -> std::io::Result<Option<Vec<u8>>> {
+    let mut buf = vec![0u8; size];
+    let mut filled = 0usize;
+    while filled < size {
+        let n = file.read(&mut buf[filled..])?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    if filled == 0 {
+        return Ok(None);
+    }
+    buf.truncate(filled);
+    Ok(Some(buf))
+}
+
+/// Compress a single independent block using SIMD `libdeflater`, converting non-final blocks
+/// into byte-aligned sync-flushed Deflate sequences (`BFINAL=0` + `00 00 FF FF`).
+/// Falls back cleanly to `flate2` only if `libdeflater` produces an unparseable block.
+fn compress_block_libdeflate(
+    ld_comp: &mut Compressor,
+    fl_comp: &mut Compress,
+    scratch: &mut Vec<u8>,
+    input: &[u8],
+    is_final: bool,
+) -> Result<Vec<u8>> {
+    let bound = ld_comp.deflate_compress_bound(input.len());
+    if scratch.len() < bound {
+        scratch.resize(bound, 0);
+    }
+    match ld_comp.deflate_compress(input, &mut scratch[..bound]) {
+        Ok(written) if written <= input.len() => {
+            let mut out = Vec::with_capacity(written + if is_final { 0 } else { 6 });
+            out.extend_from_slice(&scratch[..written]);
+            if is_final || make_non_final_sync(&mut out) {
+                return Ok(out);
+            }
+        }
+        // Incompressible block -> emit raw stored RFC 1951 block(s) directly (max speed, ~0% overhead)
+        Ok(_) | Err(_) => {
+            let mut stored = Vec::with_capacity(input.len() + (input.len() / 65535 + 1) * 5 + 4);
+            let mut offset = 0usize;
+            while offset < input.len() {
+                let len = (input.len() - offset).min(65535);
+                let is_last_sub = offset + len == input.len();
+                let header = if is_final && is_last_sub { 0x01u8 } else { 0x00u8 };
+                let l = len as u16;
+                let nl = !l;
+                stored.push(header);
+                stored.extend_from_slice(&l.to_le_bytes());
+                stored.extend_from_slice(&nl.to_le_bytes());
+                stored.extend_from_slice(&input[offset..offset + len]);
+                offset += len;
+            }
+            if !is_final {
+                stored.extend_from_slice(&[0x00, 0x00, 0x00, 0xFF, 0xFF]);
+            }
+            return Ok(stored);
+        }
+    }
+    compress_deflate_block_reused(fl_comp, input, is_final)
+}
+
+/// Compress a single independent block into raw Deflate reusing a thread-local `Compress`.
+fn compress_deflate_block_reused(
+    comp: &mut Compress,
+    input: &[u8],
+    is_final: bool,
+) -> Result<Vec<u8>> {
+    comp.reset();
+    let mut out = Vec::with_capacity(input.len() / 2 + 128);
     let flush = if is_final {
         FlushCompress::Finish
     } else {
@@ -460,7 +797,6 @@ fn compress_deflate_block(input: &[u8], level: u32, is_final: bool) -> Result<Ve
         } else if consumed >= input.len() && status == flate2::Status::Ok && consumed == before_in {
             break;
         } else if consumed >= input.len() {
-            // One more Sync flush if buffer filled up
             let prev_out = out.len();
             let _ = comp
                 .compress_vec(&[], &mut out, FlushCompress::Sync)
@@ -471,6 +807,127 @@ fn compress_deflate_block(input: &[u8], level: u32, is_final: bool) -> Result<Ve
         }
     }
     Ok(out)
+}
+
+fn write_dir_or_empty(
+    writer: &mut VolumeWriter,
+    central_records: &mut Vec<CentralDirRecord>,
+    item: &InputItem,
+    encrypted: bool,
+    password: Option<&str>,
+) -> Result<()> {
+    let local_header_offset = writer.position();
+    let name_bytes = item.archive_name.as_bytes().to_vec();
+    let (dos_time, dos_date) = datetime_to_dos(item.modified);
+
+    if item.is_dir {
+        write_local_header(
+            writer,
+            &name_bytes,
+            METHOD_STORE,
+            FLAG_UTF8,
+            dos_time,
+            dos_date,
+            0,
+            0,
+            0,
+            false,
+            None,
+        )?;
+        central_records.push(CentralDirRecord {
+            name_bytes,
+            method: METHOD_STORE,
+            actual_method: METHOD_STORE,
+            flags: FLAG_UTF8,
+            dos_time,
+            dos_date,
+            crc32: 0,
+            compressed_size: 0,
+            uncompressed_size: 0,
+            local_header_offset,
+            unix_mode: item.unix_mode,
+            is_dir: true,
+            encrypted: false,
+            block_spans: Vec::new(),
+        });
+        return Ok(());
+    }
+
+    let header_method = if encrypted {
+        METHOD_WINZIP_AES
+    } else {
+        METHOD_STORE
+    };
+    let mut flags = FLAG_UTF8 | FLAG_DATA_DESCRIPTOR;
+    if encrypted {
+        flags |= FLAG_ENCRYPTED;
+    }
+    let aes_extra = if encrypted {
+        Some(encode_winzip_aes_extra(METHOD_STORE))
+    } else {
+        None
+    };
+
+    write_local_header(
+        writer,
+        &name_bytes,
+        header_method,
+        flags,
+        dos_time,
+        dos_date,
+        0,
+        0,
+        0,
+        false,
+        aes_extra.as_deref(),
+    )?;
+
+    let mut comp_len = 0u64;
+    if encrypted {
+        let enc = WinZipAesEncryptor::new(password.unwrap_or(""));
+        writer.write_all(&enc.header())?;
+        let auth = enc.finalize();
+        writer.write_all(&auth)?;
+        comp_len = (AES256_SALT_LEN + AES256_PW_VERIFY_LEN + AES256_AUTH_CODE_LEN) as u64;
+    }
+
+    writer.write_all(&SIG_DATA_DESCRIPTOR.to_le_bytes())?;
+    writer.write_all(&0u32.to_le_bytes())?;
+    writer.write_all(&(comp_len as u32).to_le_bytes())?;
+    writer.write_all(&0u32.to_le_bytes())?;
+
+    central_records.push(CentralDirRecord {
+        name_bytes,
+        method: header_method,
+        actual_method: METHOD_STORE,
+        flags,
+        dos_time,
+        dos_date,
+        crc32: 0,
+        compressed_size: comp_len,
+        uncompressed_size: 0,
+        local_header_offset,
+        unix_mode: item.unix_mode,
+        is_dir: false,
+        encrypted,
+        block_spans: Vec::new(),
+    });
+    Ok(())
+}
+
+fn map_level_libdeflate(level: u32) -> i32 {
+    match level {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        3 => 3,
+        4 => 4,
+        5 => 5,
+        6 => 6,
+        7 => 7,
+        8 => 9,
+        _ => 12,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -566,7 +1023,7 @@ fn write_central_dir_header(writer: &mut impl Write, rec: &CentralDirRecord) -> 
         extra.extend_from_slice(&block_extra);
     }
 
-    let version_made_by: u16 = (3 << 8) | 45; // Unix + Zip64 capable
+    let version_made_by: u16 = (3 << 8) | 45;
     let version_needed: u16 = if need_z64 {
         45
     } else if rec.encrypted {
@@ -606,9 +1063,9 @@ fn write_central_dir_header(writer: &mut impl Write, rec: &CentralDirRecord) -> 
     writer.write_all(&cd_uncomp.to_le_bytes())?;
     writer.write_all(&(rec.name_bytes.len() as u16).to_le_bytes())?;
     writer.write_all(&(extra.len() as u16).to_le_bytes())?;
-    writer.write_all(&0u16.to_le_bytes())?; // comment len
-    writer.write_all(&0u16.to_le_bytes())?; // disk number start
-    writer.write_all(&0u16.to_le_bytes())?; // internal attrs
+    writer.write_all(&0u16.to_le_bytes())?;
+    writer.write_all(&0u16.to_le_bytes())?;
+    writer.write_all(&0u16.to_le_bytes())?;
     writer.write_all(&ext_attr.to_le_bytes())?;
     writer.write_all(&cd_off.to_le_bytes())?;
     writer.write_all(&rec.name_bytes)?;

@@ -20,12 +20,22 @@ export function isTauri(): boolean {
 
 export async function getSystemInfo(): Promise<SystemInfo> {
   if (!isTauri()) {
+    const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
     return {
-      version: "0.1.0",
-      cpuCores: typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8,
+      version: "0.2.0",
+      cpuCores: cores,
       hasSevenzip: true,
       sevenzipPath: "/usr/bin/7z",
       os: "linux",
+      hardware: {
+        cpuCores: cores,
+        arch: "x86_64",
+        simdFeatures: ["AVX2", "BMI2", "AES-NI", "PCLMULQDQ"],
+        gpuName: null,
+        cudaAvailable: false,
+        nvcompAvailable: false,
+        accelerationSummary: "AVX2 · BMI2 · AES-NI · PCLMULQDQ",
+      },
     };
   }
   const { invoke } = await import("@tauri-apps/api/core");

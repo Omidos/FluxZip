@@ -50,7 +50,7 @@ export function CompressView({
   const [profile, setProfile] = useState<CompressionProfile>("fast_zip");
   const [level, setLevel] = useState(6);
   const [threads, setThreads] = useState(0);
-  const [blockSize, setBlockSize] = useState(1024 * 1024);
+  const [blockSize, setBlockSize] = useState(2 * 1024 * 1024);
   const [volumeSize, setVolumeSize] = useState<number | null>(null);
   const [password, setPassword] = useState("");
   const [encryptHeaders, setEncryptHeaders] = useState(true);
@@ -304,6 +304,7 @@ export function CompressView({
                   <option value={256 * 1024}>256 KiB</option>
                   <option value={512 * 1024}>512 KiB</option>
                   <option value={1024 * 1024}>1 MiB</option>
+                  <option value={2 * 1024 * 1024}>2 MiB</option>
                   <option value={4 * 1024 * 1024}>4 MiB</option>
                   <option value={8 * 1024 * 1024}>8 MiB</option>
                 </select>

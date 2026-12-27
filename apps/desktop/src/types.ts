@@ -23,12 +23,23 @@ export type AppView = "start" | "compress" | "archive" | "operation";
 export type Lang = "sv" | "en";
 export type ThemeMode = "system" | "light" | "dark";
 
+export interface HardwareInfo {
+  cpuCores: number;
+  arch: string;
+  simdFeatures: string[];
+  gpuName: string | null;
+  cudaAvailable: boolean;
+  nvcompAvailable: boolean;
+  accelerationSummary: string;
+}
+
 export interface SystemInfo {
   version: string;
   cpuCores: number;
   hasSevenzip: boolean;
   sevenzipPath: string | null;
   os: string;
+  hardware?: HardwareInfo;
 }
 
 export interface InputSummary {
