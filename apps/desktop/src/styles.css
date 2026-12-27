@@ -880,11 +880,17 @@ select {
 .archive-table th.num,
 .archive-table td.num {
   text-align: right;
-  width: 82px;
+  width: 96px;
+  white-space: nowrap;
+}
+
+.archive-table th.num:nth-child(5),
+.archive-table td.num:nth-child(5) {
+  width: 66px;
 }
 
 .method-cell {
-  width: 128px;
+  width: 142px;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
