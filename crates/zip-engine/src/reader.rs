@@ -1,0 +1,812 @@
+use crate::crypto::{
+    AES256_AUTH_CODE_LEN, AES256_PW_VERIFY_LEN, AES256_SALT_LEN, WinZipAesDecryptor,
+};
+use crate::volumes::VolumeReader;
+use crate::zip_format::*;
+use chrono::{DateTime, Utc};
+use flate2::read::DeflateDecoder;
+use flate2::{Decompress, FlushDecompress};
+use fluxzip_core::{
+    ArchiveEntry, ArchiveError, ArchiveFormat, ArchiveListing, CancelToken, ExtractOptions,
+    OperationSummary, OverwritePolicy, ProgressCallback, ProgressEvent, Result,
+};
+use rayon::prelude::*;
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::Path;
+use std::time::Instant;
+
+#[derive(Debug, Clone)]
+pub struct ParsedEntry {
+    pub path: String,
+    pub is_dir: bool,
+    pub method: u16,
+    pub actual_method: u16,
+    pub crc32: u32,
+    pub compressed_size: u64,
+    pub uncompressed_size: u64,
+    pub local_header_offset: u64,
+    pub modified: Option<DateTime<Utc>>,
+    pub encrypted: bool,
+    pub aes_version: Option<u16>,
+    pub aes_strength: Option<u8>,
+    pub block_spans: Option<Vec<BlockSpan>>,
+}
+
+pub fn list_zip(path: &Path) -> Result<ArchiveListing> {
+    let mut reader = VolumeReader::open(path)?;
+    let parsed = parse_central_directory(&mut reader)?;
+
+    let mut total_uncompressed = 0u64;
+    let mut total_compressed = 0u64;
+    let mut any_encrypted = false;
+
+    let entries: Vec<ArchiveEntry> = parsed
+        .into_iter()
+        .map(|e| {
+            total_uncompressed += e.uncompressed_size;
+            total_compressed += e.compressed_size;
+            if e.encrypted {
+                any_encrypted = true;
+            }
+            let method = method_name(e.method, e.actual_method, e.aes_strength);
+            ArchiveEntry {
+                path: e.path,
+                is_dir: e.is_dir,
+                uncompressed_size: e.uncompressed_size,
+                compressed_size: e.compressed_size,
+                modified: e.modified,
+                crc32: if e.aes_version == Some(2) {
+                    None
+                } else {
+                    Some(e.crc32)
+                },
+                encrypted: e.encrypted,
+                method,
+                has_block_index: e.block_spans.is_some(),
+            }
+        })
+        .collect();
+
+    Ok(ArchiveListing {
+        path: path.to_path_buf(),
+        format: ArchiveFormat::Zip,
+        engine: "fluxzip-zip".to_string(),
+        encrypted: any_encrypted,
+        total_uncompressed,
+        total_compressed,
+        entries,
+    })
+}
+
+pub fn extract_zip(
+    archive: &Path,
+    options: &ExtractOptions,
+    cancel: &CancelToken,
+    on_progress: Option<ProgressCallback<'_>>,
+) -> Result<OperationSummary> {
+    run_extract_or_test(archive, Some(options), options.password.as_deref(), options.effective_threads(), cancel, on_progress)
+}
+
+pub fn test_zip(
+    archive: &Path,
+    password: Option<&str>,
+    threads: usize,
+    cancel: &CancelToken,
+    on_progress: Option<ProgressCallback<'_>>,
+) -> Result<OperationSummary> {
+    let eff_threads = if threads == 0 {
+        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
+    } else {
+        threads.max(1)
+    };
+    run_extract_or_test(archive, None, password, eff_threads, cancel, on_progress)
+}
+
+fn run_extract_or_test(
+    archive: &Path,
+    options: Option<&ExtractOptions>,
+    password: Option<&str>,
+    threads: usize,
+    cancel: &CancelToken,
+    on_progress: Option<ProgressCallback<'_>>,
+) -> Result<OperationSummary> {
+    let start = Instant::now();
+    let mut reader = VolumeReader::open(archive)?;
+    let archive_bytes = reader.total_len();
+    let all_entries = parse_central_directory(&mut reader)?;
+
+    let selected: Vec<ParsedEntry> = match options {
+        Some(opts) if !opts.include.is_empty() => all_entries
+            .into_iter()
+            .filter(|e| {
+                opts.include.iter().any(|inc| {
+                    let norm = inc.trim_end_matches('/');
+                    e.path == norm
+                        || e.path == format!("{norm}/")
+                        || e.path.starts_with(&format!("{norm}/"))
+                })
+            })
+            .collect(),
+        _ => all_entries,
+    };
+
+    if let Some(opts) = options {
+        fs::create_dir_all(&opts.output_dir)?;
+    }
+
+    let total_files = selected.iter().filter(|e| !e.is_dir).count() as u64;
+    let total_bytes: u64 = selected.iter().map(|e| e.uncompressed_size).sum();
+    let total_blocks: u64 = selected
+        .iter()
+        .filter(|e| !e.is_dir)
+        .map(|e| {
+            e.block_spans
+                .as_ref()
+                .map(|s| s.len() as u64)
+                .unwrap_or(1)
+        })
+        .sum::<u64>()
+        .max(1);
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .map_err(|e| ArchiveError::Other(format!("Failed to build thread pool: {e}")))?;
+
+    let phase = if options.is_some() { "extract" } else { "test" };
+    let mut bytes_processed = 0u64;
+    let mut files_processed = 0u64;
+    let mut blocks_completed = 0u64;
+    let mut last_emit = Instant::now();
+    let mut output_paths = Vec::new();
+
+    for entry in &selected {
+        if cancel.is_cancelled() {
+            return Err(ArchiveError::Cancelled);
+        }
+
+        let safe_rel = sanitize_entry_path(&entry.path).ok_or_else(|| {
+            ArchiveError::CorruptArchive(format!("Unsafe path in archive: {}", entry.path))
+        })?;
+
+        if entry.is_dir {
+            if let Some(opts) = options
+                && !safe_rel.as_os_str().is_empty()
+            {
+                fs::create_dir_all(opts.output_dir.join(&safe_rel))?;
+            }
+            continue;
+        }
+
+        // Check unsupported methods (e.g. Deflate64 or ZipCrypto) so caller/router can fall back to 7zz
+        if entry.actual_method == METHOD_DEFLATE64 {
+            return Err(ArchiveError::Unsupported("Deflate64".into()));
+        }
+        if entry.encrypted && entry.method != METHOD_WINZIP_AES {
+            return Err(ArchiveError::Unsupported("ZipCrypto".into()));
+        }
+        if entry.encrypted && entry.aes_strength != Some(3) {
+            return Err(ArchiveError::Unsupported("Non-AES-256 WinZip encryption".into()));
+        }
+        if entry.actual_method != METHOD_STORE && entry.actual_method != METHOD_DEFLATE {
+            return Err(ArchiveError::Unsupported(format!(
+                "ZIP compression method {}",
+                entry.actual_method
+            )));
+        }
+
+        let dest_path = if let Some(opts) = options {
+            let dest = opts.output_dir.join(&safe_rel);
+            if dest.exists() {
+                match opts.overwrite {
+                    OverwritePolicy::Error => {
+                        return Err(ArchiveError::AlreadyExists(dest.display().to_string()));
+                    }
+                    OverwritePolicy::Skip => {
+                        bytes_processed += entry.uncompressed_size;
+                        files_processed += 1;
+                        blocks_completed += entry
+                            .block_spans
+                            .as_ref()
+                            .map(|s| s.len() as u64)
+                            .unwrap_or(1);
+                        continue;
+                    }
+                    OverwritePolicy::Overwrite => {}
+                }
+            }
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            Some(dest)
+        } else {
+            None
+        };
+
+        let data_offset = locate_entry_data_offset(&mut reader, entry.local_header_offset)?;
+        reader.seek(SeekFrom::Start(data_offset))?;
+
+        let mut out_file = match &dest_path {
+            Some(p) => Some(BufWriter::with_capacity(256 * 1024, File::create(p)?)),
+            None => None,
+        };
+
+        // Fast path: Parallel decompression when FluxZip block index is present (unencrypted Deflate)
+        if !entry.encrypted
+            && entry.actual_method == METHOD_DEFLATE
+            && let Some(spans) = &entry.block_spans
+        {
+            let batch_size = (threads * 2).clamp(4, 32);
+            let mut hasher = crc32fast::Hasher::new();
+            let mut actual_uncomp = 0u64;
+
+            for chunk_spans in spans.chunks(batch_size) {
+                if cancel.is_cancelled() {
+                    return Err(ArchiveError::Cancelled);
+                }
+
+                let mut raw_blocks = Vec::with_capacity(chunk_spans.len());
+                for s in chunk_spans {
+                    let mut buf = vec![0u8; s.compressed_len as usize];
+                    reader.read_exact(&mut buf).map_err(|_| {
+                        ArchiveError::CorruptArchive(format!("Truncated block in {}", entry.path))
+                    })?;
+                    raw_blocks.push((buf, s.uncompressed_len as usize));
+                }
+
+                let decompressed: Result<Vec<Vec<u8>>> = pool.install(|| {
+                    raw_blocks
+                        .into_par_iter()
+                        .map(|(comp_data, expected_len)| {
+                            decompress_deflate_block(&comp_data, expected_len)
+                        })
+                        .collect()
+                });
+
+                for plain in decompressed? {
+                    hasher.update(&plain);
+                    if let Some(w) = out_file.as_mut() {
+                        w.write_all(&plain)?;
+                    }
+                    actual_uncomp += plain.len() as u64;
+                    bytes_processed += plain.len() as u64;
+                    blocks_completed += 1;
+
+                    if let Some(cb) = on_progress
+                        && last_emit.elapsed().as_millis() >= 60
+                    {
+                        last_emit = Instant::now();
+                        emit_extract_progress(
+                            cb,
+                            phase,
+                            bytes_processed,
+                            total_bytes,
+                            archive_bytes,
+                            files_processed,
+                            total_files,
+                            Some(&entry.path),
+                            start,
+                            blocks_completed,
+                            total_blocks,
+                        );
+                    }
+                }
+            }
+
+            if actual_uncomp != entry.uncompressed_size || hasher.finalize() != entry.crc32 {
+                return Err(ArchiveError::CorruptArchive(format!(
+                    "CRC or size mismatch in {}",
+                    entry.path
+                )));
+            }
+        } else {
+            // Standard streaming extraction (supports Store, Deflate, and WinZip AES-256)
+            extract_entry_streaming(
+                &mut reader,
+                entry,
+                password,
+                out_file.as_mut(),
+                cancel,
+                &mut bytes_processed,
+                total_bytes,
+                archive_bytes,
+                files_processed,
+                total_files,
+                start,
+                blocks_completed,
+                total_blocks,
+                &mut last_emit,
+                on_progress,
+                phase,
+            )?;
+            blocks_completed += 1;
+        }
+
+        if let Some(mut w) = out_file {
+            w.flush()?;
+        }
+        if let Some(p) = dest_path {
+            output_paths.push(p);
+        }
+        files_processed += 1;
+    }
+
+    if let Some(cb) = on_progress {
+        emit_extract_progress(
+            cb,
+            phase,
+            total_bytes,
+            total_bytes,
+            archive_bytes,
+            total_files,
+            total_files,
+            None,
+            start,
+            total_blocks,
+            total_blocks,
+        );
+    }
+
+    let elapsed_ms = start.elapsed().as_millis().max(1) as u64;
+    let speed = (total_bytes as f64) / (elapsed_ms as f64 / 1000.0);
+    let ratio = if total_bytes > 0 {
+        (archive_bytes as f64 / total_bytes as f64) * 100.0
+    } else {
+        100.0
+    };
+
+    Ok(OperationSummary {
+        engine: "fluxzip-zip".to_string(),
+        format: ArchiveFormat::Zip,
+        files_count: total_files,
+        input_bytes: archive_bytes,
+        output_bytes: total_bytes,
+        elapsed_ms,
+        speed_bytes_per_sec: speed,
+        ratio_percent: ratio,
+        output_paths,
+    })
+}
+
+fn decompress_deflate_block(comp: &[u8], expected_len: usize) -> Result<Vec<u8>> {
+    let mut decomp = Decompress::new(false);
+    let mut out = Vec::with_capacity(expected_len);
+    let mut consumed = 0usize;
+    while consumed < comp.len() {
+        if out.len() == out.capacity() {
+            out.reserve(65536);
+        }
+        let before_in = decomp.total_in() as usize;
+        let before_out = out.len();
+        let status = decomp
+            .decompress_vec(&comp[consumed..], &mut out, FlushDecompress::Sync)
+            .map_err(|e| ArchiveError::CorruptArchive(format!("Deflate decode error: {e}")))?;
+        consumed = decomp.total_in() as usize;
+        if status == flate2::Status::StreamEnd {
+            break;
+        }
+        if consumed == before_in && out.len() == before_out {
+            break;
+        }
+    }
+    if out.len() != expected_len {
+        return Err(ArchiveError::CorruptArchive(format!(
+            "Block length mismatch: expected {expected_len}, got {}",
+            out.len()
+        )));
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn extract_entry_streaming(
+    reader: &mut VolumeReader,
+    entry: &ParsedEntry,
+    password: Option<&str>,
+    mut out_file: Option<&mut BufWriter<File>>,
+    cancel: &CancelToken,
+    bytes_processed: &mut u64,
+    total_bytes: u64,
+    archive_bytes: u64,
+    files_processed: u64,
+    total_files: u64,
+    start: Instant,
+    blocks_completed: u64,
+    total_blocks: u64,
+    last_emit: &mut Instant,
+    on_progress: Option<ProgressCallback<'_>>,
+    phase: &str,
+) -> Result<()> {
+    let mut decryptor = if entry.encrypted {
+        let pw = password.ok_or(ArchiveError::PasswordRequired)?;
+        let overhead = (AES256_SALT_LEN + AES256_PW_VERIFY_LEN + AES256_AUTH_CODE_LEN) as u64;
+        if entry.compressed_size < overhead {
+            return Err(ArchiveError::CorruptArchive(
+                "Encrypted entry smaller than AES-256 overhead".into(),
+            ));
+        }
+        let mut salt = [0u8; AES256_SALT_LEN];
+        let mut pw_verify = [0u8; AES256_PW_VERIFY_LEN];
+        reader.read_exact(&mut salt)?;
+        reader.read_exact(&mut pw_verify)?;
+        Some(WinZipAesDecryptor::new_aes256(pw, &salt, &pw_verify)?)
+    } else {
+        None
+    };
+
+    let payload_len = if entry.encrypted {
+        entry.compressed_size
+            - (AES256_SALT_LEN + AES256_PW_VERIFY_LEN + AES256_AUTH_CODE_LEN) as u64
+    } else {
+        entry.compressed_size
+    };
+
+    let mut hasher = crc32fast::Hasher::new();
+    let mut actual_uncomp = 0u64;
+    let mut buf = vec![0u8; 256 * 1024];
+
+    {
+        struct DecryptLimitedReader<'a> {
+            inner: &'a mut VolumeReader,
+            remaining: u64,
+            decryptor: Option<&'a mut WinZipAesDecryptor>,
+        }
+        impl Read for DecryptLimitedReader<'_> {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                if self.remaining == 0 {
+                    return Ok(0);
+                }
+                let to_read = (out.len() as u64).min(self.remaining) as usize;
+                let n = self.inner.read(&mut out[..to_read])?;
+                self.remaining -= n as u64;
+                if let Some(dec) = self.decryptor.as_deref_mut() {
+                    dec.decrypt_in_place(&mut out[..n]);
+                }
+                Ok(n)
+            }
+        }
+
+        let limited = DecryptLimitedReader {
+            inner: reader,
+            remaining: payload_len,
+            decryptor: decryptor.as_mut(),
+        };
+
+        if entry.actual_method == METHOD_STORE {
+            let mut src = limited;
+            loop {
+                if cancel.is_cancelled() {
+                    return Err(ArchiveError::Cancelled);
+                }
+                let n = src.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+                if let Some(w) = out_file.as_deref_mut() {
+                    w.write_all(&buf[..n])?;
+                }
+                actual_uncomp += n as u64;
+                *bytes_processed += n as u64;
+                if let Some(cb) = on_progress
+                    && last_emit.elapsed().as_millis() >= 60
+                {
+                    *last_emit = Instant::now();
+                    emit_extract_progress(
+                        cb,
+                        phase,
+                        *bytes_processed,
+                        total_bytes,
+                        archive_bytes,
+                        files_processed,
+                        total_files,
+                        Some(&entry.path),
+                        start,
+                        blocks_completed,
+                        total_blocks,
+                    );
+                }
+            }
+        } else {
+            let mut decoder = DeflateDecoder::new(limited);
+            loop {
+                if cancel.is_cancelled() {
+                    return Err(ArchiveError::Cancelled);
+                }
+                let n = decoder.read(&mut buf).map_err(|e| {
+                    ArchiveError::CorruptArchive(format!("Deflate stream error in {}: {e}", entry.path))
+                })?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+                if let Some(w) = out_file.as_deref_mut() {
+                    w.write_all(&buf[..n])?;
+                }
+                actual_uncomp += n as u64;
+                *bytes_processed += n as u64;
+                if let Some(cb) = on_progress
+                    && last_emit.elapsed().as_millis() >= 60
+                {
+                    *last_emit = Instant::now();
+                    emit_extract_progress(
+                        cb,
+                        phase,
+                        *bytes_processed,
+                        total_bytes,
+                        archive_bytes,
+                        files_processed,
+                        total_files,
+                        Some(&entry.path),
+                        start,
+                        blocks_completed,
+                        total_blocks,
+                    );
+                }
+            }
+            // Drain any remaining encrypted bytes before auth code
+            let mut rem_reader = decoder.into_inner();
+            let mut sink = [0u8; 64];
+            while rem_reader.remaining > 0 {
+                let n = rem_reader.read(&mut sink)?;
+                if n == 0 {
+                    break;
+                }
+            }
+        }
+    }
+
+    if let Some(dec) = decryptor {
+        let mut auth = [0u8; AES256_AUTH_CODE_LEN];
+        reader.read_exact(&mut auth)?;
+        dec.verify(&auth)?;
+    }
+
+    if actual_uncomp != entry.uncompressed_size {
+        return Err(ArchiveError::CorruptArchive(format!(
+            "Size mismatch in {}: expected {}, got {actual_uncomp}",
+            entry.path, entry.uncompressed_size
+        )));
+    }
+
+    // AE-2 uses HMAC instead of CRC32 (CRC32 in header is 0)
+    if entry.aes_version != Some(2) && hasher.finalize() != entry.crc32 {
+        return Err(ArchiveError::CorruptArchive(format!(
+            "CRC32 mismatch in {}",
+            entry.path
+        )));
+    }
+
+    Ok(())
+}
+
+fn locate_entry_data_offset(reader: &mut VolumeReader, local_header_offset: u64) -> Result<u64> {
+    reader.seek(SeekFrom::Start(local_header_offset))?;
+    let mut hdr = [0u8; 30];
+    reader
+        .read_exact(&mut hdr)
+        .map_err(|_| ArchiveError::CorruptArchive("Truncated local file header".into()))?;
+    let sig = u32::from_le_bytes(hdr[0..4].try_into().unwrap());
+    if sig != SIG_LOCAL_FILE_HEADER {
+        return Err(ArchiveError::CorruptArchive(
+            "Invalid local file header signature".into(),
+        ));
+    }
+    let name_len = u16::from_le_bytes(hdr[26..28].try_into().unwrap()) as u64;
+    let extra_len = u16::from_le_bytes(hdr[28..30].try_into().unwrap()) as u64;
+    Ok(local_header_offset + 30 + name_len + extra_len)
+}
+
+fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>> {
+    let total_len = reader.total_len();
+    if total_len < 22 {
+        return Err(ArchiveError::CorruptArchive("File too small to be a ZIP archive".into()));
+    }
+
+    let search_len = total_len.min(65557) as usize;
+    reader.seek(SeekFrom::Start(total_len - search_len as u64))?;
+    let mut tail = vec![0u8; search_len];
+    reader.read_exact(&mut tail)?;
+
+    let eocd_sig = SIG_EOCD.to_le_bytes();
+    let eocd_rel = (0..=search_len - 22)
+        .rev()
+        .find(|&i| tail[i..i + 4] == eocd_sig)
+        .ok_or_else(|| ArchiveError::CorruptArchive("End of central directory not found".into()))?;
+
+    let eocd_pos = total_len - search_len as u64 + eocd_rel as u64;
+    let eocd = &tail[eocd_rel..eocd_rel + 22];
+
+    let mut total_entries = u16::from_le_bytes(eocd[10..12].try_into().unwrap()) as u64;
+    let mut cd_size = u32::from_le_bytes(eocd[12..16].try_into().unwrap()) as u64;
+    let mut cd_offset = u32::from_le_bytes(eocd[16..20].try_into().unwrap()) as u64;
+
+    // Check for Zip64 EOCD Locator immediately before EOCD
+    if eocd_pos >= 20 {
+        reader.seek(SeekFrom::Start(eocd_pos - 20))?;
+        let mut loc = [0u8; 20];
+        if reader.read_exact(&mut loc).is_ok()
+            && u32::from_le_bytes(loc[0..4].try_into().unwrap()) == SIG_ZIP64_EOCD_LOCATOR
+        {
+            let z64_eocd_offset = u64::from_le_bytes(loc[8..16].try_into().unwrap());
+            reader.seek(SeekFrom::Start(z64_eocd_offset))?;
+            let mut z64 = [0u8; 56];
+            reader
+                .read_exact(&mut z64)
+                .map_err(|_| ArchiveError::CorruptArchive("Truncated Zip64 EOCD".into()))?;
+            if u32::from_le_bytes(z64[0..4].try_into().unwrap()) != SIG_ZIP64_EOCD {
+                return Err(ArchiveError::CorruptArchive("Invalid Zip64 EOCD signature".into()));
+            }
+            total_entries = u64::from_le_bytes(z64[32..40].try_into().unwrap());
+            cd_size = u64::from_le_bytes(z64[40..48].try_into().unwrap());
+            cd_offset = u64::from_le_bytes(z64[48..56].try_into().unwrap());
+        }
+    }
+
+    reader.seek(SeekFrom::Start(cd_offset))?;
+    let mut cd_buf = vec![0u8; cd_size as usize];
+    reader
+        .read_exact(&mut cd_buf)
+        .map_err(|_| ArchiveError::CorruptArchive("Truncated central directory".into()))?;
+
+    let mut entries = Vec::with_capacity(total_entries.min(1_000_000) as usize);
+    let mut pos = 0usize;
+
+    while pos + 46 <= cd_buf.len() {
+        let sig = u32::from_le_bytes(cd_buf[pos..pos + 4].try_into().unwrap());
+        if sig != SIG_CENTRAL_DIR_HEADER {
+            return Err(ArchiveError::CorruptArchive(
+                "Invalid central directory header signature".into(),
+            ));
+        }
+
+        let flags = u16::from_le_bytes(cd_buf[pos + 8..pos + 10].try_into().unwrap());
+        let method = u16::from_le_bytes(cd_buf[pos + 10..pos + 12].try_into().unwrap());
+        let dos_time = u16::from_le_bytes(cd_buf[pos + 12..pos + 14].try_into().unwrap());
+        let dos_date = u16::from_le_bytes(cd_buf[pos + 14..pos + 16].try_into().unwrap());
+        let crc32 = u32::from_le_bytes(cd_buf[pos + 16..pos + 20].try_into().unwrap());
+        let mut comp_size = u32::from_le_bytes(cd_buf[pos + 20..pos + 24].try_into().unwrap()) as u64;
+        let mut uncomp_size = u32::from_le_bytes(cd_buf[pos + 24..pos + 28].try_into().unwrap()) as u64;
+        let name_len = u16::from_le_bytes(cd_buf[pos + 28..pos + 30].try_into().unwrap()) as usize;
+        let extra_len = u16::from_le_bytes(cd_buf[pos + 30..pos + 32].try_into().unwrap()) as usize;
+        let comment_len = u16::from_le_bytes(cd_buf[pos + 32..pos + 34].try_into().unwrap()) as usize;
+        let mut local_offset = u32::from_le_bytes(cd_buf[pos + 42..pos + 46].try_into().unwrap()) as u64;
+
+        let end_entry = pos + 46 + name_len + extra_len + comment_len;
+        if end_entry > cd_buf.len() {
+            return Err(ArchiveError::CorruptArchive("Truncated central directory entry".into()));
+        }
+
+        let name = String::from_utf8_lossy(&cd_buf[pos + 46..pos + 46 + name_len]).to_string();
+        let extra = &cd_buf[pos + 46 + name_len..pos + 46 + name_len + extra_len];
+
+        let mut actual_method = method;
+        let mut aes_version = None;
+        let mut aes_strength = None;
+        let mut block_spans = None;
+
+        // Parse extra fields
+        let mut ep = 0usize;
+        while ep + 4 <= extra.len() {
+            let id = u16::from_le_bytes(extra[ep..ep + 2].try_into().unwrap());
+            let sz = u16::from_le_bytes(extra[ep + 2..ep + 4].try_into().unwrap()) as usize;
+            if ep + 4 + sz > extra.len() {
+                break;
+            }
+            let payload = &extra[ep + 4..ep + 4 + sz];
+            match id {
+                EXTRA_ZIP64 => {
+                    let mut zp = 0;
+                    if uncomp_size == ZIP64_LIMIT_U32 && zp + 8 <= payload.len() {
+                        uncomp_size = u64::from_le_bytes(payload[zp..zp + 8].try_into().unwrap());
+                        zp += 8;
+                    }
+                    if comp_size == ZIP64_LIMIT_U32 && zp + 8 <= payload.len() {
+                        comp_size = u64::from_le_bytes(payload[zp..zp + 8].try_into().unwrap());
+                        zp += 8;
+                    }
+                    if local_offset == ZIP64_LIMIT_U32 && zp + 8 <= payload.len() {
+                        local_offset = u64::from_le_bytes(payload[zp..zp + 8].try_into().unwrap());
+                    }
+                }
+                EXTRA_WINZIP_AES if payload.len() >= 7 => {
+                    aes_version = Some(u16::from_le_bytes(payload[0..2].try_into().unwrap()));
+                    aes_strength = Some(payload[4]);
+                    actual_method = u16::from_le_bytes(payload[5..7].try_into().unwrap());
+                }
+                EXTRA_FLUXZIP_BLOCKS => {
+                    block_spans = decode_block_index(payload);
+                }
+                _ => {}
+            }
+            ep += 4 + sz;
+        }
+
+        let is_dir = name.ends_with('/');
+        let encrypted = (flags & FLAG_ENCRYPTED) != 0 || method == METHOD_WINZIP_AES;
+
+        entries.push(ParsedEntry {
+            path: name,
+            is_dir,
+            method,
+            actual_method,
+            crc32,
+            compressed_size: comp_size,
+            uncompressed_size: uncomp_size,
+            local_header_offset: local_offset,
+            modified: dos_to_datetime(dos_time, dos_date),
+            encrypted,
+            aes_version,
+            aes_strength,
+            block_spans,
+        });
+
+        pos = end_entry;
+    }
+
+    Ok(entries)
+}
+
+fn method_name(method: u16, actual_method: u16, aes_strength: Option<u8>) -> String {
+    let base = match actual_method {
+        METHOD_STORE => "Store",
+        METHOD_DEFLATE => "Deflate",
+        METHOD_DEFLATE64 => "Deflate64",
+        other => return format!("Method {other}"),
+    };
+    if method == METHOD_WINZIP_AES {
+        let bits = match aes_strength {
+            Some(1) => "AES-128",
+            Some(2) => "AES-192",
+            _ => "AES-256",
+        };
+        format!("{base} + {bits}")
+    } else {
+        base.to_string()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_extract_progress(
+    cb: ProgressCallback<'_>,
+    phase: &str,
+    bytes_processed: u64,
+    total_bytes: u64,
+    archive_bytes: u64,
+    files_processed: u64,
+    total_files: u64,
+    current_entry: Option<&str>,
+    start: Instant,
+    blocks_completed: u64,
+    blocks_total: u64,
+) {
+    let elapsed = start.elapsed().as_secs_f64().max(0.001);
+    let speed = bytes_processed as f64 / elapsed;
+    let percent = if total_bytes > 0 {
+        (bytes_processed as f64 / total_bytes as f64 * 100.0).min(100.0)
+    } else {
+        100.0
+    };
+    let eta = if speed > 1.0 && bytes_processed < total_bytes {
+        Some((total_bytes - bytes_processed) as f64 / speed)
+    } else {
+        None
+    };
+
+    cb(ProgressEvent {
+        phase: phase.to_string(),
+        bytes_processed,
+        total_bytes,
+        compressed_bytes: archive_bytes,
+        files_processed,
+        total_files,
+        current_entry: current_entry.map(|s| s.to_string()),
+        speed_bytes_per_sec: speed,
+        eta_seconds: eta,
+        percent,
+        engine: "fluxzip-zip".to_string(),
+        blocks_completed,
+        blocks_total,
+    });
+}

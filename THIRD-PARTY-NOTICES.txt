@@ -1,0 +1,18 @@
+# Third-Party Notices
+
+FluxZip is licensed under the MIT License (see LICENSE).
+
+## 7-Zip (`7zz`)
+FluxZip integrates the standalone 7-Zip command-line binary (`7zz`) as an
+external sidecar process to support `.7z`, `.tar`, `.xz`, `.gz`, `.bz2`,
+`.zst`, `.rar` (extraction), `.iso`, `.wim`, `.cab`, and other archive formats.
+
+- Project: https://www.7-zip.org/
+- License: GNU LGPL v2.1 (with unRAR restriction for RAR extraction code)
+- Note: `7zz` is invoked as a separate unmodified executable and is not
+  statically linked into FluxZip. Users may replace the `7zz` binary with any
+  compatible build.
+
+## Inspiration & Design Credits
+FluxZip's parallel block-indexed ZIP architecture and calm BlockGrid visual
+language are inspired by Zipflare (MIT License).

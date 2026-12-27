@@ -1,0 +1,204 @@
+name: CI & Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install 7zip (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq 7zip unzip
+
+      - name: Verify 7-Zip available (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Get-Command 7z -ErrorAction SilentlyContinue) {
+            7z | Select-Object -First 3
+          } elseif (Test-Path "C:\Program Files\7-Zip\7z.exe") {
+            "C:\Program Files\7-Zip" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            & "C:\Program Files\7-Zip\7z.exe" | Select-Object -First 3
+          } else {
+            Write-Host "Installing 7zip via winget..."
+            winget install --id 7zip.7zip --exact --silent --accept-package-agreements --accept-source-agreements
+          }
+
+      - name: Build debug CLI (for CLI exit-code integration test)
+        run: cargo build -p fluxzip-cli
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+  build-linux:
+    name: Build Linux (CLI + .deb)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies for Tauri 2
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            7zip libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev pkg-config
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target\napps/desktop/src-tauri -> target"
+
+      - name: Build release CLI
+        run: cargo build --release -p fluxzip-cli
+
+      - name: Install frontend dependencies & build desktop (.deb)
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npx tauri build --bundles deb
+
+      - name: Stage artifacts & SHA256SUMS
+        run: |
+          mkdir -p dist-linux
+          cp target/release/fluxzip dist-linux/fluxzip-linux-x64
+          cp apps/desktop/src-tauri/target/release/bundle/deb/*.deb dist-linux/
+          cd dist-linux && sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist-linux/*
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluxzip-linux-x64
+          path: dist-linux/*
+          retention-days: 30
+
+  build-windows:
+    name: Build Windows (CLI + Per-User NSIS)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target\napps/desktop/src-tauri -> target"
+
+      - name: Build release CLI
+        run: cargo build --release -p fluxzip-cli
+
+      - name: Install frontend dependencies & build per-user NSIS installer
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npx tauri build --bundles nsis
+
+      - name: Stage artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
+          Copy-Item target/release/fluxzip.exe dist-windows/fluxzip-windows-x64.exe
+          Copy-Item apps/desktop/src-tauri/target/release/bundle/nsis/*.exe dist-windows/
+
+      - name: Optional Windows Authenticode signing
+        if: env.HAS_WIN_CERT == 'true'
+        env:
+          HAS_WIN_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' && 'true' || 'false' }}
+          WIN_CERT_B64: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WIN_CERT_PW: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "fluxzip-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WIN_CERT_B64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+            Where-Object { $_.FullName -match 'x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+          Get-ChildItem dist-windows -Filter *.exe | ForEach-Object {
+            Write-Host "Signing $($_.Name)..."
+            & $signtool sign /f $pfx /p $env:WIN_CERT_PW /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $_.FullName
+          }
+          Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+
+      - name: Notice if unsigned
+        if: env.HAS_WIN_CERT == 'false'
+        env:
+          HAS_WIN_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' && 'true' || 'false' }}
+        shell: pwsh
+        run: |
+          Write-Host "::notice title=Code signing skipped::No WINDOWS_CERTIFICATE secret configured. See docs/SIGNING.md to enable Authenticode signing."
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          Get-ChildItem dist-windows -File | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
+            "$hash  $($_.Name)"
+          } | Set-Content -Path dist-windows/SHA256SUMS.txt -Encoding ascii
+          Get-Content dist-windows/SHA256SUMS.txt
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist-windows/*
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluxzip-windows-x64-per-user
+          path: dist-windows/*
+          retention-days: 30

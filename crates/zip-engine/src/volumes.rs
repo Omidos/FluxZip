@@ -1,0 +1,274 @@
+use fluxzip_core::{ArchiveError, OverwritePolicy, Result};
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+/// Atomic output writer supporting both single-file output and split volumes (`.zip.001`, `.002`, ...).
+/// Writes to temporary `.fluxzip.tmp` files and renames them on `commit()`. Dropping without `commit()`
+/// automatically cleans up all temporary files.
+pub struct VolumeWriter {
+    base_path: PathBuf,
+    volume_size: Option<u64>,
+    overwrite: OverwritePolicy,
+    parts: Vec<(PathBuf, PathBuf)>, // (temp_path, final_path)
+    current: Option<BufWriter<File>>,
+    current_written: u64,
+    total_written: u64,
+    committed: bool,
+}
+
+impl VolumeWriter {
+    pub fn new(base_path: &Path, volume_size: Option<u64>, overwrite: OverwritePolicy) -> Result<Self> {
+        if let Some(parent) = base_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
+        }
+
+        let first_final = if volume_size.is_some() {
+            volume_path(base_path, 1)
+        } else {
+            base_path.to_path_buf()
+        };
+
+        if first_final.exists() {
+            match overwrite {
+                OverwritePolicy::Error => {
+                    return Err(ArchiveError::AlreadyExists(
+                        first_final.display().to_string(),
+                    ));
+                }
+                OverwritePolicy::Skip => {
+                    return Err(ArchiveError::AlreadyExists(
+                        first_final.display().to_string(),
+                    ));
+                }
+                OverwritePolicy::Overwrite => {}
+            }
+        }
+
+        let mut writer = Self {
+            base_path: base_path.to_path_buf(),
+            volume_size: volume_size.map(|s| s.max(64 * 1024)),
+            overwrite,
+            parts: Vec::new(),
+            current: None,
+            current_written: 0,
+            total_written: 0,
+            committed: false,
+        };
+        writer.open_next_part()?;
+        Ok(writer)
+    }
+
+    pub fn position(&self) -> u64 {
+        self.total_written
+    }
+
+    fn open_next_part(&mut self) -> Result<()> {
+        if let Some(mut cur) = self.current.take() {
+            cur.flush()?;
+        }
+
+        let idx = self.parts.len() + 1;
+        let final_path = if self.volume_size.is_some() {
+            volume_path(&self.base_path, idx)
+        } else {
+            self.base_path.clone()
+        };
+
+        if final_path.exists() && self.overwrite == OverwritePolicy::Error {
+            return Err(ArchiveError::AlreadyExists(
+                final_path.display().to_string(),
+            ));
+        }
+
+        let pid = std::process::id();
+        let temp_path = PathBuf::from(format!("{}.fluxzip.{pid}.{idx}.tmp", final_path.display()));
+        let file = File::create(&temp_path)?;
+        self.parts.push((temp_path, final_path));
+        self.current = Some(BufWriter::with_capacity(256 * 1024, file));
+        self.current_written = 0;
+        Ok(())
+    }
+
+    pub fn commit(mut self) -> Result<Vec<PathBuf>> {
+        if let Some(mut cur) = self.current.take() {
+            cur.flush()?;
+        }
+
+        let mut outputs = Vec::with_capacity(self.parts.len());
+        for (tmp, final_path) in &self.parts {
+            if final_path.exists() && self.overwrite == OverwritePolicy::Overwrite {
+                let _ = fs::remove_file(final_path);
+            }
+            fs::rename(tmp, final_path)?;
+            outputs.push(final_path.clone());
+        }
+        self.committed = true;
+        Ok(outputs)
+    }
+}
+
+impl Write for VolumeWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if let Some(limit) = self.volume_size {
+            if self.current_written >= limit {
+                self.open_next_part()
+                    .map_err(|e| io::Error::other(e.to_string()))?;
+            }
+            let remaining = (limit - self.current_written) as usize;
+            let to_write = buf.len().min(remaining);
+            let cur = self.current.as_mut().unwrap();
+            let n = cur.write(&buf[..to_write])?;
+            self.current_written += n as u64;
+            self.total_written += n as u64;
+            Ok(n)
+        } else {
+            let cur = self.current.as_mut().unwrap();
+            let n = cur.write(buf)?;
+            self.current_written += n as u64;
+            self.total_written += n as u64;
+            Ok(n)
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if let Some(cur) = self.current.as_mut() {
+            cur.flush()?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for VolumeWriter {
+    fn drop(&mut self) {
+        self.current.take();
+        if !self.committed {
+            for (tmp, _) in &self.parts {
+                let _ = fs::remove_file(tmp);
+            }
+        }
+    }
+}
+
+/// Seekable reader across either a single ZIP file or split volumes (`.zip.001`, `.zip.002`, ...).
+pub struct VolumeReader {
+    parts: Vec<(PathBuf, u64, u64)>, // (path, start_offset, len)
+    total_len: u64,
+    pos: u64,
+    open_part: Option<(usize, File)>,
+}
+
+impl VolumeReader {
+    pub fn open(path: &Path) -> Result<Self> {
+        let part_paths = discover_volumes(path);
+        let mut parts = Vec::with_capacity(part_paths.len());
+        let mut offset = 0u64;
+        for p in part_paths {
+            let len = fs::metadata(&p)?.len();
+            parts.push((p, offset, len));
+            offset += len;
+        }
+        if parts.is_empty() {
+            return Err(ArchiveError::Io(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Archive not found: {}", path.display()),
+            )));
+        }
+        Ok(Self {
+            parts,
+            total_len: offset,
+            pos: 0,
+            open_part: None,
+        })
+    }
+
+    pub fn total_len(&self) -> u64 {
+        self.total_len
+    }
+
+    fn find_part(&self, offset: u64) -> Option<usize> {
+        self.parts
+            .iter()
+            .position(|(_, start, len)| offset >= *start && offset < *start + *len)
+    }
+
+    fn ensure_open(&mut self, idx: usize) -> io::Result<&mut File> {
+        let needs_open = match &self.open_part {
+            Some((cur_idx, _)) => *cur_idx != idx,
+            None => true,
+        };
+        if needs_open {
+            let f = File::open(&self.parts[idx].0)?;
+            self.open_part = Some((idx, f));
+        }
+        Ok(&mut self.open_part.as_mut().unwrap().1)
+    }
+}
+
+impl Read for VolumeReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.pos >= self.total_len || buf.is_empty() {
+            return Ok(0);
+        }
+        let Some(idx) = self.find_part(self.pos) else {
+            return Ok(0);
+        };
+        let (_, start, len) = &self.parts[idx];
+        let local_offset = self.pos - *start;
+        let avail = (*len - local_offset) as usize;
+        let to_read = buf.len().min(avail);
+
+        let file = self.ensure_open(idx)?;
+        file.seek(SeekFrom::Start(local_offset))?;
+        let n = file.read(&mut buf[..to_read])?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for VolumeReader {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        let new_pos = match pos {
+            SeekFrom::Start(n) => n as i128,
+            SeekFrom::End(n) => self.total_len as i128 + n as i128,
+            SeekFrom::Current(n) => self.pos as i128 + n as i128,
+        };
+        if new_pos < 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Cannot seek before start of archive",
+            ));
+        }
+        self.pos = new_pos as u64;
+        Ok(self.pos)
+    }
+}
+
+pub fn volume_path(base: &Path, index: usize) -> PathBuf {
+    PathBuf::from(format!("{}.{:03}", base.display(), index))
+}
+
+fn discover_volumes(path: &Path) -> Vec<PathBuf> {
+    let s = path.to_string_lossy();
+    if let Some(base) = s.strip_suffix(".001") {
+        let base_path = Path::new(base);
+        let mut list = Vec::new();
+        for i in 1..=999 {
+            let candidate = volume_path(base_path, i);
+            if candidate.exists() {
+                list.push(candidate);
+            } else {
+                break;
+            }
+        }
+        if !list.is_empty() {
+            return list;
+        }
+    }
+    vec![path.to_path_buf()]
+}

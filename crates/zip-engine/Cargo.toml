@@ -1,0 +1,23 @@
+[package]
+name = "fluxzip-zip-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fluxzip-core.workspace = true
+rayon.workspace = true
+crc32fast.workspace = true
+flate2.workspace = true
+aes.workspace = true
+ctr.workspace = true
+hmac.workspace = true
+pbkdf2.workspace = true
+sha1.workspace = true
+rand.workspace = true
+subtle.workspace = true
+walkdir.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

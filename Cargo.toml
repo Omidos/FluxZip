@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/zip-engine",
+    "crates/sevenzip-engine",
+    "crates/router",
+    "crates/cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+fluxzip-core = { path = "crates/core" }
+fluxzip-zip-engine = { path = "crates/zip-engine" }
+fluxzip-sevenzip-engine = { path = "crates/sevenzip-engine" }
+fluxzip-router = { path = "crates/router" }
+tar = "0.4"
+zstd = { version = "0.13", features = ["zstdmt"] }
+
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1.10"
+crc32fast = "1.4"
+flate2 = { version = "1.0", default-features = false, features = ["zlib-rs"] }
+aes = "0.8"
+ctr = "0.9"
+hmac = "0.12"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac", "simple"] }
+sha1 = "0.10"
+rand = "0.8"
+subtle = "2.6"
+walkdir = "2.5"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+clap = { version = "4.5", features = ["derive"] }
+tempfile = "3.14"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+strip = "symbols"

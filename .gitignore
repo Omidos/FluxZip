@@ -1,0 +1,13 @@
+/target
+**/target
+Cargo.lock
+/apps/desktop/node_modules
+/apps/desktop/dist
+/apps/desktop/src-tauri/target
+/apps/desktop/src-tauri/binaries/7zz*
+/benchmarks/tmp
+*.zip
+*.7z
+*.tar.*
+.DS_Store
+Thumbs.db
