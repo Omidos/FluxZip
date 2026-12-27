@@ -40,6 +40,7 @@ struct InputSummary {
     size_bytes: u64,
     file_count: u64,
     modified: Option<String>,
+    child_count: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -139,6 +140,7 @@ fn inspect_inputs(paths: Vec<String>) -> Vec<InputSummary> {
                 size_bytes: sz,
                 file_count: 1,
                 modified: modified_at(p),
+                child_count: None,
             });
         } else if p.is_dir() {
             let mut sz = 0u64;
@@ -156,6 +158,7 @@ fn inspect_inputs(paths: Vec<String>) -> Vec<InputSummary> {
                 size_bytes: sz,
                 file_count: count,
                 modified: modified_at(p),
+                child_count: None,
             });
         }
     }
@@ -383,6 +386,7 @@ pub fn run() {
             get_system_info,
             pick_documents,
             get_storage_access,
+            get_android_palette,
             request_storage_access,
             clear_staged_inputs,
             browse_files,
@@ -408,6 +412,15 @@ struct Directory {
     api: i32,
     #[cfg(target_os = "android")]
     all_files_access: bool,
+}
+
+#[tauri::command]
+async fn get_android_palette(app: AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    return tauri::async_runtime::spawn_blocking(move || android::theme_palette(&app).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "android"))]
+    { let _ = app; Ok(serde_json::json!({})) }
 }
 
 #[tauri::command]
@@ -497,6 +510,7 @@ async fn browse_files(app: AppHandle, path: Option<String>) -> Result<Directory,
                     size_bytes: size,
                     file_count: 0,
                     modified: modified_at(&entry.path()),
+                    child_count: if kind.is_dir() && entries.len() < 128 { children_count(&entry.path()) } else { None },
                 });
             }
             entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
@@ -555,4 +569,15 @@ fn open_destination(app: AppHandle, path: String, is_archive: bool) -> Result<()
             Err("Destination is not a folder.".into())
         }
     }
+}
+
+// Bounded immediate child count; unreadable or very large folders are unknown.
+fn children_count(path: &Path) -> Option<u64> {
+    let mut count = 0u64;
+    for child in fs::read_dir(path).ok()? {
+        child.ok()?;
+        count += 1;
+        if count > 1_000 { return None; }
+    }
+    Some(count)
 }

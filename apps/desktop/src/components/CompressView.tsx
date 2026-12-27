@@ -9,7 +9,7 @@ import type {
   InputSummary,
   OverwritePolicy,
 } from "../types";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
 interface CompressViewProps {
   t: Messages;
@@ -148,7 +148,7 @@ export function CompressView({
 
   return (
     <div className="panel-view wizard">
-      <div className="wizard-progress" aria-label={sv ? "Steg" : "Steps"}>
+      {android?<><header className="md-screen-bar"><button className="icon-btn" aria-label={t.backBtn} onClick={()=>step?setStep(step-1):onBack()}><Icon name="arrowLeft" size={24}/></button><div className="md-screen-heading"><h2>{t.compressHeading}</h2><p>{sv?"Steg":"Step"} {step+1}/3 · {(sv?["Format","Filer","Inställningar"]:["Format","Files","Settings"])[step]}</p></div></header><div className="md-step-progress" role="progressbar" aria-label={sv?"Komprimeringssteg":"Compression steps"} aria-valuemin={0} aria-valuemax={3} aria-valuenow={step+1}><span style={{width:`${(step+1)/3*100}%`}}/></div></>:<><div className="wizard-progress" aria-label={sv ? "Steg" : "Steps"}>
         {(sv ? ["Format","Filer","Inställningar"] : ["Format","Files","Settings"]).map((label,i)=>
           <button key={label} type="button" className={i===step?"current":""} aria-current={i===step?"step":undefined} disabled={i>step} onClick={()=>setStep(i)}>
             <span>{i<step?<Icon name="check" size={14}/>:i+1}</span>{label}
@@ -163,11 +163,16 @@ export function CompressView({
           <Icon name="arrowLeft" size={16} />
           {t.backBtn}
         </button>
-      </div>
+      </div></>}
 
       <div className="wizard-content">
       {/* 3 human-friendly compression profiles */}
-      {step === 0 && <div className="profile-grid" role="radiogroup" aria-label={t.compressHeading}>
+      {step===0&&android&&<><h3 className="md-section-label">{sv?"Välj arkivformat":"Choose archive format"}</h3><div className="md-format-list" role="radiogroup" aria-label={t.compressHeading}>{([
+        ['fast_zip','ZIP',t.profileFastZipTitle,t.profileFastZipDesc,'archive'],
+        ['smallest_7z','7z',t.profileSmallestTitle,t.profileSmallestDesc,'minimize'],
+        ['ultra_fast_zst','TAR.ZST',t.profileZstTitle,t.profileZstDesc,'zap']
+      ] as [CompressionProfile,string,string,string,IconName][]).map(([id,name,title,description,icon])=><button type="button" className={`md-format-row ${profile===id?"selected":""}`} key={id} role="radio" aria-checked={profile===id} onClick={()=>selectProfile(id)}><span className="md-list-icon"><Icon name={icon} size={23}/></span><span className="md-list-copy"><strong>{name} · {title}</strong><small>{description}</small></span><span className="md-radio-visual" aria-hidden="true"/></button>)}</div></>}
+      {step === 0 && !android && <div className="profile-grid" role="radiogroup" aria-label={t.compressHeading}>
         <button
           type="button"
           role="radio"
@@ -290,14 +295,15 @@ export function CompressView({
         </div>
 
         {!android && <small className="muted-sm">{sv?"Välj destination eller ange en fullständig sökväg.":"Choose a destination or enter an absolute path."}</small>}
-        {android && <div className="save-choice">
-          <button className="btn" aria-pressed={destination === "downloads"} onClick={() => setDestination("downloads")}><Icon name="download"/>{sv ? "Hämtade filer" : "Downloads"}</button>
-          <button className="btn" aria-pressed={destination !== "downloads"} onClick={handleBrowse}>{sv ? "Spara som…" : "Save as…"}</button>
+        {android && <div className="md-destination-options" role="radiogroup" aria-label={sv?"Destination":"Destination"}>
+          <h3 className="md-section-label">{sv?"Spara i":"Save to"}</h3>
+          <button className={`md-format-row ${destination === "downloads"?"selected":""}`} role="radio" aria-checked={destination === "downloads"} onClick={()=>setDestination("downloads")}><Icon name="download" size={22}/><span className="md-list-copy"><strong>{sv?"Hämtade filer":"Downloads"}</strong><small>{sv?"Standardmapp":"Default folder"}</small></span><span className="md-radio-visual"/></button>
+          <button className={`md-format-row ${destination !== "downloads"?"selected":""}`} role="radio" aria-checked={destination !== "downloads"} onClick={handleBrowse}><Icon name="folder" size={22}/><span className="md-list-copy"><strong>{sv?"Spara som…":"Save as…"}</strong><small>{sv?"Välj en annan mapp":"Choose another folder"}</small></span><span className="md-radio-visual"/></button>
         </div>}
         {android && destination !== "downloads" && <div className="muted-sm destination-name">{destination.startsWith("tree/") ? (sv ? "Vald systemmapp" : "Selected system folder") : destination}</div>}
         <div className="field">
           <label htmlFor="comp-level">{t.levelLabel}: <strong>{level}</strong> ({levelHint})</label>
-          <input id="comp-level" type="range" min={0} max={9} value={level} onChange={(e) => setLevel(Number(e.target.value))} />
+          <input id="comp-level" type="range" min={0} max={9} value={level} style={android?({"--slider-progress":`${level/9*100}%`} as import("react").CSSProperties):undefined} onChange={(e) => setLevel(Number(e.target.value))} />
         </div>
         <button
           type="button"

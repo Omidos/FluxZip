@@ -42,6 +42,48 @@ class StorageAccessPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** Android 12+ wallpaper-derived tonal palettes; no personal wallpaper data is read. */
+    @Command
+    fun themePalette(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            invoke.resolve(JSObject())
+            return
+        }
+        try {
+            fun palette(roles: Map<String, String>): JSObject {
+                val result = JSObject()
+                for ((role, resource) in roles) {
+                    val id = activity.resources.getIdentifier(resource, "color", "android")
+                    if (id == 0) continue
+                    val color = activity.resources.getColor(id, activity.theme)
+                    result.put(role, String.format("#%06X", color and 0xFFFFFF))
+                }
+                return result
+            }
+            val result = JSObject()
+            result.put("light", palette(mapOf(
+                "primary" to "system_accent1_600", "on-primary" to "system_accent1_0",
+                "container" to "system_accent1_100", "on-container" to "system_accent1_900",
+                "surface" to "system_neutral1_10", "surface-low" to "system_neutral1_50",
+                "surface-high" to "system_neutral1_100", "on-surface" to "system_neutral1_900",
+                "on-variant" to "system_neutral2_700", "outline" to "system_neutral2_500",
+                "outline-variant" to "system_neutral2_200"
+            )))
+            result.put("dark", palette(mapOf(
+                "primary" to "system_accent1_200", "on-primary" to "system_accent1_800",
+                "container" to "system_accent1_700", "on-container" to "system_accent1_100",
+                "surface" to "system_neutral1_900", "surface-low" to "system_neutral1_800",
+                "surface-high" to "system_neutral1_700", "on-surface" to "system_neutral1_100",
+                "on-variant" to "system_neutral2_200", "outline" to "system_neutral2_400",
+                "outline-variant" to "system_neutral2_700"
+            )))
+            invoke.resolve(result)
+        } catch (_: Exception) {
+            // Older/vendor resource layouts safely use the app's local M3 palette.
+            invoke.resolve(JSObject())
+        }
+    }
+
     @Command
     fun manageStorage(invoke: Invoke) {
         activity.runOnUiThread {

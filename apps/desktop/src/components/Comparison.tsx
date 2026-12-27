@@ -1,11 +1,12 @@
 import { useState } from "react";
+import { android } from "../api";
 import type { OperationSummary } from "../types";
 import { formatDuration } from "../format";
 
-// benchmarks/RESULTS.md and run_benchmark.sh: workload C, same VM/disk/data, ZIP L6.
+// benchmarks/REFERENCE-0.4.0-cli.json and compare_zip_v04.py: same seeded VM dataset, ZIP L6.
 // These timings are independent of the current archive. Never extrapolate to its size.
 const reference = [
-  ["FluxZip 0.2.0",130,200], ["Zipflare 0.3.1",320,370], ["Info-ZIP",270,260]
+  ["FluxZip 0.4.0",84.1,61.4], ["7-Zip 26.06",205.6,37.3], ["Info-ZIP",588.3,176.5]
 ] as const;
 
 export function Comparison({ summary, sv, extract }: {
@@ -36,10 +37,10 @@ export function Comparison({ summary, sv, extract }: {
     {summary.format === "zip" && <section>
       <strong>{sv ? "Separat ZIP-test" : "Separate ZIP test"} · {extract ? (sv ? "Uppackning" : "Extraction") : (sv ? "Komprimering" : "Compression")}</strong>
       {reference.map(r => <div key={r[0]} className="ref-time">
-        <span>{r[0]}</span><meter min={0} max={max} value={r[column]}/><span>{r[column]} ms</span>
+        <span>{r[0]}</span>{android?<span className="ref-meter" role="meter" aria-label={r[0]} aria-valuemin={0} aria-valuemax={max} aria-valuenow={r[column]}><span style={{width:`${r[column]/max*100}%`}}/></span>:<meter min={0} max={max} value={r[column]}/>}<span>{r[column]} ms</span>
       </div>)}
-      <small>{sv ? "Referenstest 2026-12-27, Linux x64 (4 kärnor), 2 000 filer / 22,9 MiB, ZIP nivå 6. Underlag: benchmarks/RESULTS.md. Inte tider för dina filer." :
-        "Reference 2026-12-27, Linux x64 (4 cores), 2,000 files / 22.9 MiB, ZIP level 6. Source: benchmarks/RESULTS.md. Not measurements for your files."}</small>
+      <small>{sv ? "Referenstest på Linux x64 (AMD EPYC, 9 logiska kärnor), 32 filer / 32 MiB, ZIP nivå 6. Median av 3 körningar. Underlag: benchmarks/REFERENCE-0.4.0-cli.json. Inte tider för dina filer." :
+        "Reference Linux x64 (AMD EPYC, 9 logical cores), 32 files / 32 MiB, ZIP level 6. Median of 3 runs. Source: benchmarks/REFERENCE-0.4.0-cli.json. Not measurements for your files."}</small>
     </section>}
   </details>;
 }

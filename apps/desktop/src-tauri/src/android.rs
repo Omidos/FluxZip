@@ -52,6 +52,11 @@ pub fn request_storage_access(app: &AppHandle) -> Result<()> {
         .map_err(provider)
 }
 
+pub fn theme_palette(app: &AppHandle) -> Result<serde_json::Value> {
+    app.state::<StorageAccess<tauri::Wry>>()
+        .0.run_mobile_plugin("themePalette", ()).map_err(provider)
+}
+
 fn allowed_path(status: &StorageStatus, path: &Path) -> Result<PathBuf> {
     if !status.granted {
         return Err(ArchiveError::InvalidInput("File access denied. Use Android's file picker or allow access to all files in Settings.".into()));
@@ -567,7 +572,8 @@ pub fn browse(app: &AppHandle, path: Option<&str>) -> Result<Directory> {
                     is_dir: true,
                     size_bytes: 0,
                     file_count: 0,
-                    modified: None,
+                    modified: super::modified_at(&path),
+                    child_count: super::children_count(&path),
                 })
             })
             .collect();
@@ -596,7 +602,8 @@ pub fn browse(app: &AppHandle, path: Option<&str>) -> Result<Directory> {
             is_dir: kind.is_dir(),
             size_bytes: if kind.is_file() { meta.len() } else { 0 },
             file_count: 0,
-            modified: None,
+            modified: super::modified_at(&entry.path()),
+            child_count: if kind.is_dir() && entries.len() < 128 { super::children_count(&entry.path()) } else { None },
         });
     }
     entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
@@ -641,6 +648,7 @@ pub fn browse_tree(app: &AppHandle, location: &str) -> Result<Directory> {
             size_bytes: item.file_len().unwrap_or_default(),
             file_count: 0,
             modified: None,
+            child_count: None,
         });
     }
     entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));

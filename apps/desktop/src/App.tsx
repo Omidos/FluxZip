@@ -1,5 +1,5 @@
 import { Files, type FileMode } from "./components/Files";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   android,
   cancelOperation,
@@ -9,6 +9,8 @@ import {
   DEMO_INPUTS,
   DEMO_LISTING,
   getSystemInfo,
+  getAndroidPalette,
+  requestStorageAccess,
   inspectInputs,
   isTauri,
   listArchive,
@@ -115,6 +117,11 @@ export function App() {
     return "system";
   });
 
+  const [systemColors, setSystemColors] = useState(() => {
+    try { return localStorage.getItem("fluxzip-system-colors") === "true"; } catch { return false; }
+  });
+  useEffect(() => { try { localStorage.setItem("fluxzip-system-colors", String(systemColors)); } catch { /* optional preference */ } }, [systemColors]);
+
   const [system, setSystem] = useState<SystemInfo>({
     version: "0.4.0",
     cpuCores: 8,
@@ -153,6 +160,8 @@ export function App() {
     t.profileSmallestDesc = sv ? "Inbyggd 7z med LZMA2." : "Built-in 7z with LZMA2.";
     t.outputLabel = sv ? "Filnamn" : "File name";
   }
+  const [showSettings,setShowSettings]=useState(false);
+  const [nativePalette,setNativePalette]=useState<{light:Record<string,string>;dark:Record<string,string>}|null>(null);
   const [files, setFiles] = useState<FileMode | null>(null);
   const [browserPath,setBrowserPath] = useState<string|null>(null);
   const openFiles=(mode:FileMode,path:string|null=null)=>{setBrowserPath(path);setFiles(mode);};
@@ -188,7 +197,8 @@ export function App() {
   };
   useEffect(() => {
     const back = () => {
-      if (files) setFiles(null);
+      if(showSettings)setShowSettings(false);
+      else if (files) {if(window.dispatchEvent(new Event("fluxzip:fileBack",{cancelable:true})))setFiles(null);}
       else if (secretPrompt) setSecretPrompt(null);
       else if (destination) setDestination(null);
       else if(view==="compress"){
@@ -200,13 +210,13 @@ export function App() {
     window.addEventListener("popstate",back);
     let disposed=false;
     let unregister:(()=>Promise<void>)|undefined;
-    if(android&&(files||secretPrompt||destination||view!=="start")){
+    if(android&&(showSettings||files||secretPrompt||destination||view!=="start")){
       import("@tauri-apps/api/core").then(({addPluginListener})=>addPluginListener("app","back-button",back)).then(listener=>{
         if(disposed)void listener.unregister();else unregister=()=>listener.unregister();
       }).catch(()=>{});
     }
     return () => {disposed=true;void unregister?.();window.removeEventListener("fluxzip:back",back);window.removeEventListener("popstate",back);};
-  }, [files,destination,secretPrompt,view,running]);
+  }, [files,destination,secretPrompt,view,running,showSettings]);
   useEffect(() => { document.querySelector(".app-main")?.scrollTo(0, 0); }, [view]);
   const [reading, setReading] = useState(false);
   const select = async (action: () => Promise<void>) => {
@@ -226,6 +236,7 @@ export function App() {
 
   useEffect(() => {
     getSystemInfo().then(setSystem).catch(() => {});
+    if(android){const refresh=()=>getAndroidPalette().then(p=>setNativePalette(p)).catch(()=>{});void refresh();const media=window.matchMedia("(prefers-color-scheme: dark)");window.addEventListener("focus",refresh);media.addEventListener("change",refresh);return()=>{window.removeEventListener("focus",refresh);media.removeEventListener("change",refresh);};}
   }, []);
 
   useEffect(() => {
@@ -480,8 +491,22 @@ export function App() {
     }
   };
 
+  const paletteStyle:CSSProperties = {};
+  if(android&&systemColors&&nativePalette){const activePalette=isCurrentlyDark?nativePalette.dark:nativePalette.light;for(const [role,value] of Object.entries(activePalette??{})){if(/^#[0-9a-f]{6}$/i.test(value))(paletteStyle as Record<string,string>)[`--dynamic-${role}`]=value;}}
   return (
-    <div className={`app-shell ${android || system.os === "android" ? "android" : system.os === "windows" ? "windows" : "cutefish"}`}>
+    <div style={paletteStyle} className={`app-shell ${android || system.os === "android" ? "android" : system.os === "windows" ? "windows" : "cutefish"}`}>
+      {android&&showSettings&&<dialog className="file-dialog md-settings" ref={el=>{if(el&&!el.open){el.showModal();el.querySelector<HTMLElement>("h2")?.focus();}}} onCancel={e=>{e.preventDefault();setShowSettings(false);}} aria-label={sv?"Inställningar":"Settings"}>
+        <header className="md-screen-bar"><button className="icon-btn" aria-label={sv?"Tillbaka":"Back"} onClick={()=>setShowSettings(false)}><Icon name="arrowLeft" size={24}/></button><h2 tabIndex={-1}>{sv?"Inställningar":"Settings"}</h2></header>
+        <div className="md-settings-body">
+          <h3>{sv?"Utseende":"Appearance"}</h3>
+          {([['system',sv?"Systemets tema":"System default"],['light',sv?"Ljust":"Light"],['dark',sv?"Mörkt":"Dark"]] as const).map(([v,label])=><label key={v} className="md-radio-row"><span>{label}</span><input type="radio" name="theme" checked={theme===v} onChange={()=>setTheme(v)}/></label>)}
+          <label className="md-switch-row"><span className="md-list-copy"><strong>{sv?"Systemets färger":"System colors"}</strong><small>{sv?"Följ bakgrundsbildens färgpalett på Android 12+":"Use Android 12+ wallpaper colors"}</small></span><input type="checkbox" role="switch" checked={systemColors} onChange={e=>setSystemColors(e.target.checked)} aria-label={sv?"Systemets färger":"System colors"}/></label>
+          <h3>{sv?"Språk":"Language"}</h3>
+          {([['sv','Svenska'],['en','English']] as const).map(([v,label])=><label key={v} className="md-radio-row"><span>{label}</span><input type="radio" name="language" checked={lang===v} onChange={()=>setLang(v)}/></label>)}
+          <h3>{sv?"Lagring":"Storage"}</h3><button className="md-setting-row" onClick={()=>requestStorageAccess().catch(()=>{})}><Icon name="folder" size={22}/><span><strong>{sv?"Filbehörigheter":"File permissions"}</strong><small>{sv?"Öppna Androids systeminställningar":"Open Android system settings"}</small></span><Icon name="chevronRight" size={20}/></button>
+          <h3>{sv?"Om FluxZip":"About FluxZip"}</h3><div className="md-setting-row"><Icon name="info" size={22}/><span><strong>FluxZip {system.version}</strong><small>ZIP · 7z · TAR.ZST</small></span></div>
+        </div>
+      </dialog>}
       {files && <Files sv={sv} mode={files} fullFormats={fullFormats} initialPath={browserPath} close={() => setFiles(null)}
         open={path => { setFiles(null); select(() => handleOpenArchive(path)); }}
         add={paths => { setFiles(null); select(() => addInputs(paths)); }}
@@ -495,21 +520,21 @@ export function App() {
           });
         }}
       />}
-      {secretPrompt&&<dialog className="file-dialog destination" ref={el=>{if(el&&!el.open)el.showModal();}} onCancel={e=>{e.preventDefault();setSecretPrompt(null);}}>
+      {secretPrompt&&<dialog className={`file-dialog destination ${android?"md-dialog md-password-dialog":""}`} ref={el=>{if(el&&!el.open)el.showModal();}} onCancel={e=>{e.preventDefault();setSecretPrompt(null);}}>
         <h2>{t.passwordPromptTitle}</h2><p>{secretPrompt.wrong?(sv?"Fel lösenord, försök igen.":"Wrong password, try again."):t.passwordPromptDesc}</p>
         <form onSubmit={e=>{e.preventDefault();if(secret){const path=secretPrompt.path;setSecretPrompt(null);void select(()=>handleOpenArchive(path,secret));}}}>
           <input type="password" className="text-input" value={secret} onChange={e=>setSecret(e.target.value)} aria-label={t.passwordLabel} autoFocus/>
           <div className="op-actions"><button type="button" className="btn ghost" onClick={()=>setSecretPrompt(null)}>{t.cancelBtn}</button><button type="submit" className="btn primary" disabled={!secret}>{t.confirmBtn}</button></div>
         </form>
       </dialog>}
-      {destination && <dialog className="file-dialog destination" ref={el => {if (el && !el.open) el.showModal();}}
+      {destination && <dialog className={`file-dialog destination ${android?"md-dialog md-extract-dialog":""}`} ref={el => {if (el && !el.open) {el.showModal();if(android)el.querySelector<HTMLElement>("h2")?.focus();}}}
         onCancel={e=>{e.preventDefault();setDestination(null);}}>
-        <div className="file-head"><h2>{sv ? "Packa upp till" : "Extract to"}</h2><button className="icon-btn" onClick={()=>setDestination(null)} aria-label={sv?"Stäng":"Close"}><Icon name="x"/></button></div>
+        <div className="file-head"><h2 tabIndex={-1}>{sv ? "Packa upp till" : "Extract to"}</h2><button className="icon-btn" onClick={()=>setDestination(null)} aria-label={sv?"Stäng":"Close"}><Icon name="x"/></button></div>
         <p>{destination.length ? `${destination.length} ${t.entriesCount}` : sv ? "Alla poster i arkivet" : "All archive entries"}</p>
-        {android && <button className={`btn ${extractPath === "downloads" ? "primary" : "secondary"}`} onClick={()=>setExtractPath("downloads")}>
-          <Icon name="download"/>{sv ? "Hämtade filer" : "Downloads"}
-        </button>}
-        <button className="btn secondary" onClick={selectExtractPath}><Icon name="folder"/>{sv ? "Välj destinationsmapp" : "Choose destination folder"}</button>
+        {android?<div className="md-destination-options" role="radiogroup" aria-label={sv?"Destination":"Destination"}>
+          <button role="radio" className={`md-format-row ${extractPath==="downloads"?"selected":""}`} aria-checked={extractPath==="downloads"} onClick={()=>setExtractPath("downloads")}><Icon name="download" size={22}/><span className="md-list-copy"><strong>{sv?"Hämtade filer":"Downloads"}</strong><small>{sv?"Standardmapp":"Default folder"}</small></span><span className="md-radio-visual"/></button>
+          <button role="radio" className={`md-format-row ${extractPath&&extractPath!=="downloads"?"selected":""}`} aria-checked={!!extractPath&&extractPath!=="downloads"} onClick={selectExtractPath}><Icon name="folder" size={22}/><span className="md-list-copy"><strong>{sv?"Välj destinationsmapp":"Choose destination folder"}</strong></span><span className="md-radio-visual"/></button>
+        </div>:<button className="btn secondary" onClick={selectExtractPath}><Icon name="folder"/>{sv ? "Välj destinationsmapp" : "Choose destination folder"}</button>}
         {android?<output className="destination-name">{extractPath.startsWith("tree/") ? (sv?"Vald systemmapp":"Selected system folder") : extractPath === "downloads" ? (sv?"Hämtade filer":"Downloads") : extractPath || (sv?"Ingen mapp vald":"No folder selected")}</output>:
           <div className="field"><label htmlFor="extract-path">{sv?"Destinationssökväg":"Destination path"}</label><input id="extract-path" type="text" className="text-input" value={extractPath} onChange={e=>setExtractPath(e.target.value)} placeholder={sv?"Fullständig sökväg":"Absolute path"}/></div>}
         {listing?.encrypted && <label>{t.passwordLabel}<input type="password" className="text-input" value={archivePassword} onChange={e=>setArchivePassword(e.target.value)}/></label>}
@@ -518,7 +543,7 @@ export function App() {
           <button className="btn primary" disabled={android?!extractPath:!/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(extractPath)} onClick={()=>{setDestination(null);void handleExtract(destination,extractPath);}}><Icon name="download"/>{sv?"Packa upp":"Extract"}</button></div>
       </dialog>}
       {reading && <div className="read-overlay" role="status"><div>
-        {sv ? "Läser filer…" : "Reading files…"}<progress />
+        <span className="md-loading-spinner" aria-hidden="true"/>{sv ? "Läser filer…" : "Reading files…"}<progress />
       </div></div>}
       <header className="app-header">
         <button className="brand" disabled={running} onClick={reset}>
@@ -568,6 +593,7 @@ export function App() {
         </nav>
 
         <div className="header-controls">
+          {android?<button className="ctrl-btn icon-only" onClick={()=>setShowSettings(true)} aria-label={sv?"Inställningar":"Settings"} title={sv?"Inställningar":"Settings"}><Icon name="settings" size={23}/></button>:<>
           {preview && <span className="preview-chip">{t.demoBadge}</span>}
           <button
             className="ctrl-btn"
@@ -586,6 +612,7 @@ export function App() {
           >
             <Icon name={isCurrentlyDark ? "sun" : "moon"} size={16} />
           </button>
+          </>}
         </div>
       </header>
 
@@ -595,6 +622,8 @@ export function App() {
             t={t}
             system={system}
             isPreview={preview}
+            sv={sv}
+            onBrowse={()=>openFiles("browse")}
             onCreate={() => setView("compress")}
             onOpen={() => preview ? handleOpenArchive() : openFiles("open")}
             onPreviewCompress={() => setView("compress")}
@@ -628,6 +657,7 @@ export function App() {
 
         {view === "archive" && listing && (
           <ArchiveView
+            sv={sv}
             t={t}
             listing={listing}
             onBack={reset}
@@ -645,6 +675,7 @@ export function App() {
               cancelOperation().catch(() => {});
             }}
             onDone={reset}
+            onRetry={()=>{if(opState.status==="error"&&opState.mode==="compress")setView("compress");else if(listing)setView("archive");else reset();}}
             onOpenArchive={(p) => handleOpenArchive(p)}
             onBrowseDestination={(p)=>openFiles("browse",p)}
             onOpenDestination={(p, isArchive)=>openDestination(p,isArchive)}

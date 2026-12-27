@@ -49,6 +49,7 @@ export interface InputSummary {
   sizeBytes: number;
   fileCount: number;
   modified?: string | null;
+  childCount?: number | null;
 }
 
 export interface ArchiveEntry {

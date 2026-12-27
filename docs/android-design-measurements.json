@@ -1,0 +1,2809 @@
+{
+  "method": "Qt WebEngine actual frontend with synthetic Android IPC; DPR 2, CSS px approximates dp, checks only visible rendered controls. Android APK not tested.",
+  "reference": "https://m3.material.io/components/lists/specs",
+  "mdcAndroidCommit": "3271f491bca411ef2945b1187f0dba2bb32e89d0",
+  "old": {
+    "screens": 23,
+    "issues": 105,
+    "controls": 262,
+    "screensDetail": {
+      "01-start": {
+        "measurements": 5,
+        "issues": []
+      },
+      "02-filhanterare": {
+        "measurements": 28,
+        "issues": []
+      },
+      "03-alternativ": {
+        "measurements": 36,
+        "issues": []
+      },
+      "04-markering": {
+        "measurements": 29,
+        "issues": []
+      },
+      "05-komprimering-format": {
+        "measurements": 4,
+        "issues": []
+      },
+      "06-komprimering-filer": {
+        "measurements": 6,
+        "issues": []
+      },
+      "07-komprimering-installningar": {
+        "measurements": 5,
+        "issues": []
+      },
+      "08-avancerat": {
+        "measurements": 5,
+        "issues": []
+      },
+      "09-forlopp": {
+        "measurements": 3,
+        "issues": []
+      },
+      "10-resultat": {
+        "measurements": 5,
+        "issues": [
+          {
+            "type": "touch-target",
+            "name": "Klar",
+            "rect": [
+              32.6,
+              793,
+              45.2,
+              48
+            ]
+          }
+        ]
+      },
+      "11-arkivinnehall": {
+        "measurements": 12,
+        "issues": []
+      },
+      "12-valj-destination": {
+        "measurements": 5,
+        "issues": []
+      },
+      "13-uppackning-klar": {
+        "measurements": 4,
+        "issues": [
+          {
+            "type": "touch-target",
+            "name": "Klar",
+            "rect": [
+              176.6,
+              793,
+              45.2,
+              48
+            ]
+          }
+        ]
+      },
+      "14-appinstallningar": {
+        "measurements": 7,
+        "issues": []
+      },
+      "15-morkt-installningar": {
+        "measurements": 7,
+        "issues": []
+      },
+      "16-morkt-start": {
+        "measurements": 5,
+        "issues": []
+      },
+      "17-morkt-filer": {
+        "measurements": 28,
+        "issues": []
+      },
+      "18-behorighet": {
+        "measurements": 5,
+        "issues": [
+          {
+            "type": "touch-target",
+            "name": "Öppna behörighetsinställning",
+            "rect": [
+              26,
+              186.1,
+              341,
+              44
+            ]
+          },
+          {
+            "type": "touch-target",
+            "name": "Bläddra i systemmapp",
+            "rect": [
+              26,
+              235.1,
+              341,
+              44
+            ]
+          }
+        ]
+      },
+      "19-losenord": {
+        "measurements": 2,
+        "issues": []
+      },
+      "20-sok": {
+        "measurements": 11,
+        "issues": []
+      },
+      "21-rutnat": {
+        "measurements": 42,
+        "issues": [
+          {
+            "type": "file-row-overflow",
+            "name": "Dokument 2026",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              126,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "Dokument 2026",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              180,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "Dokument 2026",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              180,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "Dokument 2026",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              204,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "Dokument 2026",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              226,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "anteckningar.md",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              126,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "anteckningar.md",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              180,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "anteckningar.md",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              180,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "anteckningar.md",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              204,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "anteckningar.md",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              116,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              226,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "backup-2026-12-27.zip",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              199,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "backup-2026-12-27.zip",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              253,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "backup-2026-12-27.zip",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              253,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "backup-2026-12-27.zip",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              277,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "backup-2026-12-27.zip",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              299,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "bild.jpg",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              199,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "bild.jpg",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              253,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "bild.jpg",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              253,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "bild.jpg",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              277,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "bild.jpg",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              189,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              299,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "budget.xlsx",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              272,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "budget.xlsx",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              326,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "budget.xlsx",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              326,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "budget.xlsx",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              350,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "budget.xlsx",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              372,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "dokument.pdf",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              272,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "dokument.pdf",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              326,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "dokument.pdf",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              326,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "dokument.pdf",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              350,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "dokument.pdf",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              262,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              372,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "film.mp4",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              345,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "film.mp4",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              399,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "film.mp4",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              399,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "film.mp4",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              423,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "film.mp4",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              445,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "FluxZip-0.4.0-android-arm64.apk",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              345,
+              167,
+              114
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "FluxZip-0.4.0-android-arm64.apk",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              399,
+              167,
+              60
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "FluxZip-0.4.0-android-arm64.apk",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              399,
+              167,
+              40
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "FluxZip-0.4.0-android-arm64.apk",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              443,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "FluxZip-0.4.0-android-arm64.apk",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              335,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              459,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "musik.mp3",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              418,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "musik.mp3",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              472,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "musik.mp3",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              472,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "musik.mp3",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              496,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "musik.mp3",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              518,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "rapport-ångström och 2026.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              418,
+              167,
+              114
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "rapport-ångström och 2026.txt",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              472,
+              167,
+              60
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "rapport-ångström och 2026.txt",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              472,
+              167,
+              40
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "rapport-ångström och 2026.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              516,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "rapport-ångström och 2026.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              408,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              532,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-10.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              491,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-10.txt",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              545,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-10.txt",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              545,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-10.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              569,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-10.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              591,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-11.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              491,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-11.txt",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              545,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-11.txt",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              545,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-11.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              569,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-11.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              481,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              591,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-12.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              564,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-12.txt",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              618,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-12.txt",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              618,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-12.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              642,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-12.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              664,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-13.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              564,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-13.txt",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              618,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-13.txt",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              618,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-13.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              642,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-13.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              554,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              664,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-14.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              637,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-14.txt",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              691,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-14.txt",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              691,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-14.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              715,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-14.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              737,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-15.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              637,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-15.txt",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              691,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-15.txt",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              691,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-15.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              715,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-15.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              627,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              737,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-16.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              710,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-16.txt",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              764,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-16.txt",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              764,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-16.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              788,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-16.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              810,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-17.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              710,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-17.txt",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              764,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-17.txt",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              764,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-17.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              788,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-17.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              700,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              810,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-18.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              4,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              783,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-18.txt",
+            "element": "mobile-file-text",
+            "row": [
+              4,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              837,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-18.txt",
+            "element": "mobile-file-name",
+            "row": [
+              4,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              837,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-18.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              4,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              14,
+              861,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-18.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              4,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              73.5,
+              883,
+              48,
+              48
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-19.txt",
+            "element": "mobile-file-entry",
+            "row": [
+              192,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              783,
+              167,
+              100
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-19.txt",
+            "element": "mobile-file-text",
+            "row": [
+              192,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              837,
+              167,
+              46
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-19.txt",
+            "element": "mobile-file-name",
+            "row": [
+              192,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              837,
+              167,
+              20
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-19.txt",
+            "element": "mobile-file-meta",
+            "row": [
+              192,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              202,
+              861,
+              167,
+              16
+            ]
+          },
+          {
+            "type": "file-row-overflow",
+            "name": "sample-19.txt",
+            "element": "icon-btn mobile-row-more",
+            "row": [
+              192,
+              773,
+              187,
+              72
+            ],
+            "elementRect": [
+              261.5,
+              883,
+              48,
+              48
+            ]
+          }
+        ]
+      },
+      "22-jamforelse": {
+        "measurements": 5,
+        "issues": [
+          {
+            "type": "touch-target",
+            "name": "Klar",
+            "rect": [
+              32.6,
+              793,
+              45.2,
+              48
+            ]
+          }
+        ]
+      },
+      "23-felmeddelande": {
+        "measurements": 3,
+        "issues": []
+      }
+    },
+    "firstFileRow": {
+      "name": "Dokument 2026",
+      "grid": false,
+      "row": [
+        0,
+        112,
+        383,
+        72
+      ],
+      "entry": [
+        12,
+        118.5,
+        317,
+        58
+      ],
+      "icon": [
+        12,
+        126.5,
+        42,
+        42
+      ],
+      "label": [
+        66,
+        127.5,
+        261,
+        20
+      ],
+      "support": [
+        66,
+        151.5,
+        261,
+        16
+      ],
+      "action": [
+        329,
+        123.5,
+        48,
+        48
+      ],
+      "iconGap": 12,
+      "labelSize": "16px",
+      "line": "20px",
+      "supportSize": "12px",
+      "supportLine": "16px"
+    },
+    "firstGridRow": {
+      "name": "Dokument 2026",
+      "grid": true,
+      "row": [
+        4,
+        116,
+        187,
+        72
+      ],
+      "entry": [
+        14,
+        126,
+        167,
+        100
+      ],
+      "icon": [
+        73.5,
+        126,
+        48,
+        48
+      ],
+      "label": [
+        14,
+        180,
+        167,
+        20
+      ],
+      "support": [
+        14,
+        204,
+        167,
+        16
+      ],
+      "action": [
+        73.5,
+        226,
+        48,
+        48
+      ],
+      "iconGap": -107.5,
+      "labelSize": "16px",
+      "line": "20px",
+      "supportSize": "12px",
+      "supportLine": "16px"
+    },
+    "resultButtons": {
+      "class": "md-bottom-actions md-operation-actions",
+      "rect": [
+        0,
+        782,
+        393,
+        69
+      ],
+      "direct": [
+        {
+          "name": "Klar",
+          "rect": [
+            32.6,
+            793,
+            45.2,
+            48
+          ]
+        },
+        {
+          "name": "Destinationsmapp",
+          "rect": [
+            81.8,
+            793,
+            157.2,
+            48
+          ]
+        },
+        {
+          "name": "Visa arkiv",
+          "rect": [
+            243,
+            793,
+            140,
+            48
+          ]
+        }
+      ]
+    }
+  },
+  "new": {
+    "verified360": {
+      "screens": 30,
+      "issues": 0,
+      "controls": 341,
+      "screensDetail": {
+        "01-start": {
+          "measurements": 5,
+          "issues": []
+        },
+        "02-filhanterare": {
+          "measurements": 22,
+          "issues": []
+        },
+        "03-alternativ": {
+          "measurements": 31,
+          "issues": []
+        },
+        "04-markering": {
+          "measurements": 23,
+          "issues": []
+        },
+        "05-komprimering-format": {
+          "measurements": 4,
+          "issues": []
+        },
+        "06-komprimering-filer": {
+          "measurements": 6,
+          "issues": []
+        },
+        "07-komprimering-installningar": {
+          "measurements": 7,
+          "issues": []
+        },
+        "08-avancerat": {
+          "measurements": 7,
+          "issues": []
+        },
+        "09-forlopp": {
+          "measurements": 3,
+          "issues": []
+        },
+        "10-resultat": {
+          "measurements": 4,
+          "issues": []
+        },
+        "11-arkivinnehall": {
+          "measurements": 12,
+          "issues": []
+        },
+        "12-valj-destination": {
+          "measurements": 5,
+          "issues": []
+        },
+        "13-uppackning-klar": {
+          "measurements": 3,
+          "issues": []
+        },
+        "14-appinstallningar": {
+          "measurements": 8,
+          "issues": []
+        },
+        "15-morkt-installningar": {
+          "measurements": 8,
+          "issues": []
+        },
+        "16-morkt-start": {
+          "measurements": 5,
+          "issues": []
+        },
+        "17-morkt-filer": {
+          "measurements": 22,
+          "issues": []
+        },
+        "18-behorighet": {
+          "measurements": 5,
+          "issues": []
+        },
+        "19-losenord": {
+          "measurements": 3,
+          "issues": []
+        },
+        "20-sok": {
+          "measurements": 12,
+          "issues": []
+        },
+        "21-rutnat": {
+          "measurements": 18,
+          "issues": []
+        },
+        "22-jamforelse": {
+          "measurements": 7,
+          "issues": []
+        },
+        "23-felmeddelande": {
+          "measurements": 3,
+          "issues": []
+        },
+        "24-lagringsplatser": {
+          "measurements": 27,
+          "issues": []
+        },
+        "25-sokvag": {
+          "measurements": 22,
+          "issues": []
+        },
+        "26-filens-atgarder": {
+          "measurements": 21,
+          "issues": []
+        },
+        "27-arkivdetaljer": {
+          "measurements": 12,
+          "issues": []
+        },
+        "28-arkivmeny": {
+          "measurements": 15,
+          "issues": []
+        },
+        "29-arkivmarkering": {
+          "measurements": 13,
+          "issues": []
+        },
+        "30-systemfarger": {
+          "measurements": 8,
+          "issues": []
+        }
+      },
+      "firstFileRow": {
+        "name": "Dokument 2026",
+        "grid": false,
+        "row": [
+          0,
+          112,
+          350,
+          72
+        ],
+        "entry": [
+          16,
+          112,
+          282,
+          72
+        ],
+        "icon": [
+          16,
+          128,
+          40,
+          40
+        ],
+        "label": [
+          72,
+          124,
+          222,
+          24
+        ],
+        "support": [
+          72,
+          152,
+          222,
+          20
+        ],
+        "action": [
+          298,
+          124,
+          48,
+          48
+        ],
+        "iconGap": 16,
+        "glyph": [
+          24,
+          136,
+          24,
+          24
+        ],
+        "labelSize": "16px",
+        "line": "24px",
+        "supportSize": "14px",
+        "supportLine": "20px"
+      },
+      "firstGridRow": {
+        "name": "Dokument 2026",
+        "grid": true,
+        "row": [
+          16,
+          120,
+          155,
+          176
+        ],
+        "entry": [
+          16,
+          120,
+          155,
+          176
+        ],
+        "icon": [
+          28,
+          136,
+          48,
+          48
+        ],
+        "label": [
+          28,
+          196,
+          131,
+          20
+        ],
+        "support": [
+          28,
+          220,
+          131,
+          36
+        ],
+        "action": [
+          119,
+          128,
+          48,
+          48
+        ],
+        "iconGap": -48,
+        "glyph": [
+          40,
+          148,
+          24,
+          24
+        ],
+        "labelSize": "14px",
+        "line": "20px",
+        "supportSize": "14px",
+        "supportLine": "20px"
+      },
+      "resultButtons": {
+        "class": "md-bottom-actions md-operation-actions",
+        "rect": [
+          0,
+          576,
+          360,
+          64
+        ],
+        "direct": [
+          {
+            "name": "Klar",
+            "rect": [
+              16,
+              584,
+              57.3,
+              48
+            ]
+          },
+          {
+            "name": "Öppna mapp",
+            "rect": [
+              85.2,
+              584,
+              134.7,
+              48
+            ]
+          },
+          {
+            "name": "Visa arkiv",
+            "rect": [
+              227.9,
+              584,
+              116.1,
+              48
+            ]
+          }
+        ]
+      }
+    },
+    "verified393": {
+      "screens": 30,
+      "issues": 0,
+      "controls": 398,
+      "screensDetail": {
+        "01-start": {
+          "measurements": 5,
+          "issues": []
+        },
+        "02-filhanterare": {
+          "measurements": 28,
+          "issues": []
+        },
+        "03-alternativ": {
+          "measurements": 37,
+          "issues": []
+        },
+        "04-markering": {
+          "measurements": 29,
+          "issues": []
+        },
+        "05-komprimering-format": {
+          "measurements": 4,
+          "issues": []
+        },
+        "06-komprimering-filer": {
+          "measurements": 6,
+          "issues": []
+        },
+        "07-komprimering-installningar": {
+          "measurements": 7,
+          "issues": []
+        },
+        "08-avancerat": {
+          "measurements": 10,
+          "issues": []
+        },
+        "09-forlopp": {
+          "measurements": 3,
+          "issues": []
+        },
+        "10-resultat": {
+          "measurements": 7,
+          "issues": []
+        },
+        "11-arkivinnehall": {
+          "measurements": 12,
+          "issues": []
+        },
+        "12-valj-destination": {
+          "measurements": 5,
+          "issues": []
+        },
+        "13-uppackning-klar": {
+          "measurements": 6,
+          "issues": []
+        },
+        "14-appinstallningar": {
+          "measurements": 8,
+          "issues": []
+        },
+        "15-morkt-installningar": {
+          "measurements": 8,
+          "issues": []
+        },
+        "16-morkt-start": {
+          "measurements": 5,
+          "issues": []
+        },
+        "17-morkt-filer": {
+          "measurements": 28,
+          "issues": []
+        },
+        "18-behorighet": {
+          "measurements": 5,
+          "issues": []
+        },
+        "19-losenord": {
+          "measurements": 3,
+          "issues": []
+        },
+        "20-sok": {
+          "measurements": 12,
+          "issues": []
+        },
+        "21-rutnat": {
+          "measurements": 24,
+          "issues": []
+        },
+        "22-jamforelse": {
+          "measurements": 7,
+          "issues": []
+        },
+        "23-felmeddelande": {
+          "measurements": 3,
+          "issues": []
+        },
+        "24-lagringsplatser": {
+          "measurements": 33,
+          "issues": []
+        },
+        "25-sokvag": {
+          "measurements": 28,
+          "issues": []
+        },
+        "26-filens-atgarder": {
+          "measurements": 27,
+          "issues": []
+        },
+        "27-arkivdetaljer": {
+          "measurements": 12,
+          "issues": []
+        },
+        "28-arkivmeny": {
+          "measurements": 15,
+          "issues": []
+        },
+        "29-arkivmarkering": {
+          "measurements": 13,
+          "issues": []
+        },
+        "30-systemfarger": {
+          "measurements": 8,
+          "issues": []
+        }
+      },
+      "firstFileRow": {
+        "name": "Dokument 2026",
+        "grid": false,
+        "row": [
+          0,
+          112,
+          383,
+          72
+        ],
+        "entry": [
+          16,
+          112,
+          315,
+          72
+        ],
+        "icon": [
+          16,
+          128,
+          40,
+          40
+        ],
+        "label": [
+          72,
+          124,
+          255,
+          24
+        ],
+        "support": [
+          72,
+          152,
+          255,
+          20
+        ],
+        "action": [
+          331,
+          124,
+          48,
+          48
+        ],
+        "iconGap": 16,
+        "glyph": [
+          24,
+          136,
+          24,
+          24
+        ],
+        "labelSize": "16px",
+        "line": "24px",
+        "supportSize": "14px",
+        "supportLine": "20px"
+      },
+      "firstGridRow": {
+        "name": "Dokument 2026",
+        "grid": true,
+        "row": [
+          16,
+          120,
+          171.5,
+          176
+        ],
+        "entry": [
+          16,
+          120,
+          171.5,
+          176
+        ],
+        "icon": [
+          28,
+          136,
+          48,
+          48
+        ],
+        "label": [
+          28,
+          196,
+          147.5,
+          20
+        ],
+        "support": [
+          28,
+          220,
+          147.5,
+          36
+        ],
+        "action": [
+          135.5,
+          128,
+          48,
+          48
+        ],
+        "iconGap": -48,
+        "glyph": [
+          40,
+          148,
+          24,
+          24
+        ],
+        "labelSize": "14px",
+        "line": "20px",
+        "supportSize": "14px",
+        "supportLine": "20px"
+      },
+      "resultButtons": {
+        "class": "md-bottom-actions md-operation-actions",
+        "rect": [
+          0,
+          787,
+          393,
+          64
+        ],
+        "direct": [
+          {
+            "name": "Klar",
+            "rect": [
+              16,
+              795,
+              57.3,
+              48
+            ]
+          },
+          {
+            "name": "Öppna mapp",
+            "rect": [
+              118.2,
+              795,
+              134.7,
+              48
+            ]
+          },
+          {
+            "name": "Visa arkiv",
+            "rect": [
+              260.9,
+              795,
+              116.1,
+              48
+            ]
+          }
+        ]
+      }
+    },
+    "verified412": {
+      "screens": 30,
+      "issues": 0,
+      "controls": 414,
+      "screensDetail": {
+        "01-start": {
+          "measurements": 5,
+          "issues": []
+        },
+        "02-filhanterare": {
+          "measurements": 30,
+          "issues": []
+        },
+        "03-alternativ": {
+          "measurements": 39,
+          "issues": []
+        },
+        "04-markering": {
+          "measurements": 31,
+          "issues": []
+        },
+        "05-komprimering-format": {
+          "measurements": 4,
+          "issues": []
+        },
+        "06-komprimering-filer": {
+          "measurements": 6,
+          "issues": []
+        },
+        "07-komprimering-installningar": {
+          "measurements": 7,
+          "issues": []
+        },
+        "08-avancerat": {
+          "measurements": 10,
+          "issues": []
+        },
+        "09-forlopp": {
+          "measurements": 3,
+          "issues": []
+        },
+        "10-resultat": {
+          "measurements": 7,
+          "issues": []
+        },
+        "11-arkivinnehall": {
+          "measurements": 12,
+          "issues": []
+        },
+        "12-valj-destination": {
+          "measurements": 5,
+          "issues": []
+        },
+        "13-uppackning-klar": {
+          "measurements": 6,
+          "issues": []
+        },
+        "14-appinstallningar": {
+          "measurements": 8,
+          "issues": []
+        },
+        "15-morkt-installningar": {
+          "measurements": 8,
+          "issues": []
+        },
+        "16-morkt-start": {
+          "measurements": 5,
+          "issues": []
+        },
+        "17-morkt-filer": {
+          "measurements": 30,
+          "issues": []
+        },
+        "18-behorighet": {
+          "measurements": 5,
+          "issues": []
+        },
+        "19-losenord": {
+          "measurements": 3,
+          "issues": []
+        },
+        "20-sok": {
+          "measurements": 12,
+          "issues": []
+        },
+        "21-rutnat": {
+          "measurements": 26,
+          "issues": []
+        },
+        "22-jamforelse": {
+          "measurements": 7,
+          "issues": []
+        },
+        "23-felmeddelande": {
+          "measurements": 3,
+          "issues": []
+        },
+        "24-lagringsplatser": {
+          "measurements": 35,
+          "issues": []
+        },
+        "25-sokvag": {
+          "measurements": 30,
+          "issues": []
+        },
+        "26-filens-atgarder": {
+          "measurements": 29,
+          "issues": []
+        },
+        "27-arkivdetaljer": {
+          "measurements": 12,
+          "issues": []
+        },
+        "28-arkivmeny": {
+          "measurements": 15,
+          "issues": []
+        },
+        "29-arkivmarkering": {
+          "measurements": 13,
+          "issues": []
+        },
+        "30-systemfarger": {
+          "measurements": 8,
+          "issues": []
+        }
+      },
+      "firstFileRow": {
+        "name": "Dokument 2026",
+        "grid": false,
+        "row": [
+          0,
+          112,
+          402,
+          72
+        ],
+        "entry": [
+          16,
+          112,
+          334,
+          72
+        ],
+        "icon": [
+          16,
+          128,
+          40,
+          40
+        ],
+        "label": [
+          72,
+          124,
+          274,
+          24
+        ],
+        "support": [
+          72,
+          152,
+          274,
+          20
+        ],
+        "action": [
+          350,
+          124,
+          48,
+          48
+        ],
+        "iconGap": 16,
+        "glyph": [
+          24,
+          136,
+          24,
+          24
+        ],
+        "labelSize": "16px",
+        "line": "24px",
+        "supportSize": "14px",
+        "supportLine": "20px"
+      },
+      "firstGridRow": {
+        "name": "Dokument 2026",
+        "grid": true,
+        "row": [
+          16,
+          120,
+          181,
+          176
+        ],
+        "entry": [
+          16,
+          120,
+          181,
+          176
+        ],
+        "icon": [
+          28,
+          136,
+          48,
+          48
+        ],
+        "label": [
+          28,
+          196,
+          157,
+          20
+        ],
+        "support": [
+          28,
+          220,
+          157,
+          36
+        ],
+        "action": [
+          145,
+          128,
+          48,
+          48
+        ],
+        "iconGap": -48,
+        "glyph": [
+          40,
+          148,
+          24,
+          24
+        ],
+        "labelSize": "14px",
+        "line": "20px",
+        "supportSize": "14px",
+        "supportLine": "20px"
+      },
+      "resultButtons": {
+        "class": "md-bottom-actions md-operation-actions",
+        "rect": [
+          0,
+          851,
+          412,
+          64
+        ],
+        "direct": [
+          {
+            "name": "Klar",
+            "rect": [
+              16,
+              859,
+              57.3,
+              48
+            ]
+          },
+          {
+            "name": "Öppna mapp",
+            "rect": [
+              137.2,
+              859,
+              134.7,
+              48
+            ]
+          },
+          {
+            "name": "Visa arkiv",
+            "rect": [
+              279.9,
+              859,
+              116.1,
+              48
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "rasterMeasurements": {
+    "googleBaselineRow": {
+      "heightPx": 144,
+      "startPx": 32,
+      "iconSlotPx": 80,
+      "gapPx": 32
+    },
+    "before": {
+      "folderSolidColorPx": 84,
+      "mainButtonColorHeightPx": 96,
+      "touchHeightPx": 96
+    },
+    "after": {
+      "folderSolidColorPx": 78,
+      "folderLayoutPx": 80,
+      "mainButtonColorHeightPx": 80,
+      "touchHeightPx": 96
+    }
+  }
+}

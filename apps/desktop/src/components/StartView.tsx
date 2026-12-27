@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Messages } from "../i18n";
 import type { SystemInfo } from "../types";
 import { Icon } from "./Icon";
+import { android } from "../api";
 
 interface StartViewProps {
   t: Messages;
@@ -9,6 +10,8 @@ interface StartViewProps {
   isPreview: boolean;
   onCreate: () => void;
   onOpen: () => void;
+  onBrowse?: () => void;
+  sv?: boolean;
   onPreviewArchive: () => void;
   onPreviewCompress: () => void;
   onPreviewOperation: () => void;
@@ -20,11 +23,23 @@ export function StartView({
   isPreview,
   onCreate,
   onOpen,
+  onBrowse,
+  sv,
   onPreviewArchive,
   onPreviewCompress,
   onPreviewOperation,
 }: StartViewProps) {
   const [dragging, setDragging] = useState(false);
+
+  if(android)return <section className="md-home">
+    <header className="md-home-heading"><h1>{sv?"Arkivhantering":"Archive manager"}</h1><p>{sv?"Komprimera och packa upp direkt på din enhet.":"Compress and extract directly on your device."}</p></header>
+    <div className="md-home-list">
+      <button className="md-home-row" onClick={onCreate}><span className="md-list-icon primary"><Icon name="archive" size={24}/></span><span className="md-list-copy"><strong>{t.createArchive}</strong><small>{sv?"ZIP, 7z eller TAR.ZST":"ZIP, 7z or TAR.ZST"}</small></span><Icon name="chevronRight" size={22}/></button>
+      <button className="md-home-row" onClick={onOpen}><span className="md-list-icon"><Icon name="download" size={24}/></span><span className="md-list-copy"><strong>{t.openArchive}</strong><small>{sv?"Visa innehåll och packa upp":"View contents and extract"}</small></span><Icon name="chevronRight" size={22}/></button>
+      <button className="md-home-row" onClick={onBrowse}><span className="md-list-icon"><Icon name="folder" size={24}/></span><span className="md-list-copy"><strong>{sv?"Mina filer":"My files"}</strong><small>{sv?"Bläddra i lagringen":"Browse device storage"}</small></span><Icon name="chevronRight" size={22}/></button>
+    </div>
+    <p className="md-home-note"><Icon name="shield" size={18}/>{sv?"Offline. Filerna lämnar inte din enhet.":"Offline. Your files stay on your device."}</p>
+  </section>;
 
   return (
     <div className="start-view">

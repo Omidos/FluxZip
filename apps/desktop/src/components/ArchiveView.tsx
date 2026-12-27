@@ -3,9 +3,11 @@ import { baseName, formatBytes } from "../format";
 import type { Messages } from "../i18n";
 import type { ArchiveListing } from "../types";
 import { Icon } from "./Icon";
+import { android } from "../api";
 
 interface ArchiveViewProps {
   t: Messages;
+  sv: boolean;
   listing: ArchiveListing;
   onBack: () => void;
   onTest: () => void;
@@ -14,12 +16,17 @@ interface ArchiveViewProps {
 
 export function ArchiveView({
   t,
+  sv,
   listing,
   onBack,
   onTest,
   onExtract,
 }: ArchiveViewProps) {
   const [query, setQuery] = useState("");
+  const [mobileSearch,setMobileSearch]=useState(false);
+  const [mobileMenu,setMobileMenu]=useState(false);
+  const [selecting,setSelecting]=useState(false);
+  const [expanded,setExpanded]=useState<string|null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const filtered = useMemo(() => {
@@ -41,6 +48,19 @@ export function ArchiveView({
     listing.total_uncompressed > 0
       ? ((listing.total_compressed / listing.total_uncompressed) * 100).toFixed(1)
       : "—";
+
+  if(android)return <section className="md-archive-screen">
+    <header className="md-screen-bar"><button className="icon-btn" onClick={onBack} aria-label={t.backBtn}><Icon name="arrowLeft" size={23}/></button><div className="md-screen-heading"><h2 title={listing.path}>{selected.size?`${selected.size} ${sv?"markerade":"selected"}`:baseName(listing.path)}</h2><p>{listing.entries.length} {t.entriesCount} · {formatBytes(listing.total_uncompressed)}</p></div><button className="icon-btn" aria-label={sv?"Sök":"Search"} aria-expanded={mobileSearch} onClick={()=>{setMobileSearch(!mobileSearch);if(mobileSearch)setQuery("");}}><Icon name="search" size={23}/></button><button className="icon-btn" aria-label={sv?"Alternativ":"Options"} aria-expanded={mobileMenu} onClick={()=>setMobileMenu(!mobileMenu)}><Icon name="more" size={23}/></button></header>
+    {mobileSearch&&<div className="mobile-search"><Icon name="search"/><input autoFocus className="text-input" value={query} onChange={e=>setQuery(e.target.value)} aria-label={t.searchPlaceholder} placeholder={t.searchPlaceholder}/><button className="icon-btn" onClick={()=>{setQuery("");setMobileSearch(false);}} aria-label={sv?"Stäng sökning":"Close search"}><Icon name="x"/></button></div>}
+    {mobileMenu&&<><button className="mobile-menu-backdrop" onClick={()=>setMobileMenu(false)} aria-label={sv?"Stäng alternativ":"Close options"}/><section className="mobile-file-menu"><button onClick={()=>{setMobileMenu(false);onTest()}}><Icon name="shield"/>{t.testIntegrity}</button><button onClick={()=>{setMobileMenu(false);setSelecting(true);setSelected(new Set(filtered.map(e=>e.path)))}}><Icon name="select"/>{sv?"Markera alla":"Select all"}</button><button onClick={()=>{setMobileMenu(false);setSelecting(!selecting);if(selecting)setSelected(new Set())}}><Icon name="select"/>{selecting?(sv?"Avsluta markering":"Exit selection"):(sv?"Markera poster":"Select entries")}</button></section></>}
+    <div className="md-archive-summary"><span>{listing.format.toUpperCase()} · {formatBytes(listing.total_compressed)} · {ratioTotal}%</span>{listing.encrypted&&<span><Icon name="lock" size={16}/> {t.encryptedBadge}</span>}</div>
+    <div className="md-archive-list">{filtered.length===0&&<p className="empty-inline">{t.emptyFilter}</p>}{filtered.map(entry=>{const checked=selected.has(entry.path);return <div className={`md-archive-row ${checked?"selected":""}`} key={entry.path}>
+      <button className="md-archive-entry" onClick={()=>{if(selecting||selected.size){toggle(entry.path);}else{setExpanded(expanded===entry.path?null:entry.path)}}}><span className="md-list-icon"><Icon name={entry.is_dir?"folder":"file"} size={22}/></span><span className="md-list-copy"><strong title={entry.path}>{entry.path}</strong><small>{entry.is_dir?(sv?"Mapp":"Folder"):formatBytes(entry.uncompressed_size)}{entry.encrypted?` · ${t.encryptedBadge}`:""}</small></span></button>
+      {selecting||selected.size>0?<label className="mobile-check"><input type="checkbox" aria-label={entry.path} checked={checked} onChange={()=>toggle(entry.path)}/></label>:<button className="icon-btn" aria-label={(sv?"Markera ":"Select ")+entry.path} onClick={()=>{setSelecting(true);toggle(entry.path)}}><Icon name="select" size={20}/></button>}
+      {expanded===entry.path&&<div className="md-entry-detail"><span>{t.colPacked}: {formatBytes(entry.compressed_size)}</span><span>{t.colMethod}: {entry.method}</span>{entry.has_block_index&&<span>{t.blockIndexedBadge}</span>}{entry.modified&&<time>{new Date(entry.modified).toLocaleString(sv?"sv-SE":"en-GB")}</time>}</div>}
+    </div>})}</div>
+    <footer className="md-bottom-actions">{selected.size>0&&<button className="btn ghost" onClick={()=>{setSelected(new Set());setSelecting(false)}}>{sv?"Rensa":"Clear"}</button>}<button className="btn primary" onClick={()=>onExtract(selected.size?[...selected]:[])}><Icon name="download" size={20}/>{selected.size?`${t.extractSelected} (${selected.size})`:t.extractAll}</button></footer>
+  </section>;
 
   return (
     <div className="panel-view archive-workflow">

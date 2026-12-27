@@ -108,6 +108,13 @@ export async function getStorageAccess(): Promise<boolean> {
   return invoke<boolean>("get_storage_access");
 }
 
+export async function getAndroidPalette(): Promise<{light:Record<string,string>;dark:Record<string,string>}|null> {
+  if(!android)return null;
+  const {invoke}=await import("@tauri-apps/api/core");
+  const palette=await invoke<{light?:Record<string,string>;dark?:Record<string,string>}>("get_android_palette");
+  return palette.light&&palette.dark?{light:palette.light,dark:palette.dark}:null;
+}
+
 export async function requestStorageAccess(): Promise<void> {
   if (!android) return;
   const { invoke } = await import("@tauri-apps/api/core");

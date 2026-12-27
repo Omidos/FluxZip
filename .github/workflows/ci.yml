@@ -321,7 +321,7 @@ jobs:
               --out "dist-android/fluxzip-$VERSION-android-arm64.apk" "$ALIGNED"
             STATUS=$("$BUILD_TOOLS/apksigner" verify --print-certs "dist-android/fluxzip-$VERSION-android-arm64.apk")
             printf '%s\n' "$STATUS"
-            CERT=$(printf '%s\n' "$STATUS" | awk -F ': ' '/Signer #1 certificate SHA-256 digest:/ {print tolower($2)}')
+            CERT=$(printf '%s\n' "$STATUS" | awk '/Signer.*certificate SHA-256 digest:/ {print tolower($NF)}' | sort -u)
             test "$CERT" = "c4d7d45ec6f979498841896cdb8dd0af49d117eb1f572ecdf48940a9eb01bb6d" || { echo 'Unexpected Android signing certificate; refusing release artifact.' >&2; exit 1; }
           else
             # Test builds may be unsigned, but the release job refuses them.

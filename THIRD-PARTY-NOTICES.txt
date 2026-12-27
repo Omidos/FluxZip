@@ -24,3 +24,20 @@ upstream source is available from https://github.com/ip7z/7zip/releases/tag/26.0
 and https://www.7-zip.org/. Android uses the existing native Rust engines only.
 
 Icons: lucide-react 0.468.0 (ISC and Feather MIT notices), see docs/licenses/lucide-react.txt.
+
+Android Material Symbols (Outlined, 24dp vector paths)
+Copyright Google LLC / Android Open Source Project contributors.
+Source: https://github.com/google/material-design-icons/tree/master/symbols/web
+License: Apache License 2.0 (apps/desktop/public/licenses/MATERIAL-SYMBOLS-APACHE-2.0.txt).
+The 44 Material vector paths are used only on Android; existing desktop icons remain Lucide.
+
+Roboto webfont (Latin and Latin Extended)
+Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic).
+Source: https://fonts.google.com/specimen/Roboto ; distribution: fonts.gstatic.com, Roboto v51.
+License: SIL Open Font License 1.1 (apps/desktop/public/licenses/ROBOTO-OFL.txt).
+Both font subsets are bundled for offline use.
+
+Android design measurement references: Google Material Design 3 and Material Components for Android
+(https://github.com/material-components/material-components-android, commit 3271f491bca411ef2945b1187f0dba2bb32e89d0).
+No reference screenshots or demo application are embedded in FluxZip. Blue fallback color roles
+are generated using Google Material Color Utilities 0.4.0, seed #1474ba.

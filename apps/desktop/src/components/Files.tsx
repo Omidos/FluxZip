@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { android, DEMO_INPUTS, DEMO_LISTING, getStorageAccess, isTauri, pickFolder, requestStorageAccess } from "../api";
 import { formatBytes, isArchiveExtension } from "../format";
 import type { InputSummary } from "../types";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
 export type FileMode = "browse" | "compress" | "open";
 interface Directory {
@@ -46,6 +46,12 @@ export function Files({ sv, mode, fullFormats, initialPath, close, add, open, sy
   const [reverse,setReverse] = useState(false);
   const [allAccess,setAllAccess] = useState(false);
   const [context,setContext] = useState<string|null>(null);
+  const [mobileMenu,setMobileMenu] = useState<"places"|"actions"|null>(null);
+  const [showSearch,setShowSearch] = useState(false);
+  const [showPath,setShowPath] = useState(false);
+  const [selectMode,setSelectMode] = useState(mode==="compress");
+  const pressTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const longPressed=useRef(false);
   const seq=useRef([0,0]);
   const dialog=useRef<HTMLDialogElement>(null);
   const setAt=<T,>(set:(u:(p:[T,T])=>[T,T])=>void,i:PaneId,value:T)=>set(p=>i===0?[value,p[1]]:[p[0],value]);
@@ -70,7 +76,7 @@ export function Files({ sv, mode, fullFormats, initialPath, close, add, open, sy
     } finally {if(id===seq.current[pane])setAt(setLoading,pane,false);}
   },[]);
   useEffect(()=>{
-    const el=dialog.current!;el.showModal();void load(initialPath??null);
+    const el=dialog.current!;el.showModal();if(android)el.querySelector<HTMLElement>("h2")?.focus();void load(initialPath??null);
     return ()=>{el.close();};
   },[load,initialPath]);
   useEffect(()=>{
@@ -110,9 +116,90 @@ export function Files({ sv, mode, fullFormats, initialPath, close, add, open, sy
     if(dual){setDual(false);setActive(0);}
     else{setDual(true);void load("home",1);}
   };
+  const navigate=(path:string|null)=>{setMobileMenu(null);setShowPath(false);setContext(null);void load(path,0);};
+  const openSystemLocation=async()=>{setMobileMenu(null);try{if(android)await load("choose",active);else {const path=await pickFolder();if(path)void load(path,active);}}catch(e){setAt(setErrors,active,errorText(e));}};
+  useEffect(()=>()=>{if(pressTimer.current)clearTimeout(pressTimer.current)},[]);
   const shortcuts= [
     ["home",sv?"Hem":"Home"],["downloads",download],["documents",sv?"Dokument":"Documents"],["pictures",sv?"Bilder":"Pictures"],...(!android?[["desktop",sv?"Skrivbord":"Desktop"]]:[])
   ];
+  const fileGlyph = (e:InputSummary):{name:IconName;kind:string}=>{
+    const ext=getType(e).toLowerCase();
+    if(e.isDir)return {name:"folder",kind:"folder"};
+    if(ext==="apk"||ext==="exe"||ext==="deb"||ext==="msi")return {name:"package",kind:"package"};
+    if(isArchiveExtension(e.name))return {name:"fileArchive",kind:"archive"};
+    if(/^(jpg|jpeg|png|gif|webp|svg|heic|avif)$/.test(ext))return{name:"fileImage",kind:"image"};
+    if(/^(mp3|wav|flac|ogg|m4a|aac)$/.test(ext))return{name:"fileAudio",kind:"audio"};
+    if(/^(mp4|mkv|mov|avi|webm)$/.test(ext))return{name:"fileVideo",kind:"video"};
+    if(/^(xlsx?|csv|ods)$/.test(ext))return{name:"fileSpreadsheet",kind:"sheet"};
+    if(/^(pdf|txt|md|docx?|rtf|json|html|xml)$/.test(ext))return{name:"fileText",kind:"document"};
+    return{name:"file",kind:"other"};
+  };
+  function breadcrumbs(path:string):{label:string;path:string}[]{
+    if(path==="storage")return [{label:sv?"Lagring":"Storage",path:"home"}];
+    const parts=path.split("/").filter(Boolean);
+    if(parts[0]==="tree")return parts.slice(2).map((part,i)=>({label:part,path:parts.slice(0,i+3).join("/")}));
+    if(parts[0]==="storage"&&parts[1]==="emulated"&&parts[2]==="0")return [{label:sv?"Internminne":"Internal storage",path:"/storage/emulated/0"},...parts.slice(3).map((part,i)=>({label:part,path:"/"+parts.slice(0,i+4).join("/")}))];
+    if(parts[0]==="storage"&&parts[1])return [{label:sv?"Extern lagring":"External storage",path:"/storage/"+parts[1]},...parts.slice(2).map((part,i)=>({label:part,path:"/"+parts.slice(0,i+3).join("/")}))];
+    return [{label:parts.at(-1)||path|| (sv?"Lagring":"Storage"),path}];
+  }
+  const cancelPress=()=>{if(pressTimer.current){clearTimeout(pressTimer.current);pressTimer.current=null;}};
+  const startPress=(path:string)=>{cancelPress();longPressed.current=false;if(mode==="browse")pressTimer.current=setTimeout(()=>{longPressed.current=true;setSelectMode(true);setSelected(prev=>prev.includes(path)?prev:[...prev,path]);},450);};
+  const mobileRows=rows(0);
+  const mobileDir=dirs[0];
+  const selecting=selectMode||selected.length>0;
+  const canChooseCurrent=!!mobileDir?.access && !!mobileDir.path && mobileDir.path!=="storage";
+  useEffect(()=>{
+    const back=(event:Event)=>{if(!android)return;if(mobileMenu){event.preventDefault();setMobileMenu(null);}else if(showPath){event.preventDefault();setShowPath(false);}else if(showSearch){event.preventDefault();setShowSearch(false);setAt(setSearch,0,"");}else if(mode==="browse"&&(selected.length||selectMode)){event.preventDefault();setSelected([]);setSelectMode(false);}else if(mobileDir?.access&&mobileDir.parent){event.preventDefault();void load(mobileDir.parent,0);}};
+    window.addEventListener("fluxzip:fileBack",back);return()=>window.removeEventListener("fluxzip:fileBack",back);
+  },[mobileMenu,showPath,showSearch,selected.length,selectMode,mode,mobileDir,load]);
+  const currentCounts=mobileDir?.entries.reduce((c,e)=>{c[e.isDir?0:1]++;return c},[0,0])??[0,0];
+  const mobileTitle=mode==="browse"?(sv?"Mina filer":"My files"):mode==="compress"?(sv?"Välj filer":"Select files"):(sv?"Öppna arkiv":"Open archive");
+  const detailDate=(value?:string|null)=>{if(!value)return "";const date=new Date(value);return Number.isNaN(date.getTime())?"":date.toLocaleDateString(sv?"sv-SE":"en-GB",{day:"numeric",month:"short",year:"numeric"})+" "+date.toLocaleTimeString(sv?"sv-SE":"en-GB",{hour:"2-digit",minute:"2-digit"});};
+  if(android)return <dialog className="file-dialog file-browser mobile-file-browser" ref={dialog} onCancel={e=>{e.preventDefault();if(mobileMenu){setMobileMenu(null);return;}if(showSearch){setShowSearch(false);setAt(setSearch,0,"");return;}close();}} aria-label={title}>
+    <header className="mobile-file-header">
+      <div className="mobile-file-toolbar">
+        <button className="icon-btn" onClick={close} aria-label={sv?"Stäng":"Close"}><Icon name="arrowLeft" size={23}/></button>
+        <div className="mobile-file-heading"><h2 tabIndex={-1}>{selected.length?`${selected.length} ${sv?"markerade":"selected"}`:mobileTitle}</h2><p>{mobileDir?.access?`${currentCounts[0]} ${sv?(currentCounts[0]===1?"mapp":"mappar"):(currentCounts[0]===1?"folder":"folders")} · ${currentCounts[1]} ${sv?(currentCounts[1]===1?"fil":"filer"):(currentCounts[1]===1?"file":"files")}`:sv?"Välj en lagringsplats":"Choose a location"}</p></div>
+        <button className="icon-btn" aria-label={sv?"Sök":"Search"} aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMobileMenu(null);if(showSearch)setAt(setSearch,0,"");}}><Icon name="search" size={23}/></button>
+        <button className="icon-btn" aria-label={sv?"Alternativ":"Options"} aria-expanded={mobileMenu==="actions"} onClick={()=>setMobileMenu(mobileMenu==="actions"?null:"actions")}><Icon name="more" size={23}/></button>
+      </div>
+      {mobileDir?.access&&<nav className="mobile-file-crumb" aria-label={sv?"Sökväg":"Path"}>
+        <button className="icon-btn" aria-label={sv?"Lagringsplatser":"Locations"} onClick={()=>setMobileMenu(mobileMenu==="places"?null:"places")}><Icon name="menu" size={22}/></button>
+        <div className="mobile-crumb-scroll">{breadcrumbs(mobileDir.path).map((crumb,i)=><span key={crumb.path}>{i>0&&<Icon name="chevronRight" size={16}/>}<button onClick={()=>navigate(crumb.path)}>{crumb.label}</button></span>)}</div>
+        {mobileDir.parent&&<button className="icon-btn" onClick={()=>navigate(mobileDir.parent)} aria-label={sv?"Upp en nivå":"Up"}><Icon name="chevronUp" size={22}/></button>}
+      </nav>}
+      {showSearch&&<div className="mobile-search"><Icon name="search" size={18}/><input autoFocus type="search" className="text-input" value={search[0]} onChange={e=>setAt(setSearch,0,e.target.value)} aria-label={sv?"Sök här":"Search here"} placeholder={sv?"Sök efter fil…":"Search files…"}/><button className="icon-btn" onClick={()=>{setAt(setSearch,0,"");setShowSearch(false);}} aria-label={sv?"Stäng sökning":"Close search"}><Icon name="x"/></button></div>}
+      {showPath&&<form className="mobile-search" onSubmit={e=>{e.preventDefault();if(pathEntry.trim()){navigate(pathEntry.trim());setPathEntry("");}}}><input autoFocus className="text-input" value={pathEntry} onChange={e=>setPathEntry(e.target.value)} aria-label={sv?"Ange sökväg":"Enter path"} placeholder={sv?"Ange sökväg…":"Enter path…"}/><button className="icon-btn" type="submit" disabled={!pathEntry.trim()} aria-label={sv?"Gå":"Go"}><Icon name="chevronRight"/></button></form>}
+    </header>
+    {mobileMenu&&<><button className="mobile-menu-backdrop" aria-label={sv?"Stäng alternativ":"Close options"} onClick={()=>setMobileMenu(null)}/><section className="mobile-file-menu" aria-label={mobileMenu==="places"?(sv?"Lagringsplatser":"Locations"):(sv?"Alternativ":"Options")}>
+      <h3>{mobileMenu==="places"?(sv?"Lagringsplatser":"Locations"):(sv?"Alternativ":"Options")}</h3>
+      {mobileMenu==="places"? <>{allAccess&&shortcuts.map(([id,label])=><button key={id} onClick={()=>navigate(id)}><Icon name={id==="downloads"?"download":id==="home"?"drive":"folder"} size={21}/>{label}</button>)}<button onClick={()=>void openSystemLocation()}><Icon name="folder" size={21}/>{sv?"Annan plats (systemväljare)":"Other location (system picker)"}</button></>:<>
+        <button onClick={()=>setMobileMenu("places")}><Icon name="drive" size={21}/>{sv?"Lagringsplatser":"Locations"}</button>
+        <button onClick={()=>{setMobileMenu(null);mode==="open"?open():system(false)}}><Icon name="file" size={21}/>{mode==="open"?(sv?"Systemväljare":"System picker"):(sv?"Välj filer (systemväljare)":"Select files (system picker)")}</button>
+        {mode!=="open"&&<button onClick={()=>{setMobileMenu(null);system(true)}}><Icon name="folder" size={21}/>{sv?"Välj mapp (systemväljare)":"Select folder (system picker)"}</button>}
+        {mode==="browse"&&<button onClick={()=>{setMobileMenu(null);open()}}><Icon name="archive" size={21}/>{sv?"Öppna arkiv":"Open archive"}</button>}
+        {mode==="browse"&&<button onClick={()=>{setMobileMenu(null);setSelectMode(!selecting);if(selecting)setSelected([]);}}><Icon name="select" size={21}/>{selecting?(sv?"Avsluta markering":"Exit selection"):(sv?"Markera filer":"Select files")}</button>}
+        {allAccess&&<button onClick={()=>{setMobileMenu(null);setShowPath(true)}}><Icon name="chevronRight" size={21}/>{sv?"Ange sökväg":"Enter path"}</button>}
+        <button onClick={()=>{setGrid(!grid);setMobileMenu(null)}}><Icon name={grid?"list":"grid"} size={21}/>{grid?(sv?"Listvy":"List view"):(sv?"Rutnätsvy":"Grid view")}</button>
+        <label className="mobile-sort"><Icon name="sort" size={21}/>{sv?"Sortera efter":"Sort by"}<select className="select-input" value={sort} onChange={e=>setSort(e.target.value as Sort)}><option value="name">{sv?"Namn":"Name"}</option><option value="size">{sv?"Storlek":"Size"}</option><option value="modified">{sv?"Ändrad":"Modified"}</option><option value="type">{sv?"Typ":"Type"}</option></select></label>
+        <button onClick={()=>{setReverse(!reverse);setMobileMenu(null)}}><Icon name={reverse?"chevronUp":"chevronDown"}/>{sv?"Vänd sortering":"Reverse sort"}</button>
+      </>}
+    </section></>}
+    {!allAccess&&!mobileDir?.access&&<div className="access-info mobile-access"><strong>{sv?"Filåtkomst":"File access"}</strong><p>{sv?"Tillåt åtkomst till alla filer för att kunna välja hela Download-mappen. Du kan också använda Androids systemväljare utan extra behörighet.":"Allow all-file access to select the entire Downloads folder. You can also use Android’s system picker without extra permission."}</p><button className="btn primary" onClick={()=>requestStorageAccess().catch(e=>setAt(setErrors,0,errorText(e)))}>{sv?"Öppna behörighetsinställning":"Open permission settings"}</button><button className="btn secondary" onClick={()=>void load("choose")}>{sv?"Bläddra i systemmapp":"Browse system folder"}</button></div>}
+    {errors[0]&&<p role="alert" className="error-text mobile-file-error">{errors[0]}</p>}
+    {loading[0]&&<progress aria-label={sv?"Läser mapp":"Reading directory"}/>}
+    <div className={`mobile-files ${grid?"mobile-file-grid":""}`} key={mobileDir?.path}>
+      {mobileDir?.access&&!mobileRows.length&&<p className="empty-inline">{sv?"Inga träffar":"No results"}</p>}
+      {mobileDir?.access&&mobileRows.map(e=>{const label=e.path==="/storage/emulated/0"?(sv?"Internminne":"Internal storage"):e.name;const glyph=fileGlyph(e), checked=selected.includes(e.path), archive=archiveSupported(e.name,fullFormats)&&mode!=="compress",date=detailDate(e.modified);return <div key={e.path} className={`mobile-file-row ${checked?"selected":""}`}>
+        <button className="mobile-file-entry" onPointerDown={()=>startPress(e.path)} onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerMove={cancelPress} onContextMenu={event=>{event.preventDefault();if(mode==="browse"){setSelectMode(true);setSelected(prev=>prev.includes(e.path)?prev:[...prev,e.path]);longPressed.current=true;}}} onClick={()=>{if(longPressed.current){longPressed.current=false;return;}if(e.isDir){navigate(e.path);return;}if(archive&&!selecting){open(e.path);return;}toggle(e.path);}}>
+          <span className={`mobile-file-icon kind-${glyph.kind}`}><Icon name={glyph.name} size={23}/></span><span className="mobile-file-text"><span className="mobile-file-name" title={label}>{label}</span><span className="mobile-file-meta"><span>{e.isDir?(typeof e.childCount==="number"?`${e.childCount} ${sv?"objekt":"items"}`:sv?"Mapp":"Folder"):formatBytes(e.sizeBytes)}</span>{date&&<time dateTime={e.modified??undefined}>{date}</time>}</span></span>
+        </button>
+        {mode!=="open"&&(selecting?<label className="mobile-check"><input type="checkbox" checked={checked} onChange={()=>toggle(e.path)} aria-label={(sv?"Markera ":"Select ")+e.name}/></label>:<button className="icon-btn mobile-row-more" aria-label={(sv?"Åtgärder för ":"Actions for ")+e.name} aria-expanded={context===e.path} onClick={()=>setContext(context===e.path?null:e.path)}><Icon name="more" size={20}/></button>)}
+        {context===e.path&&<div className="mobile-entry-actions"><button className="btn small secondary" onClick={()=>{setContext(null);add([e.path]);}}><Icon name="archive"/>{sv?"Komprimera":"Compress"}</button>{archive&&<button className="btn small secondary" onClick={()=>open(e.path)}><Icon name="download"/>{sv?"Packa upp":"Extract"}</button>}<button className="btn small ghost" onClick={()=>{setSelectMode(true);toggle(e.path);setContext(null);}}><Icon name="select"/>{sv?"Markera":"Select"}</button></div>}
+      </div>})}
+    </div>
+    {mode!=="open"&&(selected.length>0||mode==="compress")?<footer className="mobile-file-footer"><button className="btn ghost" onClick={()=>{setSelected([]);if(mode==="browse")setSelectMode(false);}}>{sv?"Rensa":"Clear"}{selected.length>0?` (${selected.length})`:""}</button><button className="btn primary" disabled={!selected.length&&!canChooseCurrent} onClick={()=>add(selected.length?selected:[mobileDir!.path])}><Icon name="archive" size={20}/>{selected.length?(mode==="browse"?(sv?"Komprimera":"Compress"):(sv?"Lägg till":"Add"))+` (${selected.length})`:(sv?"Välj den här mappen":"Choose this folder")}</button></footer>:mode==="browse"&&canChooseCurrent&&<div className="mobile-fab-dock"><button className="mobile-fab" aria-label={sv?"Komprimera den här mappen":"Compress this folder"} onClick={()=>add([mobileDir!.path])}><Icon name="plus" size={24}/></button></div>}
+  </dialog>;
   const renderPane=(pane:PaneId)=>{
     const d=dirs[pane],entries=rows(pane);
     return <section className={`browser-pane ${active===pane?"focused":""}`} key={pane} onFocus={()=>setActive(pane)} onClick={()=>setActive(pane)}>

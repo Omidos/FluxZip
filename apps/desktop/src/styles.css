@@ -1533,3 +1533,152 @@ html,body,#root {height:100%; overflow:hidden}
 .read-overlay {position:fixed;inset:0;display:grid;place-items:center;background:#0005;z-index:10}
 .read-overlay div {padding:24px;background:var(--surface);color:var(--text);border-radius:16px;box-shadow:var(--shadow-md)}
 .read-overlay progress {display:block;margin-top:12px}
+
+/* Android file browser: the files occupy the screen, not permanent toolbars. */
+.android .mobile-file-browser[open] {position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;margin:0!important;padding:0!important;border:0;border-radius:0!important;gap:0;overflow:hidden;background:var(--bg);color:var(--text);box-shadow:none;isolation:isolate}
+.mobile-file-header {flex:0 0 auto;background:var(--surface);border-bottom:1px solid var(--border);padding-top:env(safe-area-inset-top)}
+.mobile-file-toolbar {display:flex;align-items:center;min-height:60px;padding:4px 8px;gap:2px}
+.android .mobile-file-browser .icon-btn {flex:0 0 48px;width:48px;min-width:48px;min-height:48px;height:48px;padding:0;display:grid;place-items:center;box-shadow:none;border:0;background:transparent;color:var(--text);border-radius:24px}
+.mobile-file-heading {flex:1;min-width:0;padding:0 4px;overflow:hidden}
+.mobile-file-heading h2 {font-size:20px;line-height:1.2;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mobile-file-heading p {font-size:12px;line-height:17px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mobile-file-crumb {display:flex;align-items:center;gap:2px;min-height:42px;padding:0 8px 3px}
+.mobile-file-crumb .icon-btn {min-height:48px!important;height:48px!important}
+.mobile-crumb-scroll {display:flex;flex:1;min-width:0;align-items:center;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.mobile-crumb-scroll::-webkit-scrollbar {display:none}
+.mobile-crumb-scroll span {display:flex;flex-shrink:0;align-items:center;color:var(--text-muted)}
+.mobile-crumb-scroll button {min-height:48px;padding:5px 7px;font-size:13px;font-weight:550;color:var(--text-muted);background:transparent;border:0;white-space:nowrap}
+.mobile-crumb-scroll span:last-child button {color:var(--accent);font-weight:700}
+.mobile-search {display:flex;align-items:center;gap:8px;padding:5px 12px 9px}
+.android .mobile-search .text-input {min-height:44px;flex:1;min-width:0;font-size:15px}
+.mobile-files {flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:0 0 env(safe-area-inset-bottom);background:var(--bg)}
+.mobile-file-row {display:flex;position:relative;align-items:center;width:100%;min-height:72px;border-bottom:1px solid var(--border);gap:0;flex-wrap:wrap;padding:0 6px 0 12px;box-sizing:border-box}
+.mobile-file-row.selected {background:var(--teal-bg)}
+.mobile-file-entry {display:flex;flex:1 1 0;align-items:center;text-align:left;gap:12px;min-width:0;min-height:72px;padding:8px 0;border:0;background:transparent;color:var(--text);font-family:inherit;cursor:pointer;touch-action:pan-y}
+.mobile-file-icon {width:42px;height:42px;border-radius:12px;flex:0 0 42px;display:grid;place-items:center;background:var(--surface-muted);color:var(--text-muted);font-size:12px}
+.mobile-file-icon.kind-folder {background:#0b7775;color:white}
+.mobile-file-icon.kind-archive {background:#795247;color:white}
+.mobile-file-icon.kind-package {background:#e2eee7;color:#28734e}
+.mobile-file-icon.kind-image {background:#e5e9fb;color:#485aa7}
+.mobile-file-icon.kind-audio,.mobile-file-icon.kind-video {background:#f7e4f2;color:#8c4177}
+.mobile-file-icon.kind-sheet {background:#dcefe1;color:#23653f}
+.mobile-file-icon.kind-document {background:#e0eaf7;color:#245a9e}
+.mobile-file-text {display:flex;flex-direction:column;flex:1;min-width:0;gap:4px;overflow:hidden;padding-right:2px}
+.mobile-file-name {font-size:16px;line-height:20px;font-weight:500;min-width:0;max-width:100%;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.mobile-file-meta {font-size:12px;line-height:16px;display:flex;justify-content:space-between;align-items:center;gap:6px;min-width:0;white-space:nowrap;color:var(--text-muted)}
+.mobile-file-meta>span {flex:0 1 auto;min-width:0;text-overflow:ellipsis;overflow:hidden}
+.mobile-file-meta time {flex:0 1 auto;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.mobile-check {flex:0 0 48px;width:48px;height:48px;display:grid;place-items:center}
+.mobile-file-row .mobile-row-more {flex:0 0 48px!important;width:48px!important;min-width:48px!important;color:var(--text-muted)!important}
+.mobile-entry-actions {flex:0 0 100%;display:flex;flex-wrap:wrap;gap:6px;padding:0 0 8px}
+.android .mobile-entry-actions .btn {min-height:42px;font-size:12px;flex:1 1 30%}
+.mobile-file-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:1px;padding:4px;background:var(--border)}
+.mobile-file-grid .mobile-file-row {background:var(--bg);padding:10px;justify-content:center;align-content:start;border:0}
+.mobile-file-grid .mobile-file-entry {flex:1 0 100%;flex-direction:column;justify-content:center;align-items:center;text-align:center;min-height:100px;gap:6px;padding:0}
+.mobile-file-grid .mobile-file-text {width:100%;padding:0;flex:auto}
+.mobile-file-grid .mobile-file-meta {justify-content:center;flex-wrap:wrap;gap:2px}
+.mobile-file-grid .mobile-file-icon {width:48px;height:48px;flex:0 0 48px}
+.mobile-file-footer {display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--border);background:var(--surface)}
+.mobile-file-footer .btn {min-height:48px!important;font-size:14px;white-space:normal;padding:8px 12px}
+.mobile-file-footer .btn.ghost {flex:0 1 auto}
+.mobile-file-footer .btn.primary {flex:1 1 auto;justify-content:center;max-width:270px}
+.mobile-fab {position:absolute;bottom:max(18px,env(safe-area-inset-bottom));right:16px;display:grid;place-items:center;width:56px;height:56px;border:0;border-radius:18px;background:var(--accent);color:var(--accent-fg);box-shadow:0 3px 9px #0003;z-index:2}
+.mobile-menu-backdrop {position:absolute;inset:0;z-index:5;border:0;background:#0005}
+.mobile-file-menu {position:absolute;right:10px;top:max(62px,calc(env(safe-area-inset-top) + 60px));z-index:6;width:min(295px,calc(100% - 20px));max-height:calc(100% - 80px);overflow-y:auto;display:flex;flex-direction:column;padding:8px;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 10px 24px #0004;color:var(--text)}
+.mobile-file-menu h3 {margin:8px 12px;font-size:16px;font-weight:650}
+.mobile-file-menu>button,.mobile-sort {display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 10px;text-align:left;border:0;border-radius:8px;background:transparent;color:var(--text);font-size:14px;font-weight:500;white-space:normal}
+.mobile-file-menu>button svg,.mobile-sort svg {flex:0 0 21px;color:var(--accent)}
+.mobile-sort {flex-wrap:wrap}
+.mobile-sort select {margin-left:auto;min-width:100px;min-height:38px!important;font-size:13px!important}
+.mobile-access {margin:14px;max-height:none!important;flex:0 0 auto!important;padding:12px!important}
+.mobile-access .btn {margin-top:5px;min-height:44px!important;font-size:13px!important}
+.mobile-file-error {margin:0;padding:8px 14px}
+
+/* Android Material 3: semantic color roles, native-shaped views and touch targets. */
+.android {
+ --md-primary:var(--dynamic-primary,#006b5e);--md-on-primary:var(--dynamic-on-primary,#ffffff);
+ --md-container:var(--dynamic-container,#b4f1e4);--md-on-container:var(--dynamic-on-container,#00201a);
+ --md-surface:var(--dynamic-surface,#fafdfa);--md-surface-low:var(--dynamic-surface-low,#edf5f1);--md-surface-high:var(--dynamic-surface-high,#e4ede8);
+ --md-on-surface:var(--dynamic-on-surface,#171d1b);--md-on-variant:var(--dynamic-on-variant,#414945);
+ --md-outline:var(--dynamic-outline,#747e78);--md-outline-variant:var(--dynamic-outline-variant,#c5d0ca);
+ --md-error:#b3261e;--md-error-container:#f9dedc;
+ --bg:var(--md-surface);--surface:var(--md-surface);--surface-muted:var(--md-surface-high);--surface-hover:var(--md-surface-low);--border:var(--md-outline-variant);--border-strong:var(--md-outline);
+ --text:var(--md-on-surface);--text-muted:var(--md-on-variant);--text-subtle:var(--md-on-variant);--accent:var(--md-primary);--accent-fg:var(--md-on-primary);--teal-bg:var(--md-container);--teal-bright:var(--md-primary);--accent-hover:var(--md-primary);
+ font-family:Roboto,"Noto Sans",system-ui,sans-serif;font-size:14px;line-height:1.45;padding-bottom:0;height:100dvh;color:var(--text);background:var(--surface);accent-color:var(--md-primary);
+}
+:root[data-theme="dark"] .android {--md-primary:var(--dynamic-primary,#82d5c6);--md-on-primary:var(--dynamic-on-primary,#00382f);--md-container:var(--dynamic-container,#154e46);--md-on-container:var(--dynamic-on-container,#b4f1e4);--md-surface:var(--dynamic-surface,#101614);--md-surface-low:var(--dynamic-surface-low,#19211f);--md-surface-high:var(--dynamic-surface-high,#28322e);--md-on-surface:var(--dynamic-on-surface,#e0e6e2);--md-on-variant:var(--dynamic-on-variant,#bac8c1);--md-outline:var(--dynamic-outline,#89968f);--md-outline-variant:var(--dynamic-outline-variant,#3f4b46);--md-error:#f2b8b5;--md-error-container:#60211c}
+@media(prefers-color-scheme:dark) { :root:not([data-theme="light"]) .android {--md-primary:var(--dynamic-primary,#82d5c6);--md-on-primary:var(--dynamic-on-primary,#00382f);--md-container:var(--dynamic-container,#154e46);--md-on-container:var(--dynamic-on-container,#b4f1e4);--md-surface:var(--dynamic-surface,#101614);--md-surface-low:var(--dynamic-surface-low,#19211f);--md-surface-high:var(--dynamic-surface-high,#28322e);--md-on-surface:var(--dynamic-on-surface,#e0e6e2);--md-on-variant:var(--dynamic-on-variant,#bac8c1);--md-outline:var(--dynamic-outline,#89968f);--md-outline-variant:var(--dynamic-outline-variant,#3f4b46);--md-error:#f2b8b5;--md-error-container:#60211c} }
+/* Reapply semantic roles after previous theme declarations; dark follows native palette too. */
+.android,:root[data-theme="dark"] .android {--bg:var(--md-surface);--surface:var(--md-surface);--surface-muted:var(--md-surface-high);--border:var(--md-outline-variant);--border-strong:var(--md-outline);--text:var(--md-on-surface);--text-muted:var(--md-on-variant);--accent:var(--md-primary);--accent-fg:var(--md-on-primary);--teal-bg:var(--md-container);--teal-bright:var(--md-primary)}
+@media(prefers-color-scheme:dark) {:root:not([data-theme="light"]) .android {--bg:var(--md-surface);--surface:var(--md-surface);--surface-muted:var(--md-surface-high);--border:var(--md-outline-variant);--border-strong:var(--md-outline);--text:var(--md-on-surface);--text-muted:var(--md-on-variant);--accent:var(--md-primary);--accent-fg:var(--md-on-primary);--teal-bg:var(--md-container);--teal-bright:var(--md-primary)}}
+.android .app-header {height:calc(64px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 8px 0 16px;flex-shrink:0;background:var(--md-surface);border:0;gap:8px}
+.android .brand {min-height:48px;display:flex;align-items:center;gap:11px}
+.android .brand strong {font-size:22px;line-height:28px;font-weight:500;letter-spacing:0}
+.android .top-nav {display:none!important}
+.android .app-main {display:flex;flex-direction:column;min-height:0;flex:1;padding:0;overflow:hidden}
+.android:has(.workflow-screen,.md-archive-screen,.md-operation-screen) .app-header {display:none}
+.android .btn,.android .disclosure-toggle,.android .ctrl-btn,.android .icon-btn {min-height:48px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:14px;line-height:20px;letter-spacing:.1px;font-weight:500;border-radius:20px;padding:8px 16px;text-decoration:none;box-shadow:none;white-space:normal}
+.android .btn.small {min-height:48px;padding:8px 12px;font-size:14px}
+.android .btn.primary {color:var(--md-on-primary);background:var(--md-primary);border:0}
+.android .btn.secondary {background:var(--md-container);color:var(--md-on-container);border:0}
+.android .btn.ghost {background:transparent;color:var(--md-primary);border:0}
+.android .btn:disabled {background:color-mix(in srgb,var(--md-on-surface) 12%,transparent);color:color-mix(in srgb,var(--md-on-surface) 38%,transparent);opacity:1}
+.android .btn.ghost:disabled {background:transparent}
+.android .icon-btn,.android .ctrl-btn {width:48px;min-width:48px;height:48px;flex:0 0 48px;padding:0;border:0;border-radius:24px;color:var(--md-on-variant);background:transparent}
+.android .icon-btn svg,.android .ctrl-btn svg {flex-shrink:0}
+.android button:not(:disabled):active {filter:brightness(.92)}
+.android button:focus-visible,.android input:focus-visible,.android select:focus-visible {outline:2px solid var(--md-primary);outline-offset:1px}
+.android :is(.text-input,.select-input,.search-input) {min-height:56px;font-family:inherit;font-size:16px;line-height:24px;background:transparent;color:var(--md-on-surface);border:1px solid var(--md-outline);border-radius:8px;padding:12px 14px;box-shadow:none}
+.android :is(.text-input,.select-input,.search-input):focus {border:2px solid var(--md-primary);padding:11px 13px}
+.android input[type=checkbox],.android input[type=radio] {accent-color:var(--md-primary);width:22px;height:22px;margin:0;flex-shrink:0}
+.android .mobile-search .text-input {min-height:48px}
+.android .error-text,.android [role=alert].error-text {color:var(--md-error);background:var(--md-error-container);border-radius:12px}
+.android .md-home {flex:1;min-height:0;overflow-y:auto;padding:20px 16px max(16px,env(safe-area-inset-bottom))}
+.md-home-heading {padding:8px 4px 24px}.md-home-heading h1 {font-size:26px;line-height:32px;font-weight:500;margin:0 0 8px;letter-spacing:0}.md-home-heading p {margin:0;color:var(--text-muted);font-size:14px;line-height:20px}
+.md-home-list {border-radius:16px;overflow:hidden;background:var(--md-surface-low)}
+.md-home-row,.md-setting-row {display:flex;align-items:center;gap:14px;width:100%;min-height:76px;border:0;border-bottom:1px solid var(--md-outline-variant);background:transparent;color:var(--md-on-surface);font-family:inherit;padding:12px 14px;text-align:left;cursor:pointer}
+.md-home-row:last-child,.md-setting-row:last-child {border-bottom:0}.md-home-row>svg:last-child,.md-setting-row>svg:last-child {flex-shrink:0;color:var(--md-on-variant)}
+.md-list-icon {width:44px;height:44px;flex:0 0 44px;border-radius:14px;background:var(--md-surface-high);color:var(--md-on-variant);display:grid;place-items:center}.md-list-icon.primary {background:var(--md-container);color:var(--md-on-container)}
+.md-list-copy {flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;overflow:hidden}.md-list-copy strong,.md-setting-row strong {font-size:16px;line-height:22px;font-weight:500;overflow-wrap:anywhere;display:block}.md-list-copy small,.md-setting-row small {font-size:14px;line-height:20px;color:var(--md-on-variant);display:block}
+.md-home-note {margin:24px 4px;color:var(--md-on-variant);display:flex;align-items:center;gap:8px;font-size:12px}.md-home-note svg {flex-shrink:0}
+.md-screen-bar {display:flex;align-items:center;gap:4px;padding:env(safe-area-inset-top) 8px 0;min-height:calc(64px + env(safe-area-inset-top));flex:0 0 auto;background:var(--md-surface)}
+.md-screen-bar h2 {font-size:20px;line-height:26px;font-weight:500;margin:0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:0}
+.md-screen-heading {flex:1;min-width:0;overflow:hidden}.md-screen-heading h2 {margin:0}.md-screen-heading p {font-size:12px;line-height:18px;margin:0;color:var(--md-on-variant);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.android .workflow-screen {height:100%;min-height:0;padding:0}.android .wizard {height:100%;gap:0;margin:0;padding:0}.android .wizard-content {padding:14px 16px 18px;min-height:0;overflow-y:auto}
+.md-step-progress {height:4px;background:var(--md-surface-high);margin:0 16px;overflow:hidden;border-radius:4px;flex:0 0 auto}.md-step-progress span {height:100%;display:block;background:var(--md-primary);border-radius:4px;transition:width 180ms}
+.md-section-label {font-size:14px;line-height:20px;font-weight:500;color:var(--md-primary);margin:12px 0 8px}
+.md-format-list {display:flex;flex-direction:column;background:var(--md-surface);border-top:1px solid var(--md-outline-variant);border-bottom:1px solid var(--md-outline-variant)}
+.md-format-row {display:flex;width:100%;align-items:center;gap:12px;min-height:72px;padding:10px 8px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--md-outline-variant);color:var(--md-on-surface);font-family:inherit;font-size:16px;border-radius:0;cursor:pointer}
+.md-format-row:last-child {border-bottom:0}.md-format-row.selected {background:var(--md-surface-low)}.md-format-row>svg {flex:0 0 24px;color:var(--md-on-variant)}
+.md-radio-visual {width:20px;height:20px;border:2px solid var(--md-on-variant);border-radius:50%;flex:0 0 20px;margin-right:5px;display:grid;place-items:center}.md-format-row.selected .md-radio-visual {border-color:var(--md-primary)}.md-format-row.selected .md-radio-visual:after {content:"";width:10px;height:10px;border-radius:50%;background:var(--md-primary)}
+.android .wizard .card {padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;margin:0;gap:16px}.android .wizard .card-header {flex-wrap:wrap;gap:4px;border:0;padding:0}.android .wizard .card-title-row {flex-wrap:wrap;gap:4px}.android .wizard .card-title-row h2 {font-size:16px;font-weight:500;margin:0}.android .wizard .card-header .btn-group {width:100%;display:flex;justify-content:flex-start;align-items:center;gap:8px}.android .wizard .card-header .btn-group .btn {flex:0 1 auto}
+.android .wizard .input-list {border:0;border-radius:0;background:transparent;margin:4px 0;padding:0}.android .wizard .input-row {display:flex;gap:12px;min-height:72px;padding:8px 0;border-bottom:1px solid var(--md-outline-variant);align-items:center;min-width:0}.android .wizard .row-name {font-size:16px;line-height:22px;min-width:0;white-space:normal;overflow-wrap:anywhere;flex:1}.android .wizard .row-meta {font-size:12px;white-space:nowrap;color:var(--md-on-variant)}.android .wizard .input-row .row-icon {flex:0 0 24px;width:24px;height:24px;color:var(--md-primary)}
+.android .wizard .field-row {display:flex;flex-direction:column;gap:6px;align-items:stretch}.android .wizard .field-label,.android .wizard label {font-size:14px;font-weight:500;color:var(--md-on-variant)}.android .wizard .input-with-btn .text-input {width:100%;max-width:100%;flex:1}.android .wizard .field {gap:6px;display:flex;flex-direction:column;min-width:0;margin:8px 0}
+.android .wizard .destination-name,.android .md-dialog .destination-name {padding:8px 0;background:none;color:var(--md-on-variant);border-radius:0;font-size:12px;overflow-wrap:anywhere}
+.android .wizard .disclosure-toggle {width:100%;justify-content:flex-start;padding:8px 0;border-radius:0;color:var(--md-primary);background:transparent;border:0;border-top:1px solid var(--md-outline-variant)}
+.android .wizard .advanced-grid {display:flex;flex-direction:column;gap:5px;background:none;border:0;padding:4px 0;min-width:0}.android .wizard .checkbox-row {display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 2px;color:var(--md-on-surface);font-weight:400}.android .wizard input[type=range] {width:100%;min-height:48px;accent-color:var(--md-primary);margin:0}
+.android .wizard-footer,.md-bottom-actions {position:static;flex:0 0 auto;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:10px 16px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--md-outline-variant);border-radius:0;background:var(--md-surface);box-shadow:none;margin:0}
+.android .wizard-footer .btn.primary,.md-bottom-actions>.btn.primary {min-width:140px;max-width:100%;flex:0 1 auto}.android .wizard-footer .muted-sm {font-size:12px;margin-right:auto;color:var(--md-on-variant)}.android .wizard-footer:has(.muted-sm:last-child):not(:has(button)) {border:0;padding:0}.android .wizard-footer:has(.muted-sm:last-child):not(:has(button)) .muted-sm {display:none}
+.md-archive-screen,.md-operation-screen {display:flex;flex-direction:column;flex:1;min-height:0;position:relative;overflow:hidden;background:var(--md-surface)}
+.md-archive-summary {flex:0 0 auto;border-bottom:1px solid var(--md-outline-variant);padding:8px 16px;display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--md-on-variant)}.md-archive-summary span {display:flex;align-items:center;gap:4px}
+.md-archive-list {flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}.md-archive-row {display:flex;align-items:center;flex-wrap:wrap;min-height:72px;padding:0 8px 0 16px;border-bottom:1px solid var(--md-outline-variant)}.md-archive-row.selected {background:var(--md-container)}
+.md-archive-entry {display:flex;align-items:center;gap:12px;flex:1 1 0;min-width:0;min-height:72px;padding:8px 0;border:0;background:transparent;color:var(--md-on-surface);text-align:left;font-family:inherit}.md-archive-entry .md-list-copy strong {font-size:16px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.md-archive-entry .md-list-copy small {font-size:12px}.md-entry-detail {flex:0 0 100%;display:flex;flex-wrap:wrap;gap:6px 12px;padding:0 0 10px 56px;font-size:12px;color:var(--md-on-variant)}
+.md-operation-content {flex:1;min-height:0;overflow-y:auto;padding:12px 16px 18px}.md-operation-hero {padding:16px 0 20px;display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center}.md-operation-hero h1 {font-size:24px;line-height:30px;font-weight:500;margin:0}.md-status-icon {width:64px;height:64px;display:grid;place-items:center;border-radius:50%;background:var(--md-container);color:var(--md-primary)}.md-operation-hero.error .md-status-icon {background:var(--md-error-container);color:var(--md-error)}
+.md-current-file {margin:0;max-width:100%;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--md-on-variant);font-size:14px}.md-error-message {font-size:14px;line-height:20px;margin:0;overflow-wrap:anywhere;color:var(--md-error)}.md-progress-rate {font-size:42px;font-weight:500;line-height:48px;color:var(--md-primary);font-variant-numeric:tabular-nums}.md-result-metric {display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0}.md-result-metric strong {font-size:30px;line-height:36px;font-weight:500;color:var(--md-primary)}.md-result-metric span {font-size:12px;color:var(--md-on-variant)}
+.md-linear-progress {appearance:none;width:100%;height:8px;border:0;border-radius:8px;overflow:hidden;background:var(--md-surface-high);margin:8px 0}.md-linear-progress::-webkit-progress-bar {background:var(--md-surface-high)}.md-linear-progress::-webkit-progress-value {background:var(--md-primary);border-radius:8px}.md-linear-progress::-moz-progress-bar {background:var(--md-primary);border-radius:8px}
+.md-result-list {margin:0;padding:0;border-top:1px solid var(--md-outline-variant)}.md-result-list div {display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:46px;padding:8px 0;border-bottom:1px solid var(--md-outline-variant)}.md-result-list dt {font-size:14px;color:var(--md-on-variant)}.md-result-list dd {font-size:15px;line-height:20px;font-weight:500;margin:0;white-space:nowrap;color:var(--md-on-surface);font-variant-numeric:tabular-nums}
+.md-operation-content :is(.comparison,.md-more-progress) {margin:14px 0 0;background:none;border:0;border-top:1px solid var(--md-outline-variant);border-bottom:1px solid var(--md-outline-variant);border-radius:0;padding:10px 0;color:var(--md-on-variant);font-size:13px}.md-operation-content :is(.comparison,.md-more-progress) summary {font-size:14px;font-weight:500;min-height:48px;display:flex;align-items:center;color:var(--md-primary);cursor:pointer}.md-operation-content :is(.comparison,.md-more-progress) p{font-size:13px;line-height:19px}.md-operation-content .compare-row{display:flex;flex-wrap:wrap;gap:8px}.md-operation-content .compare-row :is(input,select){flex:1;min-width:0}.md-operation-actions {justify-content:flex-end;gap:4px;padding-inline:10px}.md-operation-actions .btn {font-size:13px;padding:8px 11px}
+.android .md-dialog[open] {background:var(--md-surface-low);color:var(--md-on-surface);padding:24px;border:0;border-radius:28px;max-width:calc(100% - 48px);width:min(360px,calc(100% - 48px));max-height:calc(100dvh - 48px);gap:12px;box-shadow:none;margin:auto;overflow-y:auto}
+.android .md-dialog h2 {font-size:24px;line-height:30px;font-weight:400;letter-spacing:0}.android .md-dialog .file-head {gap:4px}.android .md-dialog .file-head h2 {font-size:24px}.android .md-dialog .op-actions {position:static;background:none;padding:0;display:flex;justify-content:flex-end;gap:8px;margin-top:8px}.android .md-dialog .op-actions .btn {flex:0 1 auto;min-height:48px}.android .md-dialog .md-format-row {background:none}.android .md-dialog .md-format-row.selected {background:var(--md-surface-high);border-radius:12px}.android .md-dialog .md-list-copy strong {font-size:14px;line-height:20px}.android .md-dialog .md-list-copy small {font-size:12px;line-height:16px}.android .md-dialog form {display:flex;flex-direction:column;gap:12px}.android .md-dialog .text-input {width:100%}
+.android .md-settings[open] {position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;margin:0!important;padding:0!important;border:0;border-radius:0!important;background:var(--md-surface);gap:0;overflow:hidden;box-shadow:none}.md-settings-body {flex:1;min-height:0;overflow:auto;padding:0 16px max(16px,env(safe-area-inset-bottom))}.md-settings-body h3 {font-size:14px;color:var(--md-primary);font-weight:500;margin:20px 0 4px}.md-radio-row {min-height:56px;display:flex;align-items:center;gap:12px;justify-content:space-between;border-bottom:1px solid var(--md-outline-variant);font-size:16px;padding:0 8px 0 0;cursor:pointer}.md-setting-row{padding:10px 0;min-height:72px}.md-setting-row span {flex:1;min-width:0}
+.android .read-overlay div {display:flex;align-items:center;gap:14px;padding:20px 24px;border-radius:28px;background:var(--md-surface-low);font-size:14px}.android .read-overlay progress{display:none}.md-loading-spinner {width:30px;height:30px;border:4px solid var(--md-surface-high);border-top-color:var(--md-primary);border-radius:50%;animation:md-spin .8s linear infinite}@keyframes md-spin{to{transform:rotate(360deg)}}
+/* Browser uses the same semantic roles and touch target as every Android screen. */
+.android .mobile-file-browser .mobile-file-row,.android .mobile-files {background:var(--md-surface)}.android .mobile-file-row.selected {background:var(--md-container)}.android .mobile-file-browser .mobile-file-icon.kind-folder {background:var(--md-primary);color:var(--md-on-primary)}.android .mobile-file-browser .mobile-file-row .mobile-row-more {min-width:48px;width:48px;flex:0 0 48px}.android .mobile-file-browser .mobile-fab{background:var(--md-container);color:var(--md-on-container)}.mobile-files{scrollbar-width:thin;scrollbar-color:transparent transparent}.mobile-files::-webkit-scrollbar{width:3px}.mobile-files::-webkit-scrollbar-thumb{background:transparent;border-radius:3px}
+
+.android [hidden] {display:none!important}
+/* Programmatically focused headings do not draw an interactive focus ring. */
+.android :is(h1,h2,h3)[tabindex="-1"]:focus {outline:0}
+
+.android :is(.wizard-content,.md-operation-content,.md-archive-list,.md-settings-body) {scrollbar-width:thin;scrollbar-color:var(--md-outline-variant) transparent}
+.android :is(.wizard-content,.md-operation-content,.md-archive-list,.md-settings-body)::-webkit-scrollbar {width:4px}
+.android :is(.wizard-content,.md-operation-content,.md-archive-list,.md-settings-body)::-webkit-scrollbar-thumb {background:var(--md-outline-variant);border-radius:4px}
