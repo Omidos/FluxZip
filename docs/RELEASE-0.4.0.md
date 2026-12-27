@@ -1,4 +1,4 @@
-# FluxZip v0.4.0
+# FluxZip v0.4.0 — preview release
 
 - Desktop paths explicitly resolve to the user's chosen destination, with safe user-folder fallback for filenames.
 - Native ZIP, 7z and TAR.ZST engines; desktop build stages a checksum-verified, separately replaceable 7-Zip helper for additional supported formats. Android does not need external archive apps.
@@ -9,4 +9,14 @@
 
 ## Verification
 
-Build/test logs and platform tests must be checked before release. An installer being generated does not by itself establish that its GUI works on its target platform. See TESTING.md for the test matrix and known limits.
+## Verified
+
+- 24 Rust workspace tests, plus 2 desktop destination resolver tests, linked to the new archive safety and result logic.
+- Actual installed Linux ZIP workflow on X11 **and** Wayland: file and folder selection, Unicode, automatic destination creation, empty directory, identical SHA-256 hashes ([CI evidence](https://github.com/Omidos/FluxZip/actions/runs/52182125450)).
+- Built Windows x64, macOS universal and Android ARM64 packages. The Android release signing certificate is pinned to prevent an accidental change.
+
+## Remaining manual testing
+
+This is a pre-release; real Wild OS, Android (including Download and SAF), Windows and macOS device testing is outstanding. It does not claim that every target GUI, performance or upgrade scenario has been verified. See TESTING.md.
+
+**Android:** the earlier development APK and old 0.3.0 versions used a different certificate. Back up app-private data before removing any earlier installation. The permanent release certificate SHA-256 fingerprint is `c4d7d45ec6f979498841896cdb8dd0af49d117eb1f572ecdf48940a9eb01bb6d`. Future signed release builds must match it.

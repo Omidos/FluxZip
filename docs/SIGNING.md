@@ -66,3 +66,5 @@ The CI build signs only with those persistent secrets. Without them it produces
 an explicitly unsigned test artifact; GitHub Release will not publish it.
 The signing certificate SHA-256 printed by `apksigner verify --print-certs`
 should stay constant across releases. Do not upload if it changes unexpectedly.
+
+The repository workflow pins the public SHA-256 fingerprint of the permanent Android signing certificate. A change to this certificate causes signing validation to fail; do not generate a replacement silently.

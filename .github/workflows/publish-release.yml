@@ -66,4 +66,4 @@ jobs:
           fi
           gh release create "$TAG" --target "$RELEASE_SHA" release-assets/* \
             --title "FluxZip $TAG — Windows, macOS, Linux & Android" \
-            --notes-file release-notes.md
+            --notes-file release-notes.md --prerelease

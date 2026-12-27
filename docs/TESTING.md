@@ -8,9 +8,15 @@
 - Android manifest/Kotlin preparation: fixture verified idempotence; Kotlin source and Rust Android bridge still require actual SDK/compiler and Android device testing.
 - CLI reference benchmark: `benchmarks/compare_zip_v04.py`, same test files, SHA-256 verification, same ZIP format and each engine's level 6. Results file records a pre-integration development revision (not installed GUI timing).
 
+## CI evidence (2026-12-27)
+
+[CI run 52182125450](https://github.com/Omidos/FluxZip/actions/runs/52182125450) verifies the actual installed Linux app using WebKitGTK WebDriver on both X11 and Wayland. Both flows selected a file and directory, compressed as ZIP, extracted into an automatically created destination, verified Unicode names, empty directories, and identical SHA-256 hashes. The optimized Debian package and portable archive were produced. This is an Ubuntu CI test, not a physical Wild OS device test.
+
+The Windows installer and universal macOS DMG built successfully; the Android ARM64 app built successfully (including bundled Rust library). These builds are not installed-GUI tests. A repeat with persistent Android signing is required before publication.
+
 ## Release acceptance (not verified by a successful build alone)
 
-Local Xvfb and Wayland Weston could not create display sockets in the restricted build environment. Native GUI verification was not achieved here. CI has installed-package X11 and Wayland test steps; results must be checked.
+The installed X11/Wayland Linux ZIP regression passed in CI as above. Other formats, physical devices, and additional error/permission flows still remain for GUI validation.
 
 - Linux `.deb` and portable layout: install/extract, run as normal user, test ZIP/7z/TAR.ZST from GUI, verify output bytes, destination selection and failed permission cases; X11 and Wayland.
 - Android API 29 and API 30+ physical device / emulator: allow and deny all-files permission, return from settings, choose Download root with permission, choose files/subfolder without permission, direct and content-URI data, large files, cancellation, archive verification, signed APK upgrade from the same certificate.
