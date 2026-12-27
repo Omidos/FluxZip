@@ -109,7 +109,14 @@ jobs:
 
       - name: Install Linux package and native GUI test tools
         run: |
-          sudo apt-get install -y -qq webkit2gtk-driver xvfb xauth weston dbus-x11
+          # Ubuntu 26.04 renamed the WebKitGTK driver; retain older distro support.
+          sudo apt-get update -qq
+          if apt-cache show webkitgtk-webdriver >/dev/null 2>&1; then
+            driver=webkitgtk-webdriver
+          else
+            driver=webkit2gtk-driver
+          fi
+          sudo apt-get install -y -qq "$driver" xvfb xauth weston dbus-x11
           sudo apt-get install -y ./dist-linux/*.deb
           cargo install tauri-driver --locked
           test -x /usr/bin/fluxzip-desktop
