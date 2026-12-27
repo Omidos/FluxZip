@@ -1,3 +1,4 @@
+import { Files, type FileMode } from "./components/Files";
 import { useEffect, useState } from "react";
 import {
   android,
@@ -111,7 +112,7 @@ export function App() {
   });
 
   const [system, setSystem] = useState<SystemInfo>({
-    version: "0.2.1",
+    version: "0.3.0",
     cpuCores: 8,
     hasSevenzip: true,
     sevenzipPath: null,
@@ -145,8 +146,12 @@ export function App() {
     t.dropTitle = sv ? "Hantera arkiv" : "Manage archives";
     t.dropSubtitle = sv ? "Packa och packa upp direkt på mobilen." : "Compress and extract on your device.";
     t.formatSupportNote = "ZIP · 7z · TAR.ZST";
+    t.profileSmallestDesc = sv ? "Inbyggd 7z med LZMA2." : "Built-in 7z with LZMA2.";
     t.outputLabel = sv ? "Filnamn" : "File name";
   }
+  const [files, setFiles] = useState<FileMode | null>(null);
+  const [destination, setDestination] = useState<string[] | null>(null);
+  useEffect(() => { document.querySelector(".app-main")?.scrollTo(0, 0); }, [view]);
   const [reading, setReading] = useState(false);
   const select = async (action: () => Promise<void>) => {
     if (reading) return;
@@ -198,28 +203,25 @@ export function App() {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-color-scheme: dark)").matches);
 
-  const handleAddFiles = async () => {
-    const paths = await pickFiles(true);
-    if (paths.length === 0) return;
-    const summaries = await inspectInputs(paths);
-    setInputs((prev) => {
-      const seen = new Set(prev.map((p) => p.path));
-      return [...prev, ...summaries.filter((s) => !seen.has(s.path))];
-    });
+  const stage = async (paths: string[]) => {
+    if (!android || !paths[0]?.startsWith("tree/")) return paths;
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<string[]>("pick_documents", { kind: "tree:" + JSON.stringify(paths) });
   };
-
-  const handleAddFolder = async () => {
-    const folder = await pickFolder();
-    if (!folder) return;
-    const summaries = await inspectInputs([folder]);
-    setInputs((prev) => {
-      const seen = new Set(prev.map((p) => p.path));
-      return [...prev, ...summaries.filter((s) => !seen.has(s.path))];
+  const addInputs = async (paths: string[]) => {
+    if (!paths.length) return;
+    const summaries = await inspectInputs(await stage(paths));
+    if (!summaries.length) throw Error(sv ? "Kunde inte läsa urvalet." : "Cannot read selection.");
+    setInputs(prev => {
+      const current = files === "browse" ? [] : prev;
+      const seen = new Set(current.map(p => p.path));
+      return [...current, ...summaries.filter(s => !seen.has(s.path))];
     });
+    setView("compress");
   };
 
   const handleOpenArchive = async (explicitPath?: string) => {
-    let target = explicitPath;
+    let target = explicitPath ? (await stage([explicitPath]))[0] : undefined;
     if (!target) {
       if (preview) {
         setListing(DEMO_LISTING);
@@ -318,9 +320,9 @@ export function App() {
     }
   };
 
-  const handleExtract = async (include: string[]) => {
+  const handleExtract = async (include: string[], location = "picker") => {
     if (!listing) return;
-    const dest = android ? "picker" : preview ? "/data/restored" : await pickFolder();
+    const dest = android ? location : preview ? "/data/restored" : await pickFolder();
     if (!dest) return;
     setOpState({
       status: "running",
@@ -404,6 +406,31 @@ export function App() {
 
   return (
     <div className={android ? "app-shell android" : "app-shell"}>
+      {files && <Files sv={sv} mode={files} close={() => setFiles(null)}
+        open={path => { setFiles(null); select(() => handleOpenArchive(path)); }}
+        add={paths => { setFiles(null); select(() => addInputs(paths)); }}
+        system={folder => {
+          setFiles(null);
+          select(async () => {
+            if (folder) {
+              const dir = await pickFolder();
+              if (dir) await addInputs([dir]);
+            } else await addInputs(await pickFiles(true));
+          });
+        }}
+      />}
+      {destination && <dialog className="file-dialog destination" ref={el => {if (el && !el.open) el.showModal();}}
+        onCancel={() => setDestination(null)}>
+        <h2>{sv ? "Packa upp till" : "Extract to"}</h2>
+        <p>{sv ? "Filerna hamnar i en ny mapp med arkivets namn." : "Files go in a new folder named after the archive."}</p>
+        <button className="btn primary" onClick={() => {setDestination(null); handleExtract(destination, "downloads");}}>
+          <Icon name="download"/>{sv ? "Hämtade filer" : "Downloads"}
+        </button>
+        <button className="btn secondary" onClick={() => {setDestination(null); handleExtract(destination);}}>
+          <Icon name="folder"/>{sv ? "Välj annan mapp" : "Choose another folder"}
+        </button>
+        <button className="btn ghost" onClick={() => setDestination(null)}>{t.cancelBtn}</button>
+      </dialog>}
       {reading && <div className="read-overlay" role="status"><div>
         {sv ? "Läser filer…" : "Reading files…"}<progress />
       </div></div>}
@@ -426,7 +453,7 @@ export function App() {
             className={`nav-tab ${view === "start" ? "active" : ""}`}
             onClick={() => setView("start")}
           >
-            {android && <span><Icon name="folder" size={23} /></span>}
+            {android && <span><Icon name="home" size={23} /></span>}
             {t.navStart}
           </button>
           <button
@@ -446,6 +473,10 @@ export function App() {
           >
             {android && <span><Icon name="archive" size={23} /></span>}
             {t.navArchive}
+          </button>
+          <button className="nav-tab" onClick={() => setFiles("browse")}>
+            {android && <span><Icon name="folder" size={23}/></span>}
+            {sv ? "Filer" : "Files"}
           </button>
         </nav>
 
@@ -478,7 +509,7 @@ export function App() {
             system={system}
             isPreview={preview}
             onCreate={() => setView("compress")}
-            onOpen={() => select(() => handleOpenArchive())}
+            onOpen={() => preview ? handleOpenArchive() : setFiles("open")}
             onPreviewCompress={() => setView("compress")}
             onPreviewArchive={() => {
               setListing(DEMO_LISTING);
@@ -496,8 +527,8 @@ export function App() {
             t={t}
             inputs={inputs}
             cpuCores={system.cpuCores}
-            onAddFiles={() => select(handleAddFiles)}
-            onAddFolder={() => select(handleAddFolder)}
+            sv={sv}
+            onChoose={() => setFiles("compress")}
             onRemoveInput={(p) =>
               setInputs((prev) => prev.filter((item) => item.path !== p))
             }
@@ -514,13 +545,14 @@ export function App() {
             listing={listing}
             onBack={() => setView("start")}
             onTest={handleTest}
-            onExtract={handleExtract}
+            onExtract={include => android ? setDestination(include) : handleExtract(include)}
           />
         )}
 
         {view === "operation" && opState && (
           <OperationView
             t={t}
+            sv={sv}
             state={opState}
             onCancel={() => {
               cancelOperation().catch(() => {});

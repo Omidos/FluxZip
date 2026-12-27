@@ -44,6 +44,9 @@ struct InputSummary {
 struct CompressRequest {
     inputs: Vec<String>,
     output: String,
+    #[cfg(target_os = "android")]
+    #[serde(default)]
+    downloads: bool,
     format: ArchiveFormat,
     level: u32,
     threads: usize,
@@ -100,7 +103,10 @@ async fn pick_documents(app: AppHandle, kind: String) -> Result<Vec<String>, Com
     #[cfg(target_os = "android")]
     return tauri::async_runtime::spawn_blocking(move || android::pick(&app, &kind))
         .await
-        .map_err(|e| CommandError { code: "error".into(), message: e.to_string() })?
+        .map_err(|e| CommandError {
+            code: "error".into(),
+            message: e.to_string(),
+        })?
         .map_err(map_err);
     #[cfg(not(target_os = "android"))]
     {
@@ -182,7 +188,16 @@ async fn start_compress(
             let _ = app.emit("fluxzip:progress", &ev);
         };
         #[cfg(target_os = "android")]
-        return android::compress(&app, &router, &inputs, &request.output, &settings, &token, &cb);
+        return android::compress(
+            &app,
+            &router,
+            &inputs,
+            &request.output,
+            request.downloads,
+            &settings,
+            &token,
+            &cb,
+        );
         #[cfg(not(target_os = "android"))]
         router.compress(&inputs, &output, &settings, &token, Some(&cb))
     })
@@ -253,11 +268,18 @@ async fn list_archive(
     let router = state.router.clone();
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "android")]
-        if !matches!(fluxzip_core::detect_format(Path::new(&path)),
-            ArchiveFormat::Zip | ArchiveFormat::SevenZip | ArchiveFormat::TarZst) {
-            return Err(fluxzip_core::ArchiveError::Unsupported("ZIP, 7z, TAR.ZST".into()));
+        if !matches!(
+            fluxzip_core::detect_format(Path::new(&path)),
+            ArchiveFormat::Zip | ArchiveFormat::SevenZip | ArchiveFormat::TarZst
+        ) {
+            return Err(fluxzip_core::ArchiveError::Unsupported(
+                "ZIP, 7z, TAR.ZST".into(),
+            ));
         }
-        router.list(Path::new(&path), password.as_deref().filter(|p| !p.is_empty()))
+        router.list(
+            Path::new(&path),
+            password.as_deref().filter(|p| !p.is_empty()),
+        )
     })
     .await
     .map_err(|e| CommandError {
@@ -325,10 +347,12 @@ pub fn run() {
 
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_android_fs::init()).setup(|app| {
-        android::clean(app.handle());
-        Ok(())
-    });
+    let builder = builder
+        .plugin(tauri_plugin_android_fs::init())
+        .setup(|app| {
+            android::clean(app.handle());
+            Ok(())
+        });
     builder
         .manage(state)
         .plugin(tauri_plugin_dialog::init())
@@ -336,6 +360,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_system_info,
             pick_documents,
+            browse_files,
             inspect_inputs,
             start_compress,
             start_extract,
@@ -345,4 +370,96 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running FluxZip desktop application");
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Directory {
+    path: PathBuf,
+    parent: Option<PathBuf>,
+    entries: Vec<InputSummary>,
+    access: bool,
+    api: i32,
+}
+
+#[tauri::command]
+async fn browse_files(app: AppHandle, path: Option<String>) -> Result<Directory, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<Directory, String> {
+        #[cfg(target_os = "android")]
+        {
+            use tauri_plugin_android_fs::AndroidFsExt;
+            if let Some(loc) = path
+                .as_deref()
+                .filter(|s| *s == "choose" || s.starts_with("tree/"))
+            {
+                return android::browse_tree(&app, loc)
+                    .map_err(|e| e.code_str().to_string() + ": " + &e.to_string());
+            }
+            let level = app.android_fs().api_level().map_err(|e| e.to_string())?;
+            Ok(Directory {
+                path: PathBuf::new(),
+                parent: None,
+                entries: vec![],
+                access: false,
+                api: level,
+            })
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let error = |e: std::io::Error| e.to_string();
+            let (root, downloads, api) = {
+                use tauri::Manager;
+                let home = app.path().home_dir().map_err(|e| e.to_string())?;
+                let downloads = app
+                    .path()
+                    .download_dir()
+                    .ok()
+                    .filter(|d| d.is_dir())
+                    .unwrap_or_else(|| home.clone());
+                (home, downloads, 0)
+            };
+            let dir = match path.as_deref() {
+                None => downloads,
+                Some("home") => root.clone(),
+                Some(p) => PathBuf::from(p),
+            }
+            .canonicalize()
+            .map_err(error)?;
+
+            let mut entries = vec![];
+            for item in fs::read_dir(&dir).map_err(error)? {
+                let entry = item.map_err(error)?;
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                if !kind.is_file() && !kind.is_dir() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let size = if kind.is_file() {
+                    entry.metadata().map(|m| m.len()).unwrap_or(0)
+                } else {
+                    0
+                };
+                entries.push(InputSummary {
+                    path: entry.path().to_string_lossy().into_owned(),
+                    name,
+                    is_dir: kind.is_dir(),
+                    size_bytes: size,
+                    file_count: 0,
+                });
+            }
+            entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
+            let parent = dir.parent().filter(|_| dir != root).map(Path::to_owned);
+            Ok(Directory {
+                path: dir,
+                parent,
+                entries,
+                access: true,
+                api,
+            })
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

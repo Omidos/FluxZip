@@ -29,7 +29,7 @@ export async function getSystemInfo(): Promise<SystemInfo> {
   if (!isTauri()) {
     const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
     return {
-      version: "0.2.1",
+      version: "0.3.0",
       cpuCores: cores,
       hasSevenzip: true,
       sevenzipPath: "/usr/bin/7z",

@@ -15,8 +15,8 @@ interface CompressViewProps {
   t: Messages;
   inputs: InputSummary[];
   cpuCores: number;
-  onAddFiles: () => void;
-  onAddFolder: () => void;
+  onChoose: () => void;
+  sv: boolean;
   onRemoveInput: (path: string) => void;
   onClearInputs: () => void;
   onPickOutput: (defaultName: string) => Promise<string | null>;
@@ -40,14 +40,16 @@ export function CompressView({
   t,
   inputs,
   cpuCores,
-  onAddFiles,
-  onAddFolder,
+  onChoose,
+  sv,
   onRemoveInput,
   onClearInputs,
   onPickOutput,
   onStart,
   onBack,
 }: CompressViewProps) {
+  const [review, setReview] = useState(false);
+  const [downloads, setDownloads] = useState(true);
   const [profile, setProfile] = useState<CompressionProfile>("fast_zip");
   const [level, setLevel] = useState(6);
   const [threads, setThreads] = useState(0);
@@ -62,7 +64,7 @@ export function CompressView({
     inputs.length > 0
       ? inputs[0].name.replace(/\.[^.]+$/, "")
       : "archive";
-  const [outputPath, setOutputPath] = useState(android ? "" : `/data/backup/${defaultBase}.zip`);
+  const [outputPath, setOutputPath] = useState("");
 
   const format = PROFILE_FORMAT[profile];
   const totalBytes = inputs.reduce((s, i) => s + i.sizeBytes, 0);
@@ -70,10 +72,13 @@ export function CompressView({
 
   const selectProfile = (next: CompressionProfile) => {
     setProfile(next);
+    setReview(true);
+    document.querySelector(".app-main")?.scrollTo(0,0);
+    if (!inputs.length) onChoose();
     if (next === "fast_zip") setLevel(6);
     if (next === "smallest_7z") setLevel(7);
     if (next === "ultra_fast_zst") setLevel(3);
-    if (android && !outputPath) return;
+    if (!outputPath) return;
     setOutputPath((prev) =>
       prev.replace(/\.(zip|7z|tar\.zst|tar\.xz|tar\.gz|tar)$/i, "") +
       PROFILE_EXT[next],
@@ -85,13 +90,16 @@ export function CompressView({
     if (picked) setOutputPath(picked);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (inputs.length === 0) return;
+    const output = android
+      ? (outputPath.trim() || defaultBase).replace(/\.(zip|7z|tar\.zst)$/i, "") + PROFILE_EXT[profile]
+      : outputPath || await onPickOutput(defaultBase + PROFILE_EXT[profile]);
+    if (!output) return;
     onStart({
       inputs: inputs.map((i) => i.path),
-      output: android
-        ? (outputPath.trim() || defaultBase).replace(/\.(zip|7z|tar\.zst)$/i, "") + PROFILE_EXT[profile]
-        : outputPath,
+      output,
+      downloads,
       format,
       level,
       threads,
@@ -113,20 +121,20 @@ export function CompressView({
           : t.levelSmallest;
 
   return (
-    <div className="panel-view">
+    <div className={review ? "panel-view review" : "panel-view"}>
       <div className="view-header">
         <div>
-          <h1>{t.compressHeading}</h1>
-          <p className="subtitle">{t.compressSub}</p>
+          <h1>{review ? t.compressHeading + " · " + PROFILE_EXT[profile].slice(1).toUpperCase() : t.compressHeading}</h1>
+          {!review && <p className="subtitle">{t.compressSub}</p>}
         </div>
-        <button className="btn ghost" onClick={onBack}>
+        <button className="btn ghost" onClick={() => review ? setReview(false) : onBack()}>
           <Icon name="arrowLeft" size={16} />
           {t.backBtn}
         </button>
       </div>
 
       {/* 3 human-friendly compression profiles */}
-      <div className="profile-grid" role="radiogroup" aria-label={t.compressHeading}>
+      {!review && <div className="profile-grid" role="radiogroup" aria-label={t.compressHeading}>
         <button
           type="button"
           role="radio"
@@ -177,8 +185,8 @@ export function CompressView({
           <div className="profile-title">{t.profileZstTitle}</div>
           <div className="profile-desc">{t.profileZstDesc}</div>
         </button>
-      </div>
-
+      </div>}
+      {review && <>
       {/* Input files card */}
       <section className="card">
         <div className="card-header">
@@ -191,13 +199,8 @@ export function CompressView({
             )}
           </div>
           <div className="btn-group">
-            <button className="btn small secondary" onClick={onAddFiles}>
-              <Icon name="file" size={14} />
-              {t.addFiles}
-            </button>
-            <button className="btn small secondary" onClick={onAddFolder}>
-              <Icon name="folder" size={14} />
-              {t.addFolder}
+            <button className="btn small secondary" onClick={onChoose}>
+              <Icon name="plus" size={18}/>{sv ? "Filer eller mapp" : "Files or folder"}
             </button>
             {inputs.length > 0 && (
               <button className="btn small ghost" onClick={onClearInputs}>
@@ -252,6 +255,10 @@ export function CompressView({
           </div>
         </div>
 
+        {android && <div className="save-choice">
+          <button className="btn" aria-pressed={downloads} onClick={() => setDownloads(true)}><Icon name="download"/>{sv ? "Hämtade filer" : "Downloads"}</button>
+          <button className="btn" aria-pressed={!downloads} onClick={() => setDownloads(false)}>{sv ? "Spara som…" : "Save as…"}</button>
+        </div>}
         <button
           type="button"
           className="disclosure-toggle"
@@ -387,6 +394,7 @@ export function CompressView({
           {t.startCompressBtn}
         </button>
       </div>
+      </>}
     </div>
   );
 }

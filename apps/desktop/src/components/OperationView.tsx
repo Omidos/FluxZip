@@ -1,3 +1,4 @@
+import { Comparison } from "./Comparison";
 import { android } from "../api";
 import { formatBytes, formatDuration, formatEta, formatSpeed } from "../format";
 import type { Messages } from "../i18n";
@@ -11,6 +12,7 @@ export type OperationState =
   | { status: "error"; mode: "compress" | "extract" | "test"; message: string; cancelled?: boolean };
 
 interface OperationViewProps {
+  sv: boolean;
   t: Messages;
   state: OperationState;
   onCancel: () => void;
@@ -19,6 +21,7 @@ interface OperationViewProps {
 }
 
 export function OperationView({
+  sv,
   t,
   state,
   onCancel,
@@ -55,14 +58,14 @@ export function OperationView({
               {state.status === "running"
                 ? state.progress.current_entry || "\u00a0"
                 : state.status === "done"
-                  ? (android ? state.summary.output_paths[0]?.split("/").pop() : state.summary.output_paths[0]) || t.integrityOk
+                  ? (android && state.mode === "compress" ? state.summary.output_paths[0]?.split("/").pop() : state.summary.output_paths[0]) || t.integrityOk
                   : state.message}
             </p>
           </div>
           {(!android || state.status !== "error") && <div className="op-percent mono">{Math.round(percent)}%</div>}
         </div>
 
-        {(!android || state.status !== "error") && <BlockGrid
+        {(!android || state.status === "running") && <BlockGrid
           percent={percent}
           active={state.status === "running"}
           labelPending={t.blocksLegendPending}
@@ -126,6 +129,7 @@ export function OperationView({
           </div>
         )}
 
+        {state.status === "done" && state.mode !== "test" && <Comparison sv={sv} summary={state.summary} extract={state.mode === "extract"}/>}
         <div className="op-actions">
           {state.status === "running" ? (
             <button className="btn secondary" onClick={onCancel}>

@@ -1,6 +1,7 @@
 import type { SVGProps } from "react";
 
 export type IconName =
+  | "home"
   | "archive"
   | "folder"
   | "file"
@@ -49,6 +50,8 @@ export function Icon({ name, size = 18, ...rest }: IconProps) {
 
 function renderPath(name: IconName) {
   switch (name) {
+    case "home":
+      return <path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/>;
     case "archive":
       return (
         <>

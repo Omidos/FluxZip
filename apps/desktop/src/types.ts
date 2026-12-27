@@ -103,6 +103,7 @@ export interface OperationSummary {
 export interface CompressRequest {
   inputs: string[];
   output: string;
+  downloads?: boolean;
   format: ArchiveFormat;
   level: number;
   threads: number;
