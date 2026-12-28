@@ -17,6 +17,8 @@ The subsequent fix handles secondary-pointer events explicitly, ignores non-prim
 
 [Second CI run 52265413704](https://github.com/Omidos/FluxZip/actions/runs/52265413704) again reached the archive file-manager action and timed out waiting for the secondary-click menu under native X11 WebKitWebDriver. The next candidate adds a visible, selection-only Actions control and reports the native input event trace. If a valid secondary/context event reaches the target without opening the menu, the native test must fail. If the driver does not deliver the requested event, the same actual menu is opened via the visible Actions control and all real filesystem assertions still run. Browser checks separately exercise real right-click and keyboard access. No installed or physical-device result is assumed.
 
+[Third CI run 52267634409](https://github.com/Omidos/FluxZip/actions/runs/52267634409) passed the previously failing native X11 context-menu step and opened an actual archive, but the Enter sequence closed the archive before preview. A possible cause is GTK/WebKit not transferring keyboard focus after selecting a button. The next candidate explicitly focuses the selected member, activates keyboard shortcuts on key release (to avoid transferring the down/up sequence across nested dialogs), and provides a visible Preview action. Native GUI verifies actual member bytes through this visible action; independent frontend regression verifies Enter, Space and Preview. Subsequent native file-operation and Wayland results remain to be verified.
+
 
 24 workspace tests passed. The native Tauri Rust library passed 26 tests;
 one additional real cross-device move test was initially ignored by the normal

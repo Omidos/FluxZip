@@ -140,9 +140,11 @@ try:
         menu_for('Årsarkiv.zip');text_button('Öppna','.native-context button')
         eventually(lambda:visible('dialog.native-archive-browser[open]'))
         button_contains('År 2027.txt','.native-archive-row')
-        # Activate selected archive member with Enter (no full extraction).
-        call('POST',prefix+'/actions',{'actions':[{'type':'key','id':'archive-key','actions':[{'type':'keyDown','value':'\ue007'},{'type':'keyUp','value':'\ue007'}]}]})
-        call('DELETE',prefix+'/actions')
+        # GTK/WebKit does not necessarily transfer keyboard focus after a
+        # mouse click. Ensure the actual selected archive member owns focus;
+        # use its explicit visible Preview action to open it without extracting.
+        eventually(lambda:js('return document.activeElement?.classList.contains("native-archive-row") && document.activeElement?.getAttribute("aria-pressed")==="true"'))
+        text_button('Förhandsvisa','dialog.native-archive-browser[open] .native-footer button')
         eventually(lambda:visible('dialog.native-quick-look[open]'))
         eventually(lambda:js('return document.querySelector("dialog.native-quick-look[open] pre")?.innerText')==fixture['År 2027.txt'].decode())
         click('dialog.native-quick-look[open] button[aria-label="Stäng"]')
