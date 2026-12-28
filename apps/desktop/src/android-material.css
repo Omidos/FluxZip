@@ -215,3 +215,79 @@
 .android .ref-time .ref-meter>span:first-child {max-width:100%;}
 .android :is(.text-input,.select-input,.search-input):focus-visible {outline:0;}
 .android .mobile-search:focus-within {box-shadow:inset 0 0 0 2px var(--md-primary);}
+/* 0.4.1: one review screen, actual archive actions, no additional wizard steps. */
+.android .brand-app-icon {width:36px;height:36px;flex:0 0 36px;}
+.android .md-quick-compress .md-quick-content {display:flex;flex-direction:column;gap:12px;padding:12px 16px 16px;}
+.android .md-quick-content .field {gap:6px;min-width:0;margin:0;}
+.android .md-quick-content .field-label,.android .md-quick-content .field label {font-size:14px;line-height:20px;color:var(--md-on-variant);font-weight:500;}
+.android .md-quick-content .text-input,.android .md-quick-content .select-input {width:100%;min-height:56px;font-size:16px;}
+.android .md-quick-content .md-selected-summary,.android .md-quick-content .md-dest-choice {width:100%;min-height:72px;margin:0;padding:8px 0;gap:12px;border:0;border-bottom:1px solid var(--md-outline-variant);text-align:left;background:transparent;}
+.android .md-quick-content .md-selected-summary .md-list-copy {min-width:0;flex:1;overflow:hidden;}
+.android .md-quick-content .md-selected-summary strong {overflow-wrap:anywhere;}
+.android .md-edit-label {font-size:14px;font-weight:500;line-height:20px;color:var(--md-primary);white-space:nowrap;}
+.android .md-quick-content .md-dest-choice .md-list-copy {flex:1;min-width:0;overflow-wrap:anywhere;}
+.android .md-quick-content .md-default-dest {align-self:flex-end;margin-top:-8px;}
+.android .md-quick-content .disclosure-toggle {min-height:48px;display:flex;align-items:center;gap:8px;padding:0 4px;}
+.android .md-quick-content .advanced-grid {margin:0;}
+.android .md-quick-content .advanced-grid .field {margin:0 0 12px;}
+.android .flux-conflict h2 {text-align:left;overflow-wrap:anywhere;}
+.android .flux-conflict .md-field-icon {align-self:center;background:var(--md-container);color:var(--md-on-container);width:56px;height:56px;}
+.android .flux-conflict .conflicting-name {font-size:16px;line-height:24px;color:var(--md-on-surface);}
+.android .flux-conflict .md-conflict-actions .btn {width:100%;align-self:stretch;max-width:100%;}
+.android .flux-conflict .btn.danger:not(.ghost) {color:var(--md-on-primary)!important;}
+.android .flux-conflict .btn.danger:not(.ghost)::before {background:var(--md-error);}
+:root[data-theme="dark"] .android .flux-conflict .btn.danger:not(.ghost) {color:#690005!important;}
+.android .flux-conflict .btn.danger.ghost,.android .mobile-archive-sheet .danger {color:var(--md-error)!important;}
+.android .mobile-archive-sheet[open] {position:fixed;inset:auto 0 0;display:flex;flex-direction:column;gap:0;max-height:min(480px,calc(100% - 24px));overflow:auto;box-sizing:border-box;width:100%;max-width:100%;margin:0;padding:12px 16px max(16px,env(safe-area-inset-bottom));border:0;border-radius:28px 28px 0 0;background:var(--md-surface-low);color:var(--md-on-surface);}
+.android .mobile-archive-sheet::backdrop {background:#0007;}
+.android .md-sheet-heading {display:flex;gap:12px;align-items:center;min-height:64px;border-bottom:1px solid var(--md-outline-variant);padding:4px 0;}
+.android .md-sheet-heading strong {flex:1;min-width:0;font-size:17px;font-weight:500;line-height:24px;overflow-wrap:anywhere;}
+.android .mobile-archive-sheet .md-setting-row {min-height:56px;padding:4px 12px;font-size:16px;text-align:left;justify-content:flex-start;}
+.android .md-settings-body .reference-benchmarks {margin:16px 0 0;}
+.android .md-settings-body .reference-benchmarks > summary {min-height:48px;display:list-item;padding:12px 0;box-sizing:border-box;cursor:pointer;}
+
+/* Material list affordance: subtle 1dp inset dividers separate independent
+ * actions without increasing their size. Static informational rows remain
+ * unstyled; selected rows retain their existing tonal selection container. */
+.android .md-home-list {
+  background:var(--md-surface-low);
+  border-block:1px solid var(--md-outline-variant);
+}
+.android :is(.md-home-row,.md-archive-row,.md-radio-row,.md-switch-row,.mobile-archive-sheet button.md-setting-row,.mobile-file-menu>button) {position:relative;}
+.android .md-home-row:not(:last-child)::after,
+.android .md-archive-row:not(.selected):not(:last-child)::after,
+.android .md-settings-body :is(.md-radio-row,.md-switch-row):has(+ :is(.md-radio-row,.md-switch-row))::after,
+.android .mobile-archive-sheet button.md-setting-row:not(:last-child)::after,
+.android .mobile-file-menu>button:has(+button)::after {
+  content:"";
+  position:absolute;
+  inset:auto 16px 0 16px;
+  height:1px;
+  background:var(--md-outline-variant);
+  pointer-events:none;
+}
+.android .md-archive-row:not(.selected):not(:last-child)::after {left:72px;opacity:.75;}
+.android .mobile-file-browser .mobile-file-row:not(.selected):not(:last-child)::after {opacity:.75;}
+.android .mobile-archive-sheet button.md-setting-row:not(:last-child)::after {left:48px;right:12px;}
+.android .mobile-archive-sheet button.md-setting-row.danger {border-top:1px solid var(--md-outline-variant);}
+.android .mobile-archive-sheet button.md-setting-row:has(+.danger)::after {display:none;}
+.android .md-settings-body button.md-setting-row {
+  border-block:1px solid var(--md-outline-variant);
+  background:var(--md-surface-low);
+}
+.android :is(.md-home-row,button.md-setting-row,.md-format-row,.md-radio-row,.md-switch-row,.mobile-file-entry,.md-archive-entry,.mobile-file-menu>button,.disclosure-toggle) {
+  -webkit-tap-highlight-color:transparent;
+}
+.android :is(.md-home-row,button.md-setting-row,.md-format-row,.md-radio-row,.md-switch-row,.mobile-file-entry,.md-archive-entry,.mobile-file-menu>button,.disclosure-toggle):active:not(:disabled) {
+  background-color:color-mix(in srgb,var(--md-on-surface) 10%,transparent);
+}
+.android :is(.md-home-row,button.md-setting-row,.md-format-row,.mobile-file-entry,.md-archive-entry,.mobile-file-menu>button,.disclosure-toggle):focus-visible {
+  outline:2px solid var(--md-primary);
+  outline-offset:-3px;
+  border-radius:4px;
+}
+.android :is(.md-radio-row,.md-switch-row):has(input:focus-visible) {
+  outline:2px solid var(--md-primary);
+  outline-offset:-3px;
+  border-radius:4px;
+}

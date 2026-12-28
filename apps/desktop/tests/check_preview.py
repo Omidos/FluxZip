@@ -27,15 +27,17 @@ def assert_visible(view,text):
     top,bottom,height,disabled=json.loads(got);assert (top>=0 and bottom<=height+1 and not disabled),(text,got)
 try:
     time.sleep(.5)
-    for width,height in [(1280,800),(800,640),(390,844),(360,640)]:
-        view=QWebEngineView();view.resize(width,height);view.show()
+    for width,height,platform in [(1280,800,"Linux x86_64"),(1280,800,"Windows NT 10.0; Win64; x64"),(1280,800,"Macintosh; Intel Mac OS X 14_0"),(800,640,"Linux x86_64"),(390,844,"Linux x86_64"),(360,640,"Linux x86_64")]:
+        view=QWebEngineView();view.resize(width,height);view.page().profile().setHttpUserAgent(f"Mozilla/5.0 ({platform}) AppleWebKit/537.36 Chrome/123.0.0.0 Safari/537.36");view.show()
         view.setUrl(QUrl("http://127.0.0.1:4179/?lang=sv&theme=light"));wait(1200)
         assert js(view,"document.querySelector('.app-shell')!==null")
-        click(view,"Skapa arkiv");click(view,"Snabb & kompatibel","[role=radio]")
-        assert_visible(view,"Nästa");click(view,"Nästa")
+        click(view,"Skapa arkiv");assert_visible(view,"Komprimera nu")
+        assert js(view,"!!document.querySelector('.desktop-quick-compress')")
+        assert js(view,"!!document.querySelector('.windows')" if "Windows" in platform else "!!document.querySelector('.macos')" if "Macintosh" in platform else "!!document.querySelector('.cutefish')")
+        # Default name can be submitted without a save picker. Format and settings remain on one page.
         click(view,"Bläddra");click(view,"Avancerade inställningar")
         assert_visible(view,"Komprimera nu")
-        if os.environ.get("FLUXZIP_SCREENSHOTS"):view.grab().save(f"/tmp/flux-wizard-{width}.png")
+        if os.environ.get("FLUXZIP_SCREENSHOTS"):view.grab().save(f"/tmp/flux-wizard-{platform.split()[0]}-{width}.png")
         click(view,"Komprimera nu");wait(4000)
         assert js(view,"document.body.textContent.includes('Sparat utrymme i arkivet')"),js(view,"document.body.innerText")
         click(view,"Visa arkiv");click(view,"Packa upp allt")
@@ -49,8 +51,8 @@ try:
         if width>640:
             click(view,"Dubbelpanel")
             assert js(view,"document.querySelectorAll('.browser-pane').length===2")
-        if os.environ.get("FLUXZIP_SCREENSHOTS"):view.grab().save(f"/tmp/flux-files-{width}.png")
-        print("PASS browser preview",width,height,flush=True)
+        if os.environ.get("FLUXZIP_SCREENSHOTS"):view.grab().save(f"/tmp/flux-files-{platform.split()[0]}-{width}.png")
+        print("PASS browser preview",platform,width,height,flush=True)
         view.close();view.deleteLater();wait(100)
 finally:
     server.terminate()

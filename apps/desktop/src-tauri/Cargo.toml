@@ -1,6 +1,6 @@
 [package]
 name = "fluxzip-desktop"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 license = "MIT"
 description = "FluxZip — Fast parallel ZIP/Zip64 & 7-Zip archive manager"
@@ -24,6 +24,7 @@ walkdir = "2.5"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fluxzip-core = { path = "../../../crates/core" }
 fluxzip-router = { path = "../../../crates/router" }
+tempfile = "3"
 
 [profile.release]
 lto = "thin"
@@ -33,4 +34,3 @@ strip = "none"
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-android-fs = { version = "=31.0.1", default-features = false }
-tempfile = "3"

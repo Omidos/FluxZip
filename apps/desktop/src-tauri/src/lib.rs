@@ -2,6 +2,7 @@
 mod android;
 #[cfg(not(target_os = "android"))]
 mod desktop_paths;
+mod archive_files;
 
 use fluxzip_core::{
     ArchiveEngine, ArchiveFormat, ArchiveListing, CancelToken, CompressionSettings, ExtractOptions,
@@ -62,6 +63,8 @@ struct CompressRequest {
     password: Option<String>,
     encrypt_headers: bool,
     overwrite: OverwritePolicy,
+    #[serde(default)]
+    keep_both: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -166,6 +169,53 @@ fn inspect_inputs(paths: Vec<String>) -> Vec<InputSummary> {
 }
 
 #[tauri::command]
+async fn check_compress_destination(app: AppHandle, output: String, downloads: Option<bool>, destination: Option<String>) -> Result<archive_files::Collision, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        return android::check_destination(&app, &output, downloads.unwrap_or(false), destination.as_deref()).map_err(map_err);
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (downloads, destination);
+            let path = desktop_resolve_destination(&app, &output).map_err(map_err)?;
+            archive_files::check(&path, &output).map_err(map_err)
+        }
+    }).await.map_err(|e| CommandError { code: "error".into(), message: e.to_string() })?
+}
+
+#[tauri::command]
+async fn rename_archive(app: AppHandle, state: State<'_, AppState>, path: String, new_name: String) -> Result<String, CommandError> {
+    let slot = state.active_cancel.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = slot.lock().unwrap();
+        if guard.is_some() {
+            return Err(CommandError { code: "busy".into(), message: "Another operation is running.".into() });
+        }
+        let path = PathBuf::from(path);
+        #[cfg(target_os = "android")]
+        let result = android::rename_archive(&app, &path, &new_name);
+        #[cfg(not(target_os = "android"))]
+        let result = { let _ = app; archive_files::rename(&path, &new_name) };
+        result.map(|p| p.to_string_lossy().into_owned()).map_err(map_err)
+    }).await.map_err(|e| CommandError { code: "error".into(), message: e.to_string() })?
+}
+
+#[tauri::command]
+async fn delete_archive(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<(), CommandError> {
+    let slot = state.active_cancel.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = slot.lock().unwrap();
+        if guard.is_some() {
+            return Err(CommandError { code: "busy".into(), message: "Another operation is running.".into() });
+        }
+        let path = PathBuf::from(path);
+        #[cfg(target_os = "android")]
+        return android::delete_archive(&app, &path).map_err(map_err);
+        #[cfg(not(target_os = "android"))]
+        { let _ = app; archive_files::delete(&path).map_err(map_err) }
+    }).await.map_err(|e| CommandError { code: "error".into(), message: e.to_string() })?
+}
+
+#[tauri::command]
 async fn start_compress(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -186,7 +236,12 @@ async fn start_compress(
     let res = tauri::async_runtime::spawn_blocking(move || {
         let inputs: Vec<PathBuf> = request.inputs.into_iter().map(PathBuf::from).collect();
         #[cfg(not(target_os = "android"))]
-        let output = desktop_destination(&app, &request.output, false)?;
+        let output = {
+            let path = desktop_destination(&app, &request.output, false)?;
+            if request.keep_both {
+                PathBuf::from(archive_files::check(&path, &path.to_string_lossy())?.suggested_output)
+            } else { path }
+        };
         let settings = CompressionSettings {
             format: request.format,
             level: request.level.min(9),
@@ -195,7 +250,8 @@ async fn start_compress(
             volume_size: request.volume_size,
             password: request.password.filter(|p| !p.is_empty()),
             encrypt_headers: request.encrypt_headers,
-            overwrite: request.overwrite,
+            overwrite: if request.keep_both { OverwritePolicy::Error } else { request.overwrite },
+            excluded_input: None,
         };
 
         let cb = |ev: ProgressEvent| {
@@ -209,12 +265,13 @@ async fn start_compress(
             &request.output,
             request.downloads,
             request.destination.as_deref(),
+            request.keep_both,
             &settings,
             &token,
             &cb,
         );
         #[cfg(not(target_os = "android"))]
-        router.compress(&inputs, &output, &settings, &token, Some(&cb))
+        archive_files::compress_desktop(&router, &inputs, &output, &settings, &token, Some(&cb))
     })
     .await;
 
@@ -392,6 +449,9 @@ pub fn run() {
             browse_files,
             open_destination,
             inspect_inputs,
+            check_compress_destination,
+            rename_archive,
+            delete_archive,
             start_compress,
             start_extract,
             list_archive,
@@ -534,11 +594,16 @@ fn modified_at(path: &Path) -> Option<String> {
 }
 
 #[cfg(not(target_os = "android"))]
-fn desktop_destination(app: &AppHandle, raw: &str, directory: bool) -> fluxzip_core::Result<PathBuf> {
+fn desktop_resolve_destination(app: &AppHandle, raw: &str) -> fluxzip_core::Result<PathBuf> {
     use tauri::Manager;
     let home = app.path().home_dir().map_err(|e| fluxzip_core::ArchiveError::Other(e.to_string()))?;
     let fallback = app.path().download_dir().ok().filter(|p| p.is_dir()).unwrap_or(home);
-    let output = desktop_paths::resolve_destination(raw, &fallback)?;
+    Ok(desktop_paths::resolve_destination(raw, &fallback)?)
+}
+
+#[cfg(not(target_os = "android"))]
+fn desktop_destination(app: &AppHandle, raw: &str, directory: bool) -> fluxzip_core::Result<PathBuf> {
+    let output = desktop_resolve_destination(app, raw)?;
     if directory {
         desktop_paths::ensure_directory(&output)?;
     } else if let Some(parent) = output.parent() {

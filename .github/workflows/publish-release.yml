@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release version (v0.4.0)'
+        description: 'Release version (v0.4.1)'
         required: true
-        default: 'v0.4.0'
+        default: 'v0.4.1'
         type: string
       run_id:
         description: 'Successful CI run ID containing the matching signed installers'

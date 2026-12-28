@@ -58,6 +58,7 @@ pub fn compress_tar_zst(
             for entry in WalkDir::new(input) {
                 let entry = entry.map_err(|e| ArchiveError::Other(e.to_string()))?;
                 let p = entry.path();
+                if settings.excludes_input(p) { continue; }
                 let rel = p.strip_prefix(input).unwrap_or(p);
                 let name = if rel.as_os_str().is_empty() {
                     base.clone()

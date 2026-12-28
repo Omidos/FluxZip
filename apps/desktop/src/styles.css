@@ -1682,3 +1682,84 @@ html,body,#root {height:100%; overflow:hidden}
 .android :is(.wizard-content,.md-operation-content,.md-archive-list,.md-settings-body) {scrollbar-width:thin;scrollbar-color:var(--md-outline-variant) transparent}
 .android :is(.wizard-content,.md-operation-content,.md-archive-list,.md-settings-body)::-webkit-scrollbar {width:4px}
 .android :is(.wizard-content,.md-operation-content,.md-archive-list,.md-settings-body)::-webkit-scrollbar-thumb {background:var(--md-outline-variant);border-radius:4px}
+/* FluxZip magnetic-field identity and file collision controls */
+.brand-app-icon {width:34px;height:34px;flex:0 0 34px;object-fit:contain;display:block;}
+.drop-app-icon {width:88px;height:88px;object-fit:contain;display:block;margin:0 auto 8px;}
+.flux-conflict .conflicting-name {font-weight:600;overflow-wrap:anywhere;}
+.flux-conflict .md-field-icon {align-self:center;display:grid;place-items:center;width:52px;height:52px;border-radius:26px;background:var(--teal-bg);color:var(--accent);}
+.flux-conflict .md-conflict-actions {display:flex;flex-direction:column;gap:4px;align-items:stretch;}
+.flux-conflict small {overflow-wrap:anywhere;}
+.flux-conflict .btn.danger:not(.ghost) {background:#9e2525;border-color:#9e2525;color:#fff;}
+.flux-conflict .btn.danger.ghost,.file-browser .btn.danger.ghost {color:#b3261e;}
+:root[data-theme="dark"] :is(.flux-conflict,.file-browser) .btn.danger.ghost {color:#ffb4ab;}
+
+/* Platform-native desktop presentation. Cutefish / Finder-style side places;
+ * Fluent keeps its own more squared controls and Windows blue. */
+.cutefish {
+  --bg:#f4f5f8;--surface:#fff;--surface-muted:#f0f2f6;--surface-hover:#edf3ff;
+  --border:#dfe3eb;--border-strong:#c6cedb;--teal:#3179de;--teal-bright:#165dbb;
+  --teal-bg:#deebff;--accent:#1767c7;--accent-hover:#0c55ae;--accent-fg:#fff;
+}
+.windows {
+  --bg:#f3f3f3;--surface:#fff;--surface-muted:#f5f5f5;--surface-hover:#ebebeb;
+  --border:#d9d9d9;--border-strong:#bfbfbf;--teal:#0067c0;--teal-bright:#005a9e;
+  --teal-bg:#ddeefd;--accent:#0067c0;--accent-hover:#005a9e;--accent-fg:#fff;
+}
+:root[data-theme="dark"] :is(.cutefish,.windows) {
+  --bg:#1b1d22;--surface:#23262e;--surface-muted:#2c303a;--surface-hover:#303c50;
+  --border:#363d4a;--border-strong:#576578;--teal:#73b2ff;--teal-bright:#a5cbff;
+  --teal-bg:#263f63;--accent:#8ab9fb;--accent-hover:#b4d6ff;--accent-fg:#0e294c;
+}
+@media(prefers-color-scheme:dark) {
+ :root:not([data-theme="light"]) :is(.cutefish,.windows) {
+  --bg:#1b1d22;--surface:#23262e;--surface-muted:#2c303a;--surface-hover:#303c50;
+  --border:#363d4a;--border-strong:#576578;--teal:#73b2ff;--teal-bright:#a5cbff;
+  --teal-bg:#263f63;--accent:#8ab9fb;--accent-hover:#b4d6ff;--accent-fg:#0e294c;
+ }
+}
+:is(.cutefish,.windows) .desktop-quick-compress .quick-inputs {
+  border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface);
+}
+.desktop-quick-content {display:flex;flex-direction:column;gap:12px;}
+.desktop-quick-content .quick-input-list {max-height:160px;overflow:auto;margin-top:8px;}
+.desktop-quick-content .input-row {min-height:36px;border-bottom:1px solid var(--border);border-radius:0;padding:4px;}
+.desktop-quick-content .input-row:last-child {border-bottom:0}
+.desktop-quick-content .card-title-row {flex-wrap:wrap;}
+.desktop-quick-content .input-with-btn .text-input {min-width:0;flex:1}
+.desktop-quick-content .input-with-btn .btn {flex-shrink:0}
+.desktop-quick-content .disclosure-toggle {align-self:flex-start;min-height:40px;}
+.desktop-quick-content .field {margin:0}
+.desktop-quick-content .advanced-grid {margin:0}
+.desktop-browser-frame {display:flex;flex:1;min-height:0;gap:12px;overflow:hidden;}
+.desktop-browser-content {display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;gap:8px;}
+.desktop-places {flex:0 0 154px;display:flex;flex-direction:column;gap:4px;align-items:stretch;flex-wrap:nowrap;background:var(--surface-muted);border:0;padding:9px;border-radius:10px;overflow:auto;}
+.desktop-places .places-label {font-size:11px;font-weight:650;color:var(--text-muted);margin:3px 4px 5px;}
+.desktop-places .btn {justify-content:flex-start;min-height:34px;text-align:left;white-space:normal;word-break:normal;padding:5px 8px;gap:8px;flex-shrink:0;}
+.desktop-places .btn svg {width:17px;height:17px;flex-shrink:0}
+.desktop-places .btn[aria-current="location"] {background:var(--accent);color:var(--accent-fg);}
+.desktop-places .btn[aria-current="location"] svg {color:inherit;}
+.desktop-browser-content .browser-pane {border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:8px;}
+.desktop-browser-content .file-crumb {background:var(--surface-muted);border-radius:6px;padding:4px;}
+.desktop-browser-content .file-name {font-weight:500;}
+.desktop-file-glyph {display:grid;place-items:center;flex:0 0 36px!important;align-self:center;min-width:0;}
+.desktop-file-glyph.kind-folder svg {color:#418fe9;fill:#9acbff;stroke-width:1.55}
+.desktop-file-glyph.kind-archive svg {color:#a46b2b;}
+.file-grid .desktop-file-glyph {width:48px;height:48px;}
+.file-grid .file-item {background:transparent;border-color:transparent;}
+.file-grid .file-item:hover,.file-grid .file-item.selected {background:var(--teal-bg);border-color:var(--border);}
+.windows .desktop-places,.windows .desktop-browser-content .browser-pane,.windows .desktop-quick-compress .quick-inputs {border-radius:6px;}
+.windows .desktop-places .btn[aria-current="location"] {background:var(--teal-bg);color:var(--text);box-shadow:inset 3px 0 var(--accent);}
+@media(max-width:640px) {
+  .desktop-browser-frame {flex-direction:column;gap:6px;}
+  .desktop-places {flex:0 0 auto;flex-direction:row;gap:4px;border-radius:8px;overflow-x:auto;padding:5px;}
+  .desktop-places .places-label {display:none;}
+  .desktop-places .btn {white-space:nowrap;min-width:max-content;min-height:36px;}
+  .desktop-browser-content {overflow:hidden;}
+  .desktop-quick-content .card-header {flex-wrap:wrap;}
+  .desktop-quick-content .quick-input-list {max-height:96px;}
+}
+.macos {font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif}
+.macos .desktop-places {background:color-mix(in srgb,var(--surface-muted) 87%,var(--surface) 13%)}
+:is(.cutefish,.windows) {accent-color:var(--accent);}
+:is(.cutefish,.windows) .desktop-quick-compress .btn:focus-visible {outline:2px solid var(--accent);outline-offset:-2px;}
+:is(.cutefish,.windows) .file-browser .file-shortcuts button {flex:0 1 auto;padding-inline:12px;}

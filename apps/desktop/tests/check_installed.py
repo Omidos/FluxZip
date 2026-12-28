@@ -46,18 +46,48 @@ try:
         wait_text('FluxZip')
         if not js('return document.body.innerText.includes("Skapa arkiv")'):
             click('button[aria-label="Byt till svenska"]')
-        text_button('Skapa arkiv');button_contains('Snabb & kompatibel','[role=radio]')
+        text_button('Skapa arkiv')
         enter('input[aria-label="Sökväg"]',str(source));text_button('Gå')
         click('input[aria-label="Markera År 2027.txt"]');click('input[aria-label="Markera Mapp med mellanrum"]')
-        text_button('Lägg till (2)');text_button('Nästa')
-        archive=base/'ny mapp'/'Årsarkiv.zip';enter('#output-path',str(archive));text_button('Komprimera nu');wait_text('Klart!')
+        text_button('Lägg till (2)');wait_text('Kontrollera och komprimera')
+        archive=base/'ny mapp'/'Årsarkiv.zip';enter('#output-path',str(archive))
+        # Back/Edit keeps the selected two files and chosen output name.
+        text_button('Tillbaka','.desktop-quick-compress button')
+        eventually(lambda:js('return document.querySelectorAll(".file-item input:checked").length===2'))
+        text_button('Lägg till (2)')
+        assert js('return document.querySelector("#output-path").value')==str(archive)
+        text_button('Komprimera nu');wait_text('Klart!')
         assert archive.exists() and archive.stat().st_size>0,archive
         text_button('Visa arkiv');wait_text('År 2027.txt');text_button('Packa upp allt')
         out=base/'ny destination';enter('#extract-path',str(out));text_button('Packa upp','.destination button');wait_text('Klart!')
         for name,data in fixture.items():
             assert hashlib.sha256((out/name).read_bytes()).digest()==hashlib.sha256(data).digest(),name
         assert (out/'Mapp med mellanrum'/'Tom').is_dir()
-        print('PASS installed Tauri GUI',os.environ.get('GDK_BACKEND'), 'ZIP, selected file+folder, Unicode, automatic destination, byte hashes, empty directory')
+        # Existing output collision must offer a numbered copy without changing the original bytes.
+        original=archive.read_bytes()
+        text_button('Tillbaka till start');text_button('Skapa arkiv')
+        enter('input[aria-label="Sökväg"]',str(source));text_button('Gå')
+        click('input[aria-label="Markera År 2027.txt"]');click('input[aria-label="Markera Mapp med mellanrum"]')
+        text_button('Lägg till (2)');enter('#output-path',str(archive));text_button('Komprimera nu');wait_text('Arkivet finns redan')
+        text_button('Avbryt','.flux-conflict button');assert js('return document.querySelector("#output-path").value')==str(archive)
+        text_button('Komprimera nu');button_contains('Behåll båda','.flux-conflict button');wait_text('Klart!')
+        assert archive.read_bytes()==original and archive.with_name('Årsarkiv (1).zip').exists()
+        # Reopen the same directory through the actual file browser; check rename and quick extraction.
+        text_button('Tillbaka till start');text_button('Filer','.top-nav button')
+        enter('input[aria-label="Sökväg"]',str(archive.parent));text_button('Gå')
+        click('button[aria-label="Åtgärder för Årsarkiv.zip"]');text_button('Byt namn','.entry-actions button')
+        enter('#archive-new-name','Omdöpt arkiv.zip');text_button('Spara','.flux-conflict button')
+        renamed=archive.with_name('Omdöpt arkiv.zip');eventually(lambda:renamed.exists());assert not archive.exists()
+        click('button[aria-label="Åtgärder för Omdöpt arkiv.zip"]');text_button('Packa upp','.entry-actions button')
+        out2=base/'snabb uppackning';enter('#extract-path',str(out2));text_button('Packa upp','.destination button');wait_text('Klart!')
+        for name,data in fixture.items(): assert (out2/name).read_bytes()==data
+        text_button('Tillbaka till start');text_button('Filer','.top-nav button')
+        enter('input[aria-label="Sökväg"]',str(renamed.parent));text_button('Gå')
+        click('button[aria-label="Åtgärder för Omdöpt arkiv.zip"]');text_button('Ta bort','.entry-actions button')
+        text_button('Ta bort','.flux-conflict button');eventually(lambda:not renamed.exists())
+        assert (source/'År 2027.txt').read_bytes()==fixture['År 2027.txt']
+        print('PASS archive rename, direct extraction and delete on installed GUI')
+        print('PASS installed Tauri GUI' ,os.environ.get('GDK_BACKEND'), 'ZIP, selected file+folder, Unicode, automatic destination, byte hashes, empty directory')
 finally:
     if session:
         try: call('DELETE',f'/session/{session}')

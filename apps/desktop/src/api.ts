@@ -29,11 +29,11 @@ export async function getSystemInfo(): Promise<SystemInfo> {
   if (!isTauri()) {
     const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
     return {
-      version: "0.4.0",
+      version: "0.4.1",
       cpuCores: cores,
       hasSevenzip: true,
       sevenzipPath: "/usr/bin/7z",
-      os: "linux",
+      os: /Windows/i.test(navigator.userAgent)?"windows":/Mac OS X|Macintosh/i.test(navigator.userAgent)?"macos":"linux",
       hardware: {
         cpuCores: cores,
         arch: "x86_64",
@@ -339,4 +339,21 @@ function runDemoOperation(
       }
     }, 120);
   });
+}
+
+export interface CompressDestinationCheck { exists:boolean; suggestedOutput:string; canReplace:boolean; checkable:boolean }
+export async function checkCompressDestination(request: Pick<CompressRequest,"output"|"downloads"|"destination">):Promise<CompressDestinationCheck>{
+  if(!isTauri())return {exists:false,suggestedOutput:request.output,canReplace:true,checkable:true};
+  const {invoke}=await import("@tauri-apps/api/core");
+  return invoke<CompressDestinationCheck>("check_compress_destination",{output:request.output,downloads:request.downloads??null,destination:request.destination??null});
+}
+export async function renameArchive(path:string,newName:string):Promise<string>{
+  if(!isTauri())return path.replace(/[^/\\]*$/,newName);
+  const {invoke}=await import("@tauri-apps/api/core");
+  return invoke<string>("rename_archive",{path,newName});
+}
+export async function deleteArchive(path:string):Promise<void>{
+  if(!isTauri())return;
+  const {invoke}=await import("@tauri-apps/api/core");
+  await invoke<void>("delete_archive",{path});
 }

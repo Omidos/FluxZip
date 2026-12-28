@@ -80,10 +80,13 @@ impl ArchiveEngine for SevenZipEngine {
             return tar_zst::compress_tar_zst(inputs, output, settings, cancel, on_progress);
         }
 
-        if settings.format == ArchiveFormat::SevenZip && self.binary.is_none() {
+        if settings.format == ArchiveFormat::SevenZip && (self.binary.is_none() || settings.excluded_input.is_some()) {
             return native_7z::compress_7z_native(inputs, output, settings, cancel, on_progress);
         }
 
+        if settings.excluded_input.is_some() {
+            return Err(ArchiveError::Unsupported("This archive format cannot safely replace an archive inside a selected folder. Choose ZIP, 7z, TAR.ZST, or a destination outside the selected folder.".into()));
+        }
         if inputs.is_empty() {
             return Err(ArchiveError::InvalidInput("No input files specified".into()));
         }

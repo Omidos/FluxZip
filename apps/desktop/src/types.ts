@@ -117,6 +117,7 @@ export interface CompressRequest {
   password: string | null;
   encryptHeaders: boolean;
   overwrite: OverwritePolicy;
+  keepBoth?: boolean;
 }
 
 export interface ExtractRequest {

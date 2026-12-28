@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { Messages } from "../i18n";
 import type { SystemInfo } from "../types";
 import { Icon } from "./Icon";
-import { android } from "../api";
+import { ReferenceBenchmarks } from "./Comparison";
+import { android, isTauri } from "../api";
 
 interface StartViewProps {
   t: Messages;
@@ -53,17 +54,11 @@ export function StartView({
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          onCreate();
+          if(!isTauri()) onCreate();
         }}
       >
-        <div className="drop-icon-mark" aria-hidden="true">
-          <div className="mini-grid">
-            <span className="mg c1" />
-            <span className="mg c2" />
-            <span className="mg c3" />
-            <span className="mg c4" />
-          </div>
-        </div>
+        <img className="drop-app-icon" src="./fluxzip-icon.svg" alt="" aria-hidden="true"/>
+
         <h1 className="drop-title">{dragging ? t.dropActive : t.dropTitle}</h1>
         <p className="drop-subtitle">{t.dropSubtitle}</p>
 
@@ -76,6 +71,7 @@ export function StartView({
             <Icon name="archive" size={18} />
             {t.openArchive}
           </button>
+        <button className="btn secondary" onClick={onBrowse}><Icon name="folder" size={18}/>{sv?"Mina filer":"My files"}</button>
         </div>
 
         <p className="format-note">{t.formatSupportNote}</p>
@@ -112,6 +108,7 @@ export function StartView({
           </span>
         </div>
 
+        <ReferenceBenchmarks sv={!!sv}/>
         {isPreview && (
           <div className="preview-links">
             <span className="muted-sm">{t.recentPreview}:</span>

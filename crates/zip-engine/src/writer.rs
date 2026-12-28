@@ -72,7 +72,7 @@ pub fn compress_zip(
     }
 
     let start = Instant::now();
-    let items = collect_inputs(inputs)?;
+    let items = collect_inputs(inputs, settings)?;
     let total_files = items.iter().filter(|i| !i.is_dir).count() as u64;
     let total_bytes: u64 = items.iter().map(|i| i.size).sum();
 
@@ -1075,7 +1075,7 @@ fn write_central_dir_header(writer: &mut impl Write, rec: &CentralDirRecord) -> 
     Ok(())
 }
 
-fn collect_inputs(inputs: &[PathBuf]) -> Result<Vec<InputItem>> {
+fn collect_inputs(inputs: &[PathBuf], settings: &CompressionSettings) -> Result<Vec<InputItem>> {
     let mut items = Vec::new();
     for input in inputs {
         if !input.exists() {
@@ -1107,6 +1107,7 @@ fn collect_inputs(inputs: &[PathBuf]) -> Result<Vec<InputItem>> {
             for entry in WalkDir::new(input) {
                 let entry = entry.map_err(|e| ArchiveError::Other(e.to_string()))?;
                 let path = entry.path();
+                if settings.excludes_input(path) { continue; }
                 let rel = path.strip_prefix(input).unwrap_or(path);
                 let is_dir = entry.file_type().is_dir();
 

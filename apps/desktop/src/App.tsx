@@ -1,9 +1,10 @@
 import { Files, type FileMode } from "./components/Files";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState, useRef, type CSSProperties } from "react";
 import {
   android,
   cancelOperation,
   chooseAndroidDestination,
+  checkCompressDestination,
   clearStagedInputs,
   openDestination,
   DEMO_INPUTS,
@@ -23,6 +24,9 @@ import {
 } from "./api";
 import { ArchiveView } from "./components/ArchiveView";
 import { CompressView } from "./components/CompressView";
+import { ArchiveConflictDialog, type ArchiveConflict } from "./components/ArchiveConflictDialog";
+import { newCompressDraft,baseName,numberedName } from "./compressDraft";
+import { ReferenceBenchmarks } from "./components/Comparison";
 import { Icon } from "./components/Icon";
 import { OperationView, type OperationState } from "./components/OperationView";
 import { StartView } from "./components/StartView";
@@ -123,7 +127,7 @@ export function App() {
   useEffect(() => { try { localStorage.setItem("fluxzip-system-colors", String(systemColors)); } catch { /* optional preference */ } }, [systemColors]);
 
   const [system, setSystem] = useState<SystemInfo>({
-    version: "0.4.0",
+    version: "0.4.1",
     cpuCores: 8,
     hasSevenzip: false,
     sevenzipPath: null,
@@ -144,6 +148,12 @@ export function App() {
   const [inputs, setInputs] = useState<InputSummary[]>(() =>
     preview ? DEMO_INPUTS : [],
   );
+  const [draft,setDraft]=useState(newCompressDraft);
+  const [selectionSources,setSelectionSources]=useState<{source:string;staged:string[]}[]>([]);
+  const lastCompressionPath=useRef<string|null>(null);
+  const [conflict,setConflict]=useState<ArchiveConflict|null>(null);
+  const [lastExtract,setLastExtract]=useState<{include:string[];path:string}|null>(null);
+  const compressInFlight=useRef(false);
   const [listing, setListing] = useState<ArchiveListing | null>(() =>
     preview ? DEMO_LISTING : null,
   );
@@ -164,17 +174,17 @@ export function App() {
   const [nativePalette,setNativePalette]=useState<{light:Record<string,string>;dark:Record<string,string>}|null>(null);
   const [files, setFiles] = useState<FileMode | null>(null);
   const [browserPath,setBrowserPath] = useState<string|null>(null);
-  const openFiles=(mode:FileMode,path:string|null=null)=>{setBrowserPath(path);setFiles(mode);};
+  const openFiles=(mode:FileMode,path:string|null=null)=>{setBrowserPath(path??(mode==="compress"?lastCompressionPath.current:null));setFiles(mode);};
   const [destination, setDestination] = useState<string[] | null>(null);
   const [extractPath, setExtractPath] = useState("");
   const [extractError, setExtractError] = useState("");
   const [archivePassword, setArchivePassword] = useState("");
-  const [secretPrompt,setSecretPrompt] = useState<{path:string;wrong:boolean}|null>(null);
+  const [secretPrompt,setSecretPrompt] = useState<{path:string;wrong:boolean;extractImmediately?:boolean}|null>(null);
   const [secret,setSecret] = useState("");
   const fullFormats = !android && system.hasSevenzip;
   const reset = () => {
-    if(android){setInputs([]);setListing(null);void clearStagedInputs().catch(()=>{});}
-    setArchivePassword("");setView("start");
+    setInputs(preview?DEMO_INPUTS:[]);setSelectionSources([]);lastCompressionPath.current=null;if(android){setListing(null);void clearStagedInputs().catch(()=>{});}
+    setDraft(newCompressDraft());setConflict(null);setLastExtract(null);setArchivePassword("");setView("start");
   };
   if(!fullFormats){
     t.formatSupportNote="ZIP · 7z · TAR.ZST";
@@ -199,24 +209,26 @@ export function App() {
     const back = () => {
       if(showSettings)setShowSettings(false);
       else if (files) {if(window.dispatchEvent(new Event("fluxzip:fileBack",{cancelable:true})))setFiles(null);}
+      else if (conflict) setConflict(null);
       else if (secretPrompt) setSecretPrompt(null);
       else if (destination) setDestination(null);
       else if(view==="compress"){
         const handled=!window.dispatchEvent(new Event("fluxzip:wizardBack",{cancelable:true}));
         if(!handled)reset();
-      } else if (!running && view !== "start") reset();
+      } else if(view==="operation"&&!running&&opState?.status==="error")retryOperation();
+      else if (!running && view !== "start") reset();
     };
     window.addEventListener("fluxzip:back",back);
     window.addEventListener("popstate",back);
     let disposed=false;
     let unregister:(()=>Promise<void>)|undefined;
-    if(android&&(showSettings||files||secretPrompt||destination||view!=="start")){
+    if(android&&(showSettings||files||secretPrompt||destination||conflict||view!=="start")){
       import("@tauri-apps/api/core").then(({addPluginListener})=>addPluginListener("app","back-button",back)).then(listener=>{
         if(disposed)void listener.unregister();else unregister=()=>listener.unregister();
       }).catch(()=>{});
     }
     return () => {disposed=true;void unregister?.();window.removeEventListener("fluxzip:back",back);window.removeEventListener("popstate",back);};
-  }, [files,destination,secretPrompt,view,running,showSettings]);
+  }, [files,destination,secretPrompt,conflict,view,running,showSettings,opState,lastExtract,listing]);
   useEffect(() => { document.querySelector(".app-main")?.scrollTo(0, 0); }, [view]);
   const [reading, setReading] = useState(false);
   const select = async (action: () => Promise<void>) => {
@@ -278,19 +290,27 @@ export function App() {
     const staged=await invoke<string[]>("pick_documents", { kind: "tree:" + JSON.stringify(treePaths) });
     return [...paths.filter(path=>!path.startsWith("tree/")),...staged];
   };
-  const addInputs = async (paths: string[]) => {
+  const addInputs = async (paths: string[], mode:FileMode|null=files, append=false) => {
     if (!paths.length) return;
+    if(android){
+      const existing=mode==="browse"?[]:selectionSources;
+      const wanted=[...new Set(append?[...existing.map(x=>x.source),...paths]:paths)];
+      const sources:typeof selectionSources=[];
+      for(const path of wanted){const previous=existing.find(x=>x.source===path);sources.push(previous??{source:path,staged:await stage([path])});}
+      const summaries=await inspectInputs([...new Set(sources.flatMap(x=>x.staged))]);
+      if(!summaries.length)throw Error(sv?"Kunde inte läsa urvalet.":"Cannot read selection.");
+      setSelectionSources(sources);setInputs(summaries);
+      if(mode==="browse")setDraft(newCompressDraft());
+      setView("compress");return;
+    }
     const summaries = await inspectInputs(await stage(paths));
     if (!summaries.length) throw Error(sv ? "Kunde inte läsa urvalet." : "Cannot read selection.");
-    setInputs(prev => {
-      const current = files === "browse" ? [] : prev;
-      const seen = new Set(current.map(p => p.path));
-      return [...current, ...summaries.filter(s => !seen.has(s.path))];
-    });
+    setInputs(prev=>{const current=append&&mode!=="browse"?prev:[];const seen=new Set(current.map(p=>p.path));return [...current,...summaries.filter(x=>!seen.has(x.path))];});
+    if(mode==="browse")setDraft(newCompressDraft());
     setView("compress");
   };
 
-  const handleOpenArchive = async (explicitPath?: string, password?: string) => {
+  const handleOpenArchive = async (explicitPath?: string, password?: string, extractImmediately=false) => {
     let target = explicitPath ? (await stage([explicitPath]))[0] : undefined;
     if (!target) {
       if (preview) {
@@ -330,10 +350,11 @@ export function App() {
       setArchivePassword(password||"");
       setSecretPrompt(null);
       setView("archive");
+      if(extractImmediately)beginExtract([]);
     } catch (err) {
       const code=typeof err==="object"&&err&&"code" in err?String(err.code):"";
       if(code==="password_required"||code==="wrong_password"){
-        setSecretPrompt({path:target,wrong:code==="wrong_password"});setSecret("");return;
+        setSecretPrompt({path:target,wrong:code==="wrong_password",extractImmediately});setSecret("");return;
       }
       setOpState({
         status: "error",
@@ -359,7 +380,34 @@ export function App() {
     })).then(unlisten=>{if(disposed)unlisten();else off=unlisten;}).catch(()=>{});
     return()=>{disposed=true;off?.();};
   },[view,system.hasSevenzip]);
-  const handleStartCompress = async (req: CompressRequest) => {
+  const isCollision=(err:unknown)=>typeof err==="object"&&err!==null&&"code" in err&&["already_exists","destination_exists"].includes(String(err.code));
+  const errorMessage=(err:unknown)=>typeof err==="object"&&err!==null&&"message" in err?String(err.message):String(err);
+  const inspectCollision=async(req:CompressRequest)=>{
+    const check=await checkCompressDestination(req);
+    // Native filesystem is authoritative; never invent eligibility for replacement.
+    return {...check,suggestedOutput:check.suggestedOutput||numberedName(req.output)};
+  };
+  const handleStartCompress = async (req:CompressRequest):Promise<void>=>{
+    if(compressInFlight.current)return;
+    compressInFlight.current=true;
+    try{
+      const check=await inspectCollision(req);
+      if(check.exists){setConflict({request:req,check});return;}
+      // A file can appear between preflight and compression. Backend must refuse overwrite unless explicitly confirmed.
+      await performCompression({...req,overwrite:"error",keepBoth:false});
+    }catch(err){
+      setOpState({status:"error",mode:"compress",message:errorMessage(err)});setView("operation");
+    }finally{compressInFlight.current=false;}
+  };
+  const resolveConflict=async(action:"rename"|"both"|"replace",newName?:string)=>{
+    if(!conflict||compressInFlight.current)return;
+    const req=conflict.request;setConflict(null);
+    if(action==="rename"&&newName){const output=req.output.slice(0,req.output.length-baseName(req.output).length)+newName;setDraft(prev=>({...prev,outputPath:output}));await handleStartCompress({...req,output,overwrite:"error",keepBoth:false});return;}
+    compressInFlight.current=true;
+    try{await performCompression({...req,overwrite:action==="replace"?"overwrite":"error",keepBoth:action==="both"});}finally{compressInFlight.current=false;}
+  };
+  const performCompression = async (req: CompressRequest) => {
+
     setOpState({
       status: "running",
       mode: "compress",
@@ -391,6 +439,11 @@ export function App() {
       });
       setOpState({ status: "done", mode: "compress", summary });
     } catch (err) {
+      if(isCollision(err)||/Destination already exists/i.test(errorMessage(err))){
+        // Race or a provider collision discovered during actual writing. Keep all draft settings.
+        const check=await inspectCollision(req).catch(()=>({exists:true,suggestedOutput:numberedName(req.output),canReplace:false,checkable:false}));
+        setOpState(null);setView("compress");setConflict({request:req,check:{...check,exists:true}});return;
+      }
       const code =
         typeof err === "object" && err && "code" in err
           ? String((err as { code: unknown }).code)
@@ -411,6 +464,7 @@ export function App() {
   const handleExtract = async (include: string[], dest: string) => {
     if (!listing) return;
     if (!dest) return;
+    setLastExtract({include,path:dest});
     setOpState({
       status: "running",
       mode: "extract",
@@ -491,10 +545,16 @@ export function App() {
     }
   };
 
+  const retryOperation=()=>{
+    if(opState?.mode==="compress"){setView("compress");return;}
+    if(opState?.mode==="extract"&&listing&&lastExtract){setView("archive");setExtractPath(lastExtract.path);setExtractError("");setDestination(lastExtract.include);return;}
+    if(listing)setView("archive");else reset();
+  };
+
   const paletteStyle:CSSProperties = {};
   if(android&&systemColors&&nativePalette){const activePalette=isCurrentlyDark?nativePalette.dark:nativePalette.light;for(const [role,value] of Object.entries(activePalette??{})){if(/^#[0-9a-f]{6}$/i.test(value))(paletteStyle as Record<string,string>)[`--dynamic-${role}`]=value;}}
   return (
-    <div style={paletteStyle} className={`app-shell ${android || system.os === "android" ? "android" : system.os === "windows" ? "windows" : "cutefish"}`}>
+    <div style={paletteStyle} className={`app-shell ${android || system.os === "android" ? "android" : system.os === "windows" ? "windows" : system.os === "macos" ? "cutefish macos" : "cutefish"}`}>
       {android&&showSettings&&<dialog className="file-dialog md-settings" ref={el=>{if(el&&!el.open){el.showModal();el.querySelector<HTMLElement>("h2")?.focus();}}} onCancel={e=>{e.preventDefault();setShowSettings(false);}} aria-label={sv?"Inställningar":"Settings"}>
         <header className="md-screen-bar"><button className="icon-btn" aria-label={sv?"Tillbaka":"Back"} onClick={()=>setShowSettings(false)}><Icon name="arrowLeft" size={24}/></button><h2 tabIndex={-1}>{sv?"Inställningar":"Settings"}</h2></header>
         <div className="md-settings-body">
@@ -505,24 +565,27 @@ export function App() {
           {([['sv','Svenska'],['en','English']] as const).map(([v,label])=><label key={v} className="md-radio-row"><span>{label}</span><input type="radio" name="language" checked={lang===v} onChange={()=>setLang(v)}/></label>)}
           <h3>{sv?"Lagring":"Storage"}</h3><button className="md-setting-row" onClick={()=>requestStorageAccess().catch(()=>{})}><Icon name="folder" size={22}/><span><strong>{sv?"Filbehörigheter":"File permissions"}</strong><small>{sv?"Öppna Androids systeminställningar":"Open Android system settings"}</small></span><Icon name="chevronRight" size={20}/></button>
           <h3>{sv?"Om FluxZip":"About FluxZip"}</h3><div className="md-setting-row"><Icon name="info" size={22}/><span><strong>FluxZip {system.version}</strong><small>ZIP · 7z · TAR.ZST</small></span></div>
+          <ReferenceBenchmarks sv={sv}/>
         </div>
       </dialog>}
-      {files && <Files sv={sv} mode={files} fullFormats={fullFormats} initialPath={browserPath} close={() => setFiles(null)}
+      {files && <Files sv={sv} mode={files} fullFormats={fullFormats} initialPath={browserPath} initialSelected={files==="compress"?(android?selectionSources.map(x=>x.source):inputs.map(x=>x.path)):[]} onDirectoryChange={p=>{if(files==="compress")lastCompressionPath.current=p;}} close={() => setFiles(null)}
         open={path => { setFiles(null); select(() => handleOpenArchive(path)); }}
-        add={paths => { setFiles(null); select(() => addInputs(paths)); }}
+        extract={path => { setFiles(null); select(() => handleOpenArchive(path,undefined,true)); }}
+        add={paths => { setFiles(null); select(() => addInputs(paths,files)); }}
         system={folder => {
           setFiles(null);
           select(async () => {
             if (folder) {
               const dir = await pickFolder();
-              if (dir) await addInputs([dir]);
-            } else await addInputs(await pickFiles(true));
+              if (dir) await addInputs([dir],files,true);
+            } else await addInputs(await pickFiles(true),files,true);
           });
         }}
       />}
+      {conflict&&<ArchiveConflictDialog sv={sv} conflict={conflict} onCancel={()=>setConflict(null)} onRename={name=>void resolveConflict("rename",name)} onKeepBoth={()=>void resolveConflict("both")} onReplace={()=>void resolveConflict("replace")}/>}
       {secretPrompt&&<dialog className={`file-dialog destination ${android?"md-dialog md-password-dialog":""}`} ref={el=>{if(el&&!el.open)el.showModal();}} onCancel={e=>{e.preventDefault();setSecretPrompt(null);}}>
         <h2>{t.passwordPromptTitle}</h2><p>{secretPrompt.wrong?(sv?"Fel lösenord, försök igen.":"Wrong password, try again."):t.passwordPromptDesc}</p>
-        <form onSubmit={e=>{e.preventDefault();if(secret){const path=secretPrompt.path;setSecretPrompt(null);void select(()=>handleOpenArchive(path,secret));}}}>
+        <form onSubmit={e=>{e.preventDefault();if(secret){const {path,extractImmediately}=secretPrompt;setSecretPrompt(null);void select(()=>handleOpenArchive(path,secret,extractImmediately));}}}>
           <input type="password" className="text-input" value={secret} onChange={e=>setSecret(e.target.value)} aria-label={t.passwordLabel} autoFocus/>
           <div className="op-actions"><button type="button" className="btn ghost" onClick={()=>setSecretPrompt(null)}>{t.cancelBtn}</button><button type="submit" className="btn primary" disabled={!secret}>{t.confirmBtn}</button></div>
         </form>
@@ -547,12 +610,7 @@ export function App() {
       </div></div>}
       <header className="app-header">
         <button className="brand" disabled={running} onClick={reset}>
-          <span className="brand-mark" aria-hidden="true">
-            <span className="bm c1" />
-            <span className="bm c2" />
-            <span className="bm c3" />
-            <span className="bm c4" />
-          </span>
+          <img className="brand-app-icon" src="./fluxzip-icon.svg" alt="" aria-hidden="true"/>
           <span className="brand-text">
             <strong>FluxZip</strong>
             <span className="brand-sub">{t.appTagline}</span>
@@ -569,7 +627,7 @@ export function App() {
           </button>
           <button
             className={`nav-tab ${view === "compress" ? "active" : ""}`}
-            disabled={running} onClick={() => setView("compress")}
+            disabled={running} onClick={() => !inputs.length?openFiles("compress"):setView("compress")}
           >
             {android && <span><Icon name="minimize" size={23} /></span>}
             {t.navCompress}
@@ -624,7 +682,7 @@ export function App() {
             isPreview={preview}
             sv={sv}
             onBrowse={()=>openFiles("browse")}
-            onCreate={() => setView("compress")}
+            onCreate={() => preview?setView("compress"):openFiles("compress")}
             onOpen={() => preview ? handleOpenArchive() : openFiles("open")}
             onPreviewCompress={() => setView("compress")}
             onPreviewArchive={() => {
@@ -651,7 +709,8 @@ export function App() {
             onClearInputs={() => setInputs([])}
             onPickOutput={pickSavePath}
             onStart={handleStartCompress}
-            onBack={reset}
+            draft={draft} setDraft={setDraft}
+            onBack={()=>openFiles("compress")}
           /></Workflow>
         )}
 
@@ -675,7 +734,7 @@ export function App() {
               cancelOperation().catch(() => {});
             }}
             onDone={reset}
-            onRetry={()=>{if(opState.status==="error"&&opState.mode==="compress")setView("compress");else if(listing)setView("archive");else reset();}}
+            onRetry={retryOperation}
             onOpenArchive={(p) => handleOpenArchive(p)}
             onBrowseDestination={(p)=>openFiles("browse",p)}
             onOpenDestination={(p, isArchive)=>openDestination(p,isArchive)}

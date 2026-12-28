@@ -8,10 +8,17 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 
 [![CI & Build](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml/badge.svg)](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.4.0-0d9488)
+![Version](https://img.shields.io/badge/version-0.4.1-0062a1)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-informational)
 
 </div>
+
+## v0.4.1 (design review, not released)
+
+- Android: select files first, then one compact review screen for archive name, ZIP/7z/TAR.ZST and destination. Advanced parameters remain available. Revisiting selection and recovering from errors preserves the draft.
+- Existing archives: explicit Rename, Keep both (numbered filename) or Confirm replacement when the storage provider safely supports it. Archive file manager can rename or delete only after confirmation.
+- Manual competitor timing entry removed; the separately measured v0.4.0 reference data remains in the About/Settings area, not as a claim about the current archive.
+- New magnetic-field identity and adaptive launcher icons. Android native system-bar and keyboard insets are handled from the OS, not fixed pixel guesses.
 
 ## v0.4.0 (development and verification)
 

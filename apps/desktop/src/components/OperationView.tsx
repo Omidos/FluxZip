@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Comparison } from "./Comparison";
 import { android, isTauri } from "../api";
 import { formatBytes, formatDuration, formatEta, formatSpeed } from "../format";
 import type { Messages } from "../i18n";
@@ -37,7 +36,7 @@ export function OperationView({
 }: OperationViewProps) {
   const [openError,setOpenError] = useState("");
   const androidPath=state.status==="done"&&android?state.summary.output_paths[0]||"":"";
-  const androidDirect=androidPath.startsWith("/");
+  const androidDirect=androidPath.startsWith("/")||androidPath.startsWith("tree/");
   const androidFolder=state.mode==="compress"?androidPath.slice(0,androidPath.lastIndexOf("/")):androidPath;
   const title =
     state.status === "done"
@@ -75,7 +74,7 @@ export function OperationView({
       ...(state.mode!=="test"&&state.status==="done"&&!state.partial?[[sv?"Komprimeringsgrad":"Compression ratio",original>0?`${(packed/original*100).toFixed(1)}%`:"—"] as [string,string]]:[])
     ]:progress?[[t.speedLabel,formatSpeed(progress.speed_bytes_per_sec)],[t.etaLabel,formatEta(progress.eta_seconds,t.calculating)],[sv?"Filer":"Files",`${progress.files_processed} / ${progress.total_files}`],[t.engineLabel,progress.engine]]:[];
     return <section className="md-operation-screen">
-      <header className="md-screen-bar"><button className="icon-btn" disabled={state.status==="running"} onClick={onDone} aria-label={t.backBtn}><Icon name="arrowLeft" size={24}/></button><h2>{state.mode==="compress"?(sv?"Komprimering":"Compression"):state.mode==="extract"?(sv?"Uppackning":"Extraction"):(sv?"Kontrollera arkiv":"Verify archive")}</h2></header>
+      <header className="md-screen-bar"><button className="icon-btn" disabled={state.status==="running"} onClick={state.status==="error"&&onRetry?onRetry:onDone} aria-label={t.backBtn}><Icon name="arrowLeft" size={24}/></button><h2>{state.mode==="compress"?(sv?"Komprimering":"Compression"):state.mode==="extract"?(sv?"Uppackning":"Extraction"):(sv?"Kontrollera arkiv":"Verify archive")}</h2></header>
       <div className="md-operation-content">
         <section className={`md-operation-hero ${state.status}`}>
           {state.status!=="running"&&<div className="md-status-icon"><Icon name={state.status==="done"?"checkCircle":state.cancelled?"cancelCircle":"alert"} size={38}/></div>}
@@ -84,10 +83,9 @@ export function OperationView({
         </section>
         {stats.length>0&&<dl className="md-result-list">{stats.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
         {state.status==="running"&&<details className="md-more-progress"><summary>{sv?"Tekniska detaljer":"Technical details"}</summary><BlockGrid percent={percent} active={true} labelPending={t.blocksLegendPending} labelActive={t.blocksLegendActive} labelDone={t.blocksLegendDone}/><p>{t.blocksLabel} {state.progress.blocks_completed}/{state.progress.blocks_total}</p></details>}
-        {state.status==="done"&&state.mode!=="test"&&<Comparison sv={sv} summary={state.summary} extract={state.mode==="extract"}/>}
         {openError&&<p role="alert" className="error-text">{openError}</p>}
       </div>
-      <footer className="md-bottom-actions md-operation-actions">{state.status==="running"?<button className="btn secondary" onClick={onCancel}>{t.cancelBtn}</button>:<><button className="btn ghost" onClick={onDone}>{state.status==="error"?(sv?"Till start":"Home"):(sv?"Klar":"Done")}</button>{state.status==="error"&&onRetry&&<button className="btn primary" onClick={onRetry}>{sv?"Försök igen":"Try again"}</button>}{state.status==="done"&&androidDirect&&androidFolder&&state.mode!=="test"&&onBrowseDestination&&<button className="btn secondary" onClick={()=>onBrowseDestination(androidFolder)}><Icon name="folder" size={20}/>{sv?"Öppna mapp":"Open folder"}</button>}{state.status==="done"&&state.mode==="compress"&&state.summary.output_paths[0]&&onOpenArchive&&<button className="btn primary" onClick={()=>onOpenArchive(androidDirect?state.summary.output_paths[0]:"")}><Icon name="archive" size={20}/>{androidDirect?t.openArchiveResult:t.openArchive}</button>}</>}</footer>
+      <footer className="md-bottom-actions md-operation-actions">{state.status==="running"?<button className="btn secondary" onClick={onCancel}>{t.cancelBtn}</button>:<><button className="btn ghost" onClick={onDone}>{state.status==="error"?(sv?"Till start":"Home"):(sv?"Klar":"Done")}</button>{state.status==="error"&&onRetry&&<button className="btn primary" onClick={onRetry}>{sv?"Ändra och försök igen":"Edit and retry"}</button>}{state.status==="done"&&androidDirect&&androidFolder&&state.mode!=="test"&&onBrowseDestination&&<button className="btn secondary" onClick={()=>onBrowseDestination(androidFolder)}><Icon name="folder" size={20}/>{sv?"Öppna mapp":"Open folder"}</button>}{state.status==="done"&&state.mode==="compress"&&state.summary.output_paths[0]&&onOpenArchive&&<button className="btn primary" onClick={()=>onOpenArchive(androidDirect?state.summary.output_paths[0]:"")}><Icon name="archive" size={20}/>{androidDirect?t.openArchiveResult:t.openArchive}</button>}</>}</footer>
     </section>;
   }
 
@@ -165,7 +163,6 @@ export function OperationView({
           </div>)}</div>;
         })()}
 
-        {state.status === "done" && state.mode !== "test" && <Comparison sv={sv} summary={state.summary} extract={state.mode === "extract"}/>}
         {openError && <p role="alert" className="error-text">{openError}</p>}
         <div className="op-actions">
           {state.status === "running" ? (
@@ -179,6 +176,7 @@ export function OperationView({
                 <Icon name="arrowLeft" size={16} />
                 {t.doneBackBtn}
               </button>
+              {state.status==="error"&&onRetry&&<button className="btn primary" onClick={onRetry}>{sv?"Ändra och försök igen":"Edit and retry"}</button>}
               {state.status === "done" && state.mode !== "test" && isTauri() && !android && (state.summary.destination_dir || state.summary.output_paths[0]) && onOpenDestination &&
                 <button className="btn secondary" onClick={()=>{setOpenError("");onOpenDestination(state.summary.destination_dir || state.summary.output_paths[0],!state.summary.destination_dir).catch(e=>setOpenError(String(e)));}}>
                   <Icon name="folder"/>{sv?"Öppna destinationsmapp":"Open destination"}

@@ -1,5 +1,5 @@
 (() => {
-  const root=document.querySelector('dialog[open]:last-of-type')||document.querySelector('.android');
+  const root=Array.from(document.querySelectorAll('dialog[open]')).at(-1)||document.querySelector('.android');
   const dim=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(n=>Math.round(n*10)/10)};
   const visible=e=>e&&e.getClientRects().length&&getComputedStyle(e).visibility==='visible'&&getComputedStyle(e).display!=='none';
   const bounds=r=>({x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height});

@@ -1,6 +1,7 @@
 // Google Material Symbols (Outlined, 24dp). Apache-2.0.
 // https://github.com/google/material-design-icons/tree/master/symbols/web
 export const materialIconPaths = {
+  "edit": ["M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z"],
   "home": [
     "M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H520v-240h-80v240H160Zm320-350Z"
   ],

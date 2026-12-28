@@ -29,7 +29,7 @@ Android Material Symbols (Outlined, 24dp vector paths)
 Copyright Google LLC / Android Open Source Project contributors.
 Source: https://github.com/google/material-design-icons/tree/master/symbols/web
 License: Apache License 2.0 (apps/desktop/public/licenses/MATERIAL-SYMBOLS-APACHE-2.0.txt).
-The 44 Material vector paths are used only on Android; existing desktop icons remain Lucide.
+The 45 Material vector paths are used only on Android; existing desktop icons remain Lucide.
 
 Roboto webfont (Latin and Latin Extended)
 Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic).

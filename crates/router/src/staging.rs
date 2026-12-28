@@ -99,7 +99,10 @@ fn publish(src: &Path, dst: &Path, overwrite: OverwritePolicy) -> Result<bool> {
             let mut out = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
-                .open(dst)?;
+                .open(dst)
+                .map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists {
+                    ArchiveError::AlreadyExists(dst.display().to_string())
+                } else { e.into() })?;
             let result = io::copy(&mut input, &mut out).and_then(|_| out.sync_all());
             drop(out);
             if let Err(e) = result {
@@ -146,7 +149,7 @@ pub(crate) fn compress(
             return Err(invalid_path(input));
         }
         let canonical = fs::canonicalize(input)?;
-        if final_path == canonical || (meta.is_dir() && final_path.starts_with(&canonical)) {
+        if settings.excludes_input(input) || final_path == canonical || (meta.is_dir() && final_path.starts_with(&canonical)) {
             return Err(ArchiveError::InvalidInput(
                 "Choose an archive destination outside the selected input files/folders".into(),
             ));
@@ -157,6 +160,7 @@ pub(crate) fn compress(
             if !ordinary(&fs::symlink_metadata(e.path())?) {
                 return Err(invalid_path(e.path()));
             }
+            if settings.excludes_input(e.path()) { continue; }
             if e.file_type().is_file() {
                 files_count = files_count.saturating_add(1);
             } else if e.file_type().is_dir() {

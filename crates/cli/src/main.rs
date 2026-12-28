@@ -233,6 +233,7 @@ fn run(cli: Cli, router: &FluxZipRouter, cancel: &CancelToken) -> fluxzip_core::
                 volume_size: vol_bytes,
                 password,
                 encrypt_headers,
+                excluded_input: None,
                 overwrite: if overwrite {
                     OverwritePolicy::Overwrite
                 } else if skip_existing {

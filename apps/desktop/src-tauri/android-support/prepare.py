@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install FluxZip's native storage integration after tauri android init."""
+"""Install FluxZip's native storage and safe-area integration after tauri android init."""
 from pathlib import Path
 import shutil
 import xml.etree.ElementTree as ET
@@ -18,7 +18,16 @@ if not any(node.get(android + "name") == permission for node in parsed.findall("
     pos = source.index("<application")
     source = source[:pos] + f'<uses-permission android:name="{permission}" />\n    ' + source[pos:]
     manifest.write_text(source, encoding="utf-8")
-target = main / "java/com/omidos/fluxzip/StorageAccessPlugin.kt"
-target.parent.mkdir(parents=True, exist_ok=True)
-shutil.copyfile(base / "StorageAccessPlugin.kt", target)
-print("FluxZip Android storage integration installed")
+package = main / "java/com/omidos/fluxzip"
+package.mkdir(parents=True, exist_ok=True)
+for filename in ("StorageAccessPlugin.kt", "MainActivity.kt"):
+    shutil.copyfile(base / filename, package / filename)
+# Tauri's launcher manifest references @mipmap/ic_launcher. Copy the generated
+# legacy density PNGs and adaptive foreground/background/monochrome resources
+# into the fresh Android project explicitly, so tauri android init's placeholder
+# resources cannot override the release's app artwork.
+icons = base.parent / "icons/android"
+if icons.is_dir():
+    shutil.copytree(icons, main / "res", dirs_exist_ok=True)
+    print("FluxZip Android launcher resources installed")
+print("FluxZip Android storage and system-bar safe-area integration installed")

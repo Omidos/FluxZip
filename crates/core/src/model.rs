@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Archive container/compression format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -124,6 +124,10 @@ pub struct CompressionSettings {
     /// Encrypt archive headers / filenames (supported by `.7z`).
     pub encrypt_headers: bool,
     pub overwrite: OverwritePolicy,
+    /// Internal-only exact file exclusion for safe staged replacement inside
+    /// a selected folder. Never serialized or supplied by the UI.
+    #[serde(skip)]
+    pub excluded_input: Option<PathBuf>,
 }
 
 impl Default for CompressionSettings {
@@ -137,11 +141,21 @@ impl Default for CompressionSettings {
             password: None,
             encrypt_headers: false,
             overwrite: OverwritePolicy::Error,
+            excluded_input: None,
         }
     }
 }
 
 impl CompressionSettings {
+    /// Match only the designated file, never other archives or directories.
+    pub fn excludes_input(&self, path: &Path) -> bool {
+        self.excluded_input.as_ref().is_some_and(|excluded| {
+            path.file_name() == excluded.file_name()
+                && path.symlink_metadata().is_ok_and(|meta| meta.file_type().is_file())
+                && (path == excluded || path.canonicalize().is_ok_and(|canonical| canonical == *excluded))
+        })
+    }
+
     pub fn from_profile(profile: CompressionProfile) -> Self {
         match profile {
             CompressionProfile::FastZip => Self {

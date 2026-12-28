@@ -234,6 +234,76 @@ fn export(app: &AppHandle, path: &Path, uri: &FsUri, token: &CancelToken) -> Res
     Ok(())
 }
 
+pub fn check_destination(app: &AppHandle, name: &str, downloads: bool, destination: Option<&str>) -> Result<archive_files::Collision> {
+    archive_files::leaf(name)?;
+    let status = storage_status(app)?;
+    let location = destination.unwrap_or(if downloads { "downloads" } else { "picker" });
+    if let Some(dir) = direct_dir(&status, location)? {
+        return archive_files::check(&dir.join(name), name);
+    }
+    if location.starts_with("tree/") {
+        let (root, is_dir) = lookup(Path::new(location))?;
+        if !is_dir { return Err(ArchiveError::InvalidInput("Choose a destination folder".into())); }
+        let names: Vec<String> = app.android_fs().read_dir(&root).map_err(provider)?.into_iter().map(|e| e.name().to_owned()).collect();
+        let occupied = |n: &str| names.iter().any(|entry| entry.to_lowercase() == n.to_lowercase());
+        return Ok(archive_files::Collision { exists: occupied(name), suggested_output: archive_files::unique_name(name, |n| Ok(occupied(n)))?, can_replace: false, checkable: true });
+    }
+    Ok(archive_files::Collision::unknown(name))
+}
+
+fn checked_tree_file(app: &AppHandle, path: &Path) -> Result<(FsUri, FsUri)> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    archive_files::archive_name(name)?;
+    let (uri, is_dir) = lookup(path)?;
+    if is_dir { return Err(ArchiveError::InvalidInput("Choose an archive file".into())); }
+    let (parent, parent_is_dir) = lookup(path.parent().ok_or_else(|| ArchiveError::InvalidInput("Choose a folder again".into()))?)?;
+    if !parent_is_dir { return Err(ArchiveError::InvalidInput("Choose a folder again".into())); }
+    let children = app.android_fs().read_dir(&parent).map_err(provider)?;
+    if !children.into_iter().any(|entry| !entry.is_dir() && entry.name() == name && entry.uri() == &uri) {
+        return Err(ArchiveError::InvalidInput("Archive changed; refresh the folder".into()));
+    }
+    Ok((uri, parent))
+}
+
+pub fn rename_archive(app: &AppHandle, path: &Path, name: &str) -> Result<PathBuf> {
+    if path.starts_with("tree") {
+        archive_files::archive_name(name)?;
+        let (uri, parent_uri) = checked_tree_file(app, path)?;
+        let new_path = path.with_file_name(name);
+        if new_path == path { return Ok(new_path); }
+        if fluxzip_core::detect_format_from_path(path) != fluxzip_core::detect_format_from_path(&new_path) {
+            return Err(ArchiveError::InvalidInput("Keep the archive format when renaming".into()));
+        }
+        let api = app.android_fs();
+        if api.read_dir(&parent_uri).map_err(provider)?.into_iter().any(|entry| entry.name().to_lowercase() == name.to_lowercase()) {
+            return Err(ArchiveError::AlreadyExists(new_path.display().to_string()));
+        }
+        // Android FS guarantees provider rename never overwrites an existing entry.
+        let renamed = api.rename(&uri, name).map_err(provider)?;
+        let actual = api.get_name(&renamed).map_err(provider)?;
+        let new_path = path.with_file_name(archive_files::leaf(&actual)?);
+        let mut tree = TREE.lock().map_err(provider)?;
+        tree.remove(path);
+        tree.insert(new_path.clone(), (renamed, false));
+        return Ok(new_path);
+    }
+    archive_files::archive_file(path)?;
+    let safe = allowed_path(&storage_status(app)?, path)?;
+    archive_files::rename(&safe, name)
+}
+
+pub fn delete_archive(app: &AppHandle, path: &Path) -> Result<()> {
+    if path.starts_with("tree") {
+        let (uri, _) = checked_tree_file(app, path)?;
+        app.android_fs().remove_file(&uri).map_err(provider)?;
+        TREE.lock().map_err(provider)?.remove(path);
+        return Ok(());
+    }
+    archive_files::archive_file(path)?;
+    let safe = allowed_path(&storage_status(app)?, path)?;
+    archive_files::delete(&safe)
+}
+
 pub fn compress(
     app: &AppHandle,
     router: &FluxZipRouter,
@@ -241,6 +311,7 @@ pub fn compress(
     name: &str,
     downloads: bool,
     destination: Option<&str>,
+    keep_both: bool,
     settings: &CompressionSettings,
     token: &CancelToken,
     cb: fluxzip_core::ProgressCallback<'_>,
@@ -250,26 +321,31 @@ pub fn compress(
             "Split archives are not supported on Android".into(),
         ));
     }
-    let name = leaf(name)?;
+    let name = archive_files::leaf(name)?;
+    let check = check_destination(app, name, downloads, destination)?;
+    let name = if keep_both { check.suggested_output.as_str() } else { name };
+    if check.exists && !keep_both && (!matches!(settings.overwrite, OverwritePolicy::Overwrite) || !check.can_replace) {
+        return Err(ArchiveError::AlreadyExists(name.into()));
+    }
+    if matches!(settings.overwrite, OverwritePolicy::Overwrite) && !check.can_replace && !check.checkable {
+        return Err(ArchiveError::InvalidInput("Choose a destination with full file access to replace an archive".into()));
+    }
     let status = storage_status(app)?;
     let location = destination.unwrap_or(if downloads { "downloads" } else { "picker" });
     let direct = direct_dir(&status, location)?;
+    let mut staged_settings = settings.clone();
     if let Some(dir) = &direct {
         let final_path = dir.join(name);
-        if final_path.exists() {
-            return Err(ArchiveError::AlreadyExists(
-                final_path.display().to_string(),
-            ));
-        }
-        // Avoid making output part of a selected source folder.
-        if !inputs.iter().any(|p| dir.starts_with(p)) {
+        let (inside_selected_folder, config) = archive_files::inside_folder_settings(inputs, &final_path, settings)?;
+        staged_settings = config;
+        if !inside_selected_folder {
             let temp = tempfile::tempdir_in(dir)?;
             let output = temp.path().join(name);
             let mut summary = router.compress(inputs, &output, settings, token, Some(cb))?;
             if token.is_cancelled() {
                 return Err(ArchiveError::Cancelled);
             }
-            publish_new(&output, &final_path, token)?;
+            publish_archive(&output, &final_path, &staged_settings, token)?;
             summary.destination_dir = Some(dir.clone());
             summary.output_paths = vec![final_path];
             return Ok(summary);
@@ -286,11 +362,11 @@ pub fn compress(
     }
     let job = workdir(app)?;
     let output = job.path().join(name);
-    let mut summary = router.compress(inputs, &output, settings, token, Some(cb))?;
+    let mut summary = router.compress(inputs, &output, &staged_settings, token, Some(cb))?;
     let api = app.android_fs();
     let result_path = if let Some(dir) = direct {
         let dest = dir.join(name);
-        publish_new(&output, &dest, token)?;
+        publish_archive(&output, &dest, &staged_settings, token)?;
         dest
     } else if location == "downloads" && api.api_level().map_err(provider)? >= 29 {
         let uri = download(app, &output, Path::new(name), token)?;
@@ -302,23 +378,33 @@ pub fn compress(
                 "Choose a destination folder".into(),
             ));
         }
+        if api.read_dir(&root).map_err(provider)?.into_iter().any(|entry| entry.name().to_lowercase() == name.to_lowercase()) {
+            return Err(ArchiveError::AlreadyExists(name.into()));
+        }
         let uri = api.create_new_file(&root, name, None).map_err(provider)?;
         if let Err(e) = export(app, &output, &uri, token) {
             let _ = api.remove_file(&uri);
             return Err(e);
         }
-        PathBuf::from(api.get_name(&root).map_err(provider)?)
-            .join(api.get_name(&uri).map_err(provider)?)
+        let actual = api.get_name(&uri).map_err(provider)?;
+        let result = Path::new(location).join(leaf(&actual)?);
+        TREE.lock().map_err(provider)?.insert(result.clone(), (uri, false));
+        result
     } else if location == "picker" || location == "downloads" {
-        let uri = api
-            .picker()
-            .save_file(None, name, None, true)
-            .map_err(provider)?
-            .ok_or(ArchiveError::Cancelled)?;
-        // The system create-document picker confirms replacement, if any.
-        // On failed export do not delete the user's potentially pre-existing file.
-        export(app, &output, &uri, token)?;
-        PathBuf::from(api.get_name(&uri).map_err(provider)?)
+        // Use the system directory picker and create a new file, rather than
+        // truncating a pre-existing URI returned by a save-document picker.
+        let root = api.picker().pick_dir(None, true).map_err(provider)?.ok_or(ArchiveError::Cancelled)?;
+        let names: Vec<String> = api.read_dir(&root).map_err(provider)?.into_iter().map(|e| e.name().to_owned()).collect();
+        let occupied = |n: &str| names.iter().any(|entry| entry.to_lowercase() == n.to_lowercase());
+        let chosen = if keep_both { archive_files::unique_name(name, |n| Ok(occupied(n)))? } else if occupied(name) {
+            return Err(ArchiveError::AlreadyExists(name.into()));
+        } else { name.to_owned() };
+        let uri = api.create_new_file(&root, &chosen, None).map_err(provider)?;
+        if let Err(e) = export(app, &output, &uri, token) { let _ = api.remove_file(&uri); return Err(e); }
+        let actual = api.get_name(&uri).map_err(provider)?;
+        let result = remember_tree(app, root)?.join(leaf(&actual)?);
+        TREE.lock().map_err(provider)?.insert(result.clone(), (uri, false));
+        result
     } else {
         return Err(ArchiveError::InvalidInput(
             "Select a destination again".into(),
@@ -327,6 +413,14 @@ pub fn compress(
     summary.destination_dir = result_path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_owned);
     summary.output_paths = vec![result_path];
     Ok(summary)
+}
+
+fn publish_archive(source: &Path, destination: &Path, settings: &CompressionSettings, token: &CancelToken) -> Result<()> {
+    if matches!(settings.overwrite, OverwritePolicy::Overwrite) && archive_files::metadata(destination)?.is_some() {
+        archive_files::replace(source, destination, token)
+    } else {
+        publish_new(source, destination, token)
+    }
 }
 
 // Atomic no-overwrite publication where hard links are available. Emulated
@@ -345,7 +439,9 @@ fn publish_new(source: &Path, destination: &Path, token: &CancelToken) -> Result
         }
         Err(_) => {}
     }
-    let mut output = fs::File::create_new(destination)?;
+    let mut output = fs::File::create_new(destination).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists { ArchiveError::AlreadyExists(destination.display().to_string()) } else { e.into() }
+    })?;
     let result = (|| {
         let mut input = fs::File::open(source)?;
         let mut buffer = vec![0; 256 * 1024];
