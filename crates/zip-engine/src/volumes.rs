@@ -157,7 +157,7 @@ impl Drop for VolumeWriter {
 
 /// Seekable reader across either a single ZIP file or split volumes (`.zip.001`, `.zip.002`, ...).
 pub struct VolumeReader {
-    parts: Vec<(PathBuf, u64, u64)>, // (path, start_offset, len)
+    parts: Vec<(PathBuf, u64, u64, fs::Metadata)>, // (path, start_offset, len, identity)
     total_len: u64,
     pos: u64,
     open_part: Option<(usize, File)>,
@@ -169,9 +169,10 @@ impl VolumeReader {
         let mut parts = Vec::with_capacity(part_paths.len());
         let mut offset = 0u64;
         for p in part_paths {
-            let len = fs::metadata(&p)?.len();
-            parts.push((p, offset, len));
-            offset += len;
+            let metadata = regular_volume(&p)?;
+            let len = metadata.len();
+            parts.push((p, offset, len, metadata));
+            offset = offset.checked_add(len).ok_or_else(|| ArchiveError::CorruptArchive("Split volume size overflow".into()))?;
         }
         if parts.is_empty() {
             return Err(ArchiveError::Io(io::Error::new(
@@ -194,7 +195,7 @@ impl VolumeReader {
     fn find_part(&self, offset: u64) -> Option<usize> {
         self.parts
             .iter()
-            .position(|(_, start, len)| offset >= *start && offset < *start + *len)
+            .position(|(_, start, len, _)| offset >= *start && offset < *start + *len)
     }
 
     fn ensure_open(&mut self, idx: usize) -> io::Result<&mut File> {
@@ -203,11 +204,40 @@ impl VolumeReader {
             None => true,
         };
         if needs_open {
-            let f = File::open(&self.parts[idx].0)?;
+            let (path, _, _, original) = &self.parts[idx];
+            let metadata = regular_volume(path)?;
+            if !same_volume(original, &metadata) { return Err(io::Error::other("Archive volume changed")); }
+            let f = File::open(path)?;
+            if !same_volume(original, &f.metadata()?) || !same_volume(original, &regular_volume(path)?) {
+                return Err(io::Error::other("Archive volume changed"));
+            }
             self.open_part = Some((idx, f));
         }
         Ok(&mut self.open_part.as_mut().unwrap().1)
     }
+}
+
+fn regular_volume(path: &Path) -> io::Result<fs::Metadata> {
+    let m = fs::symlink_metadata(path)?;
+    if !m.is_file() || m.file_type().is_symlink() {
+        return Err(io::Error::other("Archive volume is not a regular file"));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if m.file_attributes() & 0x400 != 0 { return Err(io::Error::other("Archive volume is a reparse point")); }
+    }
+    Ok(m)
+}
+
+fn same_volume(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    if !b.is_file() || a.len() != b.len() || a.modified().ok() != b.modified().ok() { return false; }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if a.dev() != b.dev() || a.ino() != b.ino() { return false; }
+    }
+    true
 }
 
 impl Read for VolumeReader {
@@ -218,7 +248,7 @@ impl Read for VolumeReader {
         let Some(idx) = self.find_part(self.pos) else {
             return Ok(0);
         };
-        let (_, start, len) = &self.parts[idx];
+        let (_, start, len, _) = &self.parts[idx];
         let local_offset = self.pos - *start;
         let avail = (*len - local_offset) as usize;
         let to_read = buf.len().min(avail);

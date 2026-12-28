@@ -15,7 +15,11 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 
 </div>
 
-## v0.4.1 (verified preview release)
+## Development toward v0.5.0
+
+The source tree targets v0.5.0, a **test pre-release**, not the completed v1.0 roadmap. The official download links below remain on the published v0.4.1 release until the next installers pass CI and are published. See [roadmap](docs/ROADMAP-1.0.md), [Linux packaging](docs/LINUX-PACKAGING.md), [hardware acceptance and benchmarks](docs/HARDWARE-TEST-1.0.md) and [candidate release notes](docs/RELEASE-0.5.0.md). Desktop previews are not proof of installed native behaviour.
+
+## v0.4.1 (published preview release)
 
 - Windows, macOS, Linux and Android: select files first, then one compact review screen for archive name, ZIP/7z/TAR.ZST and destination. Advanced parameters remain available. Revisiting selection and recovering from errors preserves the draft.
 - Desktop file manager: compact places sidebar, search, list/grid and optional dual panes, with platform-aligned Cutefish/Finder or Fluent-inspired styles.
@@ -33,41 +37,22 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 - Verification status is recorded in [TESTING.md](docs/TESTING.md); builds are not automatically published as releases. [Android signing setup](docs/SIGNING.md#android--one-persistent-signing-key) must be configured before a signed release.
 - [Reproducible CLI reference comparison](benchmarks/REFERENCE-0.4.0-cli.json), with source and SHA-256 verification. Reference timings are not device performance predictions.
 
-## Historical screenshots (v0.2.x)
+## v0.5.0 development interface
+
+Real screenshots of the current application frontend, rendered with sample file data and a simulated platform bridge. These are **not** screenshots from the installed operating system packages. The published v0.4.1 workflow remains available on the product website.
 
 <table>
-<tr>
-  <th align="center">Start (Light)</th>
-  <th align="center">Compress (Dark)</th>
-</tr>
-<tr>
-  <td><img src="docs/images/start-light.png" alt="FluxZip start screen showing dropzone and detected SIMD hardware acceleration" width="480"></td>
-  <td><img src="docs/images/compress-dark.png" alt="FluxZip compress screen with 3 human-friendly profiles: ZIP, 7z, and TAR.ZST" width="480"></td>
-</tr>
-<tr>
-  <th align="center">Browse Archive (Light)</th>
-  <th align="center">BlockGrid Progress (Dark)</th>
-</tr>
-<tr>
-  <td><img src="docs/images/archive-light.png" alt="FluxZip archive browser showing sizes, packed sizes, ratios, AES-256 and block-index badges" width="480"></td>
-  <td><img src="docs/images/operation-dark.png" alt="FluxZip 64-cell animated teal-to-amber BlockGrid progress screen" width="480"></td>
-</tr>
+<tr><th>Linux</th><th>macOS</th></tr>
+<tr><td><img src="docs/assets/v05-desktop-linux.webp" alt="Linux development file manager" width="480"></td><td><img src="docs/assets/v05-desktop-macos.webp" alt="macOS development file manager" width="480"></td></tr>
+<tr><th>Windows</th><th>Android</th></tr>
+<tr><td><img src="docs/assets/v05-desktop-windows.webp" alt="Windows development file manager" width="480"></td><td align="center"><img src="docs/assets/v05-android-files.webp" alt="Android development file manager" width="180"></td></tr>
+<tr><th>Archive as folder</th><th>PDF Quick Look</th></tr>
+<tr><td><img src="docs/assets/v05-archive-preview.webp" alt="Archive as folder development preview" width="480"></td><td><img src="docs/assets/v05-pdf-preview.webp" alt="PDF Quick Look development preview" width="480"></td></tr>
 </table>
 
-### Mobile (Android)
+## Historical benchmarks vs. Common Archivers (`v0.2.0`)
 
-<table>
-<tr>
-  <th align="center">Start (Dark, 390×844)</th>
-  <th align="center">BlockGrid Progress (Dark, 390×844)</th>
-</tr>
-<tr>
-  <td><img src="docs/images/mobile-start-dark.png" alt="FluxZip Android start screen with responsive navigation and SIMD badges" width="260"></td>
-  <td><img src="docs/images/mobile-operation-dark.png" alt="FluxZip Android 8x8 BlockGrid progress screen" width="260"></td>
-</tr>
-</table>
-
-## Benchmarks vs. Common Archivers (`v0.2.0`)
+These earlier measurements are **not** predictions for the current candidate or another device. New v1.0 benchmarks use the [hardware test and reproducibility template](docs/HARDWARE-TEST-1.0.md); unmeasured result rows stay blank.
 
 Measured head-to-head on **2026-12-27** on the same 4-core VM (`Intel Xeon @ 2.30 GHz`, `AVX2 · BMI2 · SSE4.2 · PCLMULQDQ · AES-NI`). Every extracted file was verified with **SHA-256**. Full details in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
@@ -155,21 +140,21 @@ The macOS build is ad-hoc signed; see release notes for opening it. Android requ
 ## Development
 
 ```bash
-cargo build -p fluxzip-cli
-cargo test --workspace
-cargo build --release -p fluxzip-cli
+cargo build --locked -p fluxzip-cli
+cargo test --locked --workspace
+cargo build --locked --release -p fluxzip-cli
 
 python3 scripts/prepare-7zip.py  # desktop build, optional extra formats
 cd apps/desktop
-npm install && npm run build
-npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb                              # Linux
-npx tauri build --config src-tauri/tauri-sidecar.json --bundles nsis                             # Windows (per-user)
-npx tauri build --config src-tauri/tauri-sidecar.json --target universal-apple-darwin --bundles dmg  # macOS (Universal)
+npm ci && npm run build
+npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb -- --locked                    # Linux
+npx tauri build --config src-tauri/tauri-sidecar.json --bundles nsis -- --locked                   # Windows (per-user)
+npx tauri build --config src-tauri/tauri-sidecar.json --target universal-apple-darwin --bundles dmg -- --locked  # macOS (Universal)
 
 # Android (requires ANDROID_HOME, NDK_HOME, Java 17, rustup target aarch64-linux-android)
 npx tauri android init --ci
 python3 src-tauri/android-support/prepare.py
-npx tauri android build --apk --target aarch64
+npx tauri android build --apk --target aarch64 -- --locked
 ```
 
 ## License

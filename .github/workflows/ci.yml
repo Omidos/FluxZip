@@ -50,10 +50,10 @@ jobs:
           }
 
       - name: Build debug CLI (for CLI exit-code integration test)
-        run: cargo build -p fluxzip-cli
+        run: cargo build --locked -p fluxzip-cli
 
       - name: Run workspace tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
   build-linux:
     name: Build Linux (CLI + .deb)
@@ -84,14 +84,18 @@ jobs:
           workspaces: ". -> target\napps/desktop/src-tauri -> target"
 
       - name: Build release CLI
-        run: cargo build --release -p fluxzip-cli
+        run: cargo build --locked --release -p fluxzip-cli
 
       - name: Install frontend dependencies & build desktop (.deb)
         working-directory: apps/desktop
         run: |
           npm ci
           python3 ../../scripts/prepare-7zip.py
-          npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb
+          npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb -- --locked
+
+      - name: Run Tauri backend tests
+        working-directory: apps/desktop
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Stage artifacts & SHA256SUMS
         run: |
@@ -116,15 +120,19 @@ jobs:
           else
             driver=webkit2gtk-driver
           fi
-          sudo apt-get install -y -qq "$driver" xvfb xauth weston dbus-x11
+          sudo apt-get install -y -qq "$driver" xvfb xauth weston dbus-x11 desktop-file-utils shared-mime-info
+          python3 scripts/check-deb.py dist-linux/*.deb "$(node -p 'require("./apps/desktop/package.json").version')"
           sudo apt-get install -y ./dist-linux/*.deb
-          cargo install tauri-driver --locked
+          desktop-file-validate /usr/share/applications/FluxZip.desktop
+          cargo install tauri-driver --version 2.0.6 --locked
           test -x /usr/bin/fluxzip-desktop
       - name: Installed Linux GUI (X11)
         env:
           GDK_BACKEND: x11
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
-        run: xvfb-run -a dbus-run-session -- python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop
+        run: |
+          xvfb-run -a dbus-run-session -- python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop
+          xvfb-run -a dbus-run-session -- python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop --open-with
       - name: Installed Linux GUI (Wayland)
         env:
           GDK_BACKEND: wayland
@@ -133,7 +141,7 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/fluxzip-wayland"
           mkdir -m 700 "$XDG_RUNTIME_DIR"
           export WAYLAND_DISPLAY=fluxzip-test
-          dbus-run-session -- sh -c 'weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 --no-config > "$RUNNER_TEMP/weston.log" 2>&1 & pid=$!; trap "kill $pid" EXIT; for i in $(seq 1 50); do test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break; sleep .2; done; test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop'
+          dbus-run-session -- sh -c 'weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 --no-config > "$RUNNER_TEMP/weston.log" 2>&1 & pid=$!; trap "kill $pid" EXIT; for i in $(seq 1 50); do test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break; sleep .2; done; test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop && python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop --open-with'
 
       - name: Attest build provenance
         if: github.event_name != 'pull_request'
@@ -172,14 +180,14 @@ jobs:
           workspaces: ". -> target\napps/desktop/src-tauri -> target"
 
       - name: Build release CLI
-        run: cargo build --release -p fluxzip-cli
+        run: cargo build --locked --release -p fluxzip-cli
 
       - name: Install frontend dependencies & build per-user NSIS installer
         working-directory: apps/desktop
         run: |
           npm ci
           python ../../scripts/prepare-7zip.py
-          npx tauri build --config src-tauri/tauri-sidecar.json --bundles nsis
+          npx tauri build --config src-tauri/tauri-sidecar.json --bundles nsis -- --locked
 
       - name: Stage artifacts
         shell: pwsh
@@ -286,7 +294,7 @@ jobs:
           npm ci
           npx tauri android init --ci
           python3 src-tauri/android-support/prepare.py
-          npx tauri android build --apk --target aarch64
+          npx tauri android build --apk --target aarch64 -- --locked
 
       - name: Align, sign, stage APK & SHA256SUMS
         env:
@@ -328,6 +336,13 @@ jobs:
             echo '::warning::Persistent Android signing secrets are not configured. This APK must be signed before installation.'
             cp "$ALIGNED" "dist-android/fluxzip-$VERSION-android-arm64-unsigned.apk"
           fi
+          # Preserve the Android package identity and require the semver-derived versionCode.
+          EXPECTED_CODE=$(node -p 'require("./apps/desktop/package.json").version.split(".").map(Number).reduce((a,b)=>a*1000+b)')
+          BADGING=$("$BUILD_TOOLS/aapt" dump badging dist-android/*.apk)
+          PACKAGE_LINE=$(printf '%s\n' "$BADGING" | grep '^package:')
+          [[ "$PACKAGE_LINE" == *"name='com.omidos.fluxzip'"* ]]
+          [[ "$PACKAGE_LINE" == *"versionCode='$EXPECTED_CODE'"* ]]
+          [[ "$PACKAGE_LINE" == *"versionName='$VERSION'"* ]]
           unzip -Z1 dist-android/*.apk | grep -E '^lib/arm64-v8a/lib[^/]+[.]so$'
           ls -lh dist-android/*.apk
           cd dist-android && sha256sum * > SHA256SUMS.txt
@@ -372,8 +387,8 @@ jobs:
 
       - name: Build universal CLI
         run: |
-          cargo build --release --target aarch64-apple-darwin -p fluxzip-cli
-          cargo build --release --target x86_64-apple-darwin -p fluxzip-cli
+          cargo build --locked --release --target aarch64-apple-darwin -p fluxzip-cli
+          cargo build --locked --release --target x86_64-apple-darwin -p fluxzip-cli
           mkdir -p dist-macos
           lipo -create \
             target/aarch64-apple-darwin/release/fluxzip \
@@ -385,7 +400,7 @@ jobs:
         run: |
           npm ci
           python3 ../../scripts/prepare-7zip.py
-          npx tauri build --config src-tauri/tauri-sidecar.json --target universal-apple-darwin --bundles dmg
+          npx tauri build --config src-tauri/tauri-sidecar.json --target universal-apple-darwin --bundles dmg -- --locked
 
       - name: Stage .dmg & SHA256SUMS
         run: |

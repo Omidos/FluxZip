@@ -41,3 +41,10 @@ Android design measurement references: Google Material Design 3 and Material Com
 (https://github.com/material-components/material-components-android, commit 3271f491bca411ef2945b1187f0dba2bb32e89d0).
 No reference screenshots or demo application are embedded in FluxZip. Blue fallback color roles
 are generated using Google Material Color Utilities 0.4.0, seed #1474ba.
+
+
+PDF.js / pdfjs-dist 6.5.438 (Mozilla and contributors)
+Source: https://github.com/mozilla/pdf.js
+License: Apache License 2.0 (docs/licenses/pdfjs-dist.txt; also copied to
+bundled frontend assets). PDF preview is rendered locally with packaged JS,
+worker and resources; no remote PDF service is used.

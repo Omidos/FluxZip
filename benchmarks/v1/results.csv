@@ -1,0 +1,4 @@
+tool,version,commit,package_sha256,device,os,cpu,ram_mib,storage,filesystem,power_mode,fixture,fixture_seed,fixture_manifest_sha256,format,level,threads,mode,run,cache_state,compress_seconds,extract_seconds,archive_bytes,peak_ram_mib,ram_metric,integrity,status,evidence,notes
+FluxZip,,,,,,,,,,,A,20261228,,zip,6,4,CLI,,,,,,,,,NOT RUN,,
+FluxZip,,,,,,,,,,,B,20261228,,7z,5,4,CLI,,,,,,,,,NOT RUN,,
+FluxZip,,,,,,,,,,,B,20261228,,tar.zst,3,4,CLI,,,,,,,,,NOT RUN,,

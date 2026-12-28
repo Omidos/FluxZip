@@ -38,7 +38,16 @@ pub struct ParsedEntry {
 pub fn list_zip(path: &Path) -> Result<ArchiveListing> {
     let mut reader = VolumeReader::open(path)?;
     let parsed = parse_central_directory(&mut reader)?;
+    listing_from_entries(path, parsed)
+}
 
+pub fn list_zip_vfs(path: &Path, cancel: &CancelToken) -> Result<ArchiveListing> {
+    let mut reader = VolumeReader::open(path)?;
+    let parsed = parse_central_directory_bounded(&mut reader, Some(cancel))?;
+    listing_from_entries(path, parsed)
+}
+
+fn listing_from_entries(path: &Path, parsed: Vec<ParsedEntry>) -> Result<ArchiveListing> {
     let mut total_uncompressed = 0u64;
     let mut total_compressed = 0u64;
     let mut any_encrypted = false;
@@ -79,6 +88,46 @@ pub fn list_zip(path: &Path) -> Result<ArchiveListing> {
         total_compressed,
         entries,
     })
+}
+
+/// Decode exactly one member in memory. Uses the same open volume reader for metadata
+/// and data, does not trust a previously cached listing, and never creates files.
+pub fn preview_zip(archive: &Path, canonical: &str, password: Option<&str>, cancel: &CancelToken) -> Result<Vec<u8>> {
+    use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT, vfs_name, vfs_validate};
+    if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+    let mut reader = VolumeReader::open(archive)?;
+    let archive_bytes = reader.total_len();
+    let entries = parse_central_directory_bounded(&mut reader, Some(cancel))?;
+    vfs_validate(entries.iter().map(|e| (e.path.as_str(), e.is_dir)))?;
+    let entry = entries.iter().find(|e| vfs_name(&e.path).is_ok_and(|name| name == canonical))
+        .ok_or_else(|| ArchiveError::InvalidInput("Archive entry is no longer available".into()))?;
+    if entry.is_dir || entry.uncompressed_size > PREVIEW_BYTE_LIMIT {
+        return Err(ArchiveError::InvalidInput("Preview supports regular files up to 4 MiB".into()));
+    }
+    if entry.encrypted && (entry.method != METHOD_WINZIP_AES || entry.aes_strength != Some(3)) {
+        return Err(ArchiveError::Unsupported("Preview supports native AES-256 ZIP encryption only".into()));
+    }
+    if !matches!(entry.actual_method, METHOD_STORE | METHOD_DEFLATE) {
+        return Err(ArchiveError::Unsupported("Preview supports ZIP Store and Deflate".into()));
+    }
+    let data_offset = locate_entry_data_offset(&mut reader, entry.local_header_offset)?;
+    if data_offset.checked_add(entry.compressed_size).is_none_or(|end| end > archive_bytes) {
+        return Err(ArchiveError::CorruptArchive("Entry data outside archive".into()));
+    }
+    // Avoid a malicious entry that declares a tiny output but many gigabytes of input.
+    if entry.compressed_size > PREVIEW_BYTE_LIMIT.saturating_add(1024 * 1024) {
+        return Err(ArchiveError::InvalidInput("Compressed preview exceeds the safety limit".into()));
+    }
+    reader.seek(SeekFrom::Start(data_offset))?;
+    let mut bytes = Vec::with_capacity(entry.uncompressed_size as usize);
+    let mut processed = 0;
+    let start = Instant::now();
+    let mut last_emit = start;
+    extract_entry_streaming(&mut reader, entry, password, Some(&mut bytes), cancel,
+        &mut processed, entry.uncompressed_size, archive_bytes, 0, 1, start, 0, 1,
+        &mut last_emit, None, "preview")?;
+    if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+    Ok(bytes)
 }
 
 pub fn extract_zip(
@@ -491,11 +540,11 @@ fn decompress_deflate_block_fallback(comp: &[u8], expected_len: usize) -> Result
 }
 
 #[allow(clippy::too_many_arguments)]
-fn extract_entry_streaming(
+fn extract_entry_streaming<W: Write>(
     reader: &mut VolumeReader,
     entry: &ParsedEntry,
     password: Option<&str>,
-    mut out_file: Option<&mut BufWriter<File>>,
+    mut out_file: Option<&mut W>,
     cancel: &CancelToken,
     bytes_processed: &mut u64,
     total_bytes: u64,
@@ -694,6 +743,13 @@ fn locate_entry_data_offset(reader: &mut VolumeReader, local_header_offset: u64)
 }
 
 fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>> {
+    parse_central_directory_bounded(reader, None)
+}
+
+/// Interactive operations use a tighter metadata memory ceiling and cooperate
+/// with cancellation during both reads and parsing.
+fn parse_central_directory_bounded(reader: &mut VolumeReader, cancel: Option<&CancelToken>) -> Result<Vec<ParsedEntry>> {
+    if cancel.is_some_and(CancelToken::is_cancelled) { return Err(ArchiveError::Cancelled); }
     let total_len = reader.total_len();
     if total_len < 22 {
         return Err(ArchiveError::CorruptArchive("File too small to be a ZIP archive".into()));
@@ -738,19 +794,27 @@ fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>
         }
     }
 
-    if cd_size > 256 * 1024 * 1024 || total_entries > 1_000_000 || cd_offset.checked_add(cd_size).is_none_or(|end| end > eocd_pos) {
+    let (max_size, max_entries) = if cancel.is_some() {
+        (32 * 1024 * 1024, fluxzip_core::safety::VFS_NODE_LIMIT as u64)
+    } else { (256 * 1024 * 1024, 1_000_000) };
+    if cd_size > max_size || total_entries > max_entries || cd_offset.checked_add(cd_size).is_none_or(|end| end > eocd_pos) {
         return Err(ArchiveError::CorruptArchive("Invalid or oversized central directory".into()));
     }
     reader.seek(SeekFrom::Start(cd_offset))?;
     let mut cd_buf = vec![0u8; cd_size as usize];
-    reader
-        .read_exact(&mut cd_buf)
-        .map_err(|_| ArchiveError::CorruptArchive("Truncated central directory".into()))?;
+    for chunk in cd_buf.chunks_mut(128 * 1024) {
+        if cancel.is_some_and(CancelToken::is_cancelled) { return Err(ArchiveError::Cancelled); }
+        reader.read_exact(chunk).map_err(|_| ArchiveError::CorruptArchive("Truncated central directory".into()))?;
+    }
 
     let mut entries = Vec::with_capacity(total_entries.min(1_000_000) as usize);
     let mut pos = 0usize;
 
     while pos + 46 <= cd_buf.len() {
+        if cancel.is_some_and(CancelToken::is_cancelled) { return Err(ArchiveError::Cancelled); }
+        if entries.len() as u64 >= total_entries || entries.len() as u64 >= max_entries {
+            return Err(ArchiveError::CorruptArchive("Central directory entry count mismatch".into()));
+        }
         let sig = u32::from_le_bytes(cd_buf[pos..pos + 4].try_into().unwrap());
         if sig != SIG_CENTRAL_DIR_HEADER {
             return Err(ArchiveError::CorruptArchive(
@@ -779,8 +843,9 @@ fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>
         let extra = &cd_buf[pos + 46 + name_len..pos + 46 + name_len + extra_len];
 
         let external_attributes = u32::from_le_bytes(cd_buf[pos + 38..pos + 42].try_into().unwrap());
-        if (external_attributes >> 16) & 0xF000 == 0xA000 {
-            return Err(ArchiveError::CorruptArchive("Symbolic links in ZIP archives are not supported".into()));
+        let unix_kind = (external_attributes >> 16) & 0xF000;
+        if !matches!(unix_kind, 0 | 0x4000 | 0x8000) || external_attributes & 0x400 != 0 {
+            return Err(ArchiveError::CorruptArchive("Links or special files in ZIP archives are not supported".into()));
         }
         let mut actual_method = method;
         let mut aes_version = None;

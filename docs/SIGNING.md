@@ -1,6 +1,6 @@
 # Kodsignering & Antivirus-förtroende (Windows)
 
-FluxZip är byggt för att **inte** utlösa falsklarm hos antivirusprogram eller Windows Defender:
+FluxZip undviker vanliga orsaker till falsklarm. Ingen garanti ges för att antivirusprogram eller Windows Defender aldrig visar en varning:
 
 ## Vad som redan är inbyggt
 1. **Ingen packer/UPX:** Binärerna komprimeras aldrig med UPX eller andra obfuscators som ofta triggar heuristiska antiviruslarm.
@@ -9,7 +9,7 @@ FluxZip är byggt för att **inte** utlösa falsklarm hos antivirusprogram eller
 4. **Dold konsol för `7z` (`CREATE_NO_WINDOW`):** När 7-Zip körs från GUI:t öppnas inga blinkande kommandofönster.
 5. **Verifierbara byggen:** GitHub Actions publicerar `SHA256SUMS.txt` och kryptografiska **Build Provenance Attestations** (`actions/attest-build-provenance`).
 
-## Så aktiverar du äkta Windows-kodsignering (tar bort SmartScreen-varning)
+## Så aktiverar du äkta Windows-kodsignering (kan bidra till SmartScreen-förtroende)
 
 Eftersom **Omidos/FluxZip** är ett publikt open source-repo har du tre bra alternativ:
 
@@ -29,7 +29,7 @@ Lägg till dessa secrets i GitHub → **Settings → Secrets and variables → A
 GitHub Actions-flödet (`.github/workflows/ci.yml`) känner automatiskt av om dessa secrets finns och signerar då både `fluxzip.exe` och `FluxZip_*_x64-setup.exe` med `signtool` + RFC 3161-tidsstämpel.
 
 ## Om Windows Defender flaggar en helt ny osignerad version
-Skicka in den rena filen till [Microsoft Defender Security Intelligence](https://www.microsoft.com/en-us/wdsi/filesubmission) som *"Software developer → Incorrectly detected"*. Microsoft brukar uppdatera definitionerna inom 1–2 dygn.
+Skicka in den rena filen till [Microsoft Defender Security Intelligence](https://www.microsoft.com/en-us/wdsi/filesubmission) som *"Software developer → Incorrectly detected"*. Invänta Microsofts analys; någon viss svarstid kan inte garanteras.
 
 ---
 
@@ -37,7 +37,7 @@ Skicka in den rena filen till [Microsoft Defender Security Intelligence](https:/
 
 FluxZip avoids common AV false-positive triggers (no UPX/packers, full Windows PE metadata, per-user `currentUser` NSIS installer with no UAC elevation, `CREATE_NO_WINDOW` when invoking `7z`, `SHA256SUMS.txt`, and GitHub Build Provenance Attestations).
 
-To eliminate Windows SmartScreen warnings on first launch, add a code-signing certificate via:
+Authenticode signing can help establish publisher trust, but does not guarantee that SmartScreen will suppress warnings. Signing options include:
 - **SignPath Foundation** (free for public open-source repos)
 - **Azure Trusted Signing**
 - **Standard OV/EV `.pfx` certificate** configured via `WINDOWS_CERTIFICATE` (base64) and `WINDOWS_CERTIFICATE_PASSWORD` repository secrets — `.github/workflows/ci.yml` will automatically sign the CLI and NSIS installer when present.
@@ -68,3 +68,17 @@ The signing certificate SHA-256 printed by `apksigner verify --print-certs`
 should stay constant across releases. Do not upload if it changes unexpectedly.
 
 The repository workflow pins the public SHA-256 fingerprint of the permanent Android signing certificate. A change to this certificate causes signing validation to fail; do not generate a replacement silently.
+
+
+# macOS: ad-hoc signing and Gatekeeper
+
+The CI DMG uses ad-hoc signing unless a properly configured Developer ID and
+notarization workflow is introduced. Ad-hoc signing establishes code integrity,
+not a trusted publisher identity. Before installing, verify the release SHA-256
+and provenance. Open the downloaded DMG and drag FluxZip to Applications. If
+Gatekeeper blocks this known, verified package, inspect the reason and follow
+Apple’s [official guidance](https://support.apple.com/en-us/102445) for a
+per-application exception when appropriate. Do not disable Gatekeeper globally
+or remove quarantine recursively. Record the observed prompt and result in the
+hardware test matrix; this guide is not evidence that a specific macOS machine
+has accepted the package.

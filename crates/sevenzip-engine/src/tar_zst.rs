@@ -458,3 +458,96 @@ fn map_level_to_zstd(level: u32) -> i32 {
         _ => 19,
     }
 }
+
+/// Bounded, cancellable stream used only by the interactive TAR.ZST index.
+/// TAR has no central directory: indexing requires scanning compressed data
+/// to the end, but no file is extracted. Large archives can use the normal
+/// archive-opening workflow instead of the interactive preview.
+struct VfsScanReader<'a, R> { inner: R, consumed: u64, cancel: &'a CancelToken }
+impl<R: Read> Read for VfsScanReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(std::io::Error::other("Archive preview cancelled"));
+        }
+        let remaining = (2u64 * 1024 * 1024 * 1024).saturating_sub(self.consumed);
+        if buf.is_empty() { return Ok(0); }
+        if remaining == 0 {
+            return Err(std::io::Error::other("TAR.ZST interactive scan exceeds 2 GiB"));
+        }
+        let len = buf.len().min(remaining as usize);
+        let read = self.inner.read(&mut buf[..len])?;
+        self.consumed += read as u64;
+        Ok(read)
+    }
+}
+
+fn scan_tar_zst_vfs(archive: &Path, canonical: Option<&str>, cancel: &CancelToken) -> Result<(ArchiveListing, Option<Vec<u8>>)> {
+    use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT, VFS_NODE_LIMIT, vfs_name, vfs_validate};
+    if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+    let result = (|| {
+        let file = File::open(archive)?;
+        let archive_size = file.metadata()?.len();
+        let mut decoder = zstd::stream::read::Decoder::new(BufReader::new(file))?;
+        decoder.window_log_max(27)?;
+        let mut tar = tar::Archive::new(VfsScanReader { inner: decoder, consumed: 0, cancel });
+        let mut entries = Vec::new();
+        let mut total_uncompressed = 0u64;
+        let mut found = None;
+        for result in tar.entries()? {
+            if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+            let mut entry = result.map_err(|e| ArchiveError::CorruptArchive(e.to_string()))?;
+            let path = entry.path().map_err(|e| ArchiveError::CorruptArchive(e.to_string()))?;
+            let path = path.to_str().ok_or_else(|| ArchiveError::CorruptArchive("TAR contains a non-UTF-8 entry name".into()))?.replace('\\', "/");
+            let is_dir = entry.header().entry_type().is_dir();
+            if !is_dir && !entry.header().entry_type().is_file() {
+                return Err(ArchiveError::CorruptArchive("TAR contains a link or special file".into()));
+            }
+            if entries.len() >= VFS_NODE_LIMIT {
+                return Err(ArchiveError::InvalidInput("Too many TAR entries for the virtual filesystem".into()));
+            }
+            let name = vfs_name(&path)?;
+            let size = if is_dir { 0 } else { entry.size() };
+            total_uncompressed = total_uncompressed.checked_add(size)
+                .ok_or_else(|| ArchiveError::CorruptArchive("TAR size overflow".into()))?;
+            if total_uncompressed > 2 * 1024 * 1024 * 1024 {
+                return Err(ArchiveError::InvalidInput("TAR.ZST interactive scan exceeds 2 GiB".into()));
+            }
+            let modified = entry.header().mtime().ok().and_then(|ts| i64::try_from(ts).ok()).and_then(|ts| DateTime::<Utc>::from_timestamp(ts, 0));
+            if canonical.is_some_and(|target| target == name) {
+                if found.is_some() || is_dir {
+                    return Err(ArchiveError::CorruptArchive("Ambiguous TAR preview entry".into()));
+                }
+                if size > PREVIEW_BYTE_LIMIT {
+                    return Err(ArchiveError::InvalidInput("Preview supports regular files up to 4 MiB".into()));
+                }
+                let mut bytes = Vec::with_capacity(size as usize);
+                entry.by_ref().take(PREVIEW_BYTE_LIMIT + 1).read_to_end(&mut bytes)?;
+                if bytes.len() as u64 != size {
+                    return Err(ArchiveError::CorruptArchive("TAR entry size mismatch".into()));
+                }
+                found = Some(bytes);
+            }
+            entries.push(ArchiveEntry {
+                path, is_dir, uncompressed_size: size, compressed_size: 0, modified,
+                crc32: None, encrypted: false, method: "Zstd".into(), has_block_index: false,
+            });
+        }
+        vfs_validate(entries.iter().map(|e| (e.path.as_str(), e.is_dir)))?;
+        if canonical.is_some() && found.is_none() {
+            return Err(ArchiveError::InvalidInput("Archive entry is no longer available".into()));
+        }
+        Ok((ArchiveListing {path: archive.to_path_buf(), format: ArchiveFormat::TarZst,
+            engine: "fluxzip-zstd".into(), encrypted: false, total_uncompressed,
+            total_compressed: archive_size, entries}, found))
+    })();
+    if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+    result
+}
+
+pub fn list_tar_zst_vfs(archive: &Path, cancel: &CancelToken) -> Result<ArchiveListing> {
+    scan_tar_zst_vfs(archive, None, cancel).map(|(listing, _)| listing)
+}
+
+pub fn preview_tar_zst(archive: &Path, canonical: &str, cancel: &CancelToken) -> Result<Vec<u8>> {
+    scan_tar_zst_vfs(archive, Some(canonical), cancel).map(|(_, bytes)| bytes.expect("validated preview"))
+}

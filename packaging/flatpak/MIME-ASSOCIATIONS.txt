@@ -1,0 +1,14 @@
+MIME integration template — NOT installed (v0.4.1 does not consume desktop launch arguments).
+Once the Tauri app accepts archive path arguments safely and opens them through
+the existing archive browser, replace the current Exec key and add:
+
+Exec=fluxzip-desktop %f
+MimeType=application/zip;application/x-7z-compressed;application/x-tar;application/x-zstd-compressed-tar;application/x-compressed-tar;application/x-xz-compressed-tar;application/vnd.rar;
+
+These are existing shared-mime-info types; do not register new MIME
+definitions for standard archive formats. Enable each only after the installed
+app has passed Open With, space/Unicode paths, uppercase suffix, nonexistent
+path and second-launch tests. For Flatpak external paths, verify both directly
+shared paths and document-portal paths. Use %f for one archive, not %F until
+multi-archive opening is implemented. Do not claim these MIME associations in
+AppStream before this behavior works.

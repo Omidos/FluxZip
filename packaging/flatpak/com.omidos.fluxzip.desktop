@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=FluxZip
+GenericName=Archive Manager
+GenericName[sv]=Arkivhanterare
+Comment=Compress, browse and extract files
+Comment[sv]=Komprimera, bläddra i och packa upp filer
+Icon=com.omidos.fluxzip
+Exec=fluxzip-desktop
+StartupWMClass=fluxzip-desktop
+Terminal=false
+Categories=Utility;Archiving;
+Keywords=archive;zip;7z;compression;extract;
+Keywords[sv]=arkiv;zip;7z;komprimera;packa upp;

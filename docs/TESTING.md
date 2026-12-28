@@ -1,4 +1,46 @@
-# v0.4.0 verification matrix
+# Verification matrix
+
+## v0.5.0 development candidate
+
+24 workspace tests passed. The native Tauri Rust library passed 26 tests;
+one additional real cross-device move test was initially ignored by the normal
+suite and passed in a separate run on two different filesystems. Total: 51
+successful Rust tests, zero observed failures. The four platform-specific
+frontend renderer checks (mock bridge/sample data) passed, including batch
+rename, PDF canvas rendering, and no external network requests.
+
+The native Linux Tauri library was typechecked successfully against real GTK 3
+and WebKitGTK 4.1 development libraries in a disposable Debian sysroot.
+Both Rust dependency lockfiles and the npm lockfile are versioned. The official
+7-Zip 26.06 Linux sidecar was downloaded and verified against its pinned SHA-256.
+The Debian package checker passed a generated synthetic positive fixture and
+rejected the same fixture with the wrong expected version. That fixture does
+not count as a real installer test. CI workflow YAML and Python test syntax
+were validated.
+
+The v0.5.0-only automatic publication gate requires the exact successful current main push; later versions still require manual dispatch. A native debug Debian package was also built from a development snapshot and
+its package metadata/MIME, bundled 7-Zip and runtime library resolution passed
+inspection; it was not system-installed or GUI-tested locally.
+The release workflow additionally requires native Tauri library tests,
+actual package metadata and MIME registration checks, and successful
+installed-GUI regression runs in both X11 and Wayland. The GUI test uses a
+unique disposable fixture, verifies actual archive bytes, VFS member preview,
+copy/move conflicts, rename/delete, and archive startup with Unicode paths.
+These new CI checks are not yet evidence of a published or installed v0.5.0
+release. Record actual matching CI run and package hashes at publication; do
+not carry forward the earlier v0.4.x results as current.
+
+The six v0.5.0 README/Pages images are actual frontend renders using a mock
+platform and file bridge, not fabricated operating-system screenshots. The
+product page was checked in Chromium at 1280×800, 800×960, 393×852 and
+360×640: all four platform tabs loaded their correct images, the page did not
+overflow horizontally, and download links still pointed to the published
+v0.4.1 assets. No browser page errors were seen.
+
+Physical platform acceptance and new benchmark results use
+[HARDWARE-TEST-1.0.md](HARDWARE-TEST-1.0.md).
+
+## Historical v0.4.0 verification matrix
 
 ## Checked locally in the development environment
 

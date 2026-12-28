@@ -3,6 +3,12 @@ import { android, DEMO_INPUTS, DEMO_LISTING, getStorageAccess, isTauri, pickFold
 import { formatBytes, isArchiveExtension } from "../format";
 import type { InputSummary } from "../types";
 import { Icon, type IconName } from "./Icon";
+import { DesktopFileGlyph } from "./DesktopFileGlyph";
+import { ArchiveBrowser } from "./ArchiveBrowser";
+import { QuickLook } from "./QuickLook";
+import { BatchRenameDialog } from "./BatchRenameDialog";
+import {ManageFileDialog,type ManageAction} from "./ManageFileDialog";
+import { ChevronLeft, ChevronRight, PanelLeftClose, FolderPlus, FilePlus } from "lucide-react";
 import { ArchiveFileActionDialog,type ArchiveFileAction } from "./ArchiveFileActionDialog";
 
 export type FileMode = "browse" | "compress" | "open";
@@ -16,6 +22,7 @@ interface Directory {
 }
 type Sort = "name" | "size" | "modified" | "type";
 type PaneId = 0 | 1;
+type BrowserTab={id:number;path:string|null};
 const demoArchive: InputSummary = {path: DEMO_LISTING.path,name:"backup_2026.zip",isDir:false,sizeBytes:DEMO_LISTING.total_compressed,fileCount:1};
 const getType = (entry:InputSummary) => entry.isDir ? "" : entry.name.includes(".") ? entry.name.split(".").pop()!.toUpperCase() : "";
 function archiveSupported(name:string,fullFormats:boolean) {
@@ -45,13 +52,32 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const [loading,setLoading] = useState<[boolean,boolean]>([false,false]);
   const [active,setActive] = useState<PaneId>(0);
   const [dual,setDual] = useState(false);
-  const [grid,setGrid] = useState(false);
+  const linux = !android && !/Windows|Macintosh|Mac OS X/i.test(navigator.userAgent);
+  const [grid,setGrid] = useState(linux);
+  const [desktopSearch,setDesktopSearch] = useState(false);
+  const [desktopPath,setDesktopPath] = useState(false);
+  const [tabs,setTabs]=useState<[BrowserTab[],BrowserTab[]]>([[{id:1,path:null}],[{id:2,path:null}]]);
+  const [activeTabs,setActiveTabs]=useState<[number,number]>([1,2]);
+  const tabCounter=useRef(2);
+  const activeTabRef=useRef<[number,number]>([1,2]);
+  const tabHistory=useRef(new Map<number,{items:string[];pos:number}>());
+  const [manage,setManage]=useState<ManageAction|null>(null);
+  const [batch,setBatch]=useState<InputSummary[]|null>(null);
+  const [archiveBrowser,setArchiveBrowser]=useState<string|null>(null);
+  const [quickLook,setQuickLook]=useState<{row:InputSummary;pane:PaneId}|null>(null);
+  const [clipboard,setClipboard]=useState<{paths:string[];moving:boolean}|null>(null);
+  const history=useRef<[string[],string[]]>([[],[]]);
+  const historyPos=useRef<[number,number]>([-1,-1]);
+  const skipHistory=useRef(false);
+  const selectionAnchor=useRef<string|null>(null);
   const [placePaths,setPlacePaths] = useState<Record<string,string>>({});
+  const [volumes,setVolumes]=useState<Array<{path:string;name:string}>>([]);
   const [pathEntry,setPathEntry] = useState("");
   const [sort,setSort] = useState<Sort>("name");
   const [reverse,setReverse] = useState(false);
   const [allAccess,setAllAccess] = useState(false);
   const [context,setContext] = useState<string|null>(null);
+  const [contextPoint,setContextPoint]=useState({x:0,y:0});
   const [mobileMenu,setMobileMenu] = useState<"places"|"actions"|null>(null);
   const [showSearch,setShowSearch] = useState(false);
   const [showPath,setShowPath] = useState(false);
@@ -67,16 +93,21 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     try {
       let next:Directory;
       if (!isTauri()) {
-        const current=path || "./demo";
-        next={path:current,parent:current==="./demo"?null:"./demo",access:true,api:0,entries:current===DEMO_INPUTS[1].path
-          ?[{path:current+"/kvitto.txt",name:"kvitto.txt",isDir:false,sizeBytes:245,fileCount:1}] : [...DEMO_INPUTS,demoArchive]};
+        const root= /Windows/i.test(navigator.userAgent)?"C:/Users/Example":/Mac OS X|Macintosh/i.test(navigator.userAgent)?"/Users/example":"/home/example";
+        const alias:Record<string,string>={home:root,downloads:root+"/Downloads",documents:root+"/Documents",desktop:root+"/Desktop",pictures:root+"/Pictures",music:root+"/Music",videos:root+"/Videos"};
+        const current=path?(alias[path]??path):alias.downloads;
+        const samples:[string,number,boolean][]=[["Bilder",0,true],["Dokument",0,true],["Musik",0,true],["Resor",0,true],["example.zip",1048576,false],["installer.apk",12163482,false],["manual.pdf",375603,false],["movie.mp4",16462643,false],["music.mp3",283443,false],["notes.txt",8192,false],["photos.jpg",5557452,false],["readme.md",454,false]];
+        const entries:InputSummary[]=current===alias.downloads?samples.map(([name,sizeBytes,isDir])=>({path:current+"/"+name,name,sizeBytes,isDir,fileCount:isDir?0:1,modified:"2026-12-27T12:00:00Z"})):current===root?Object.values(alias).filter(p=>p!==root).map(p=>({path:p,name:p.split("/").pop()!,sizeBytes:0,isDir:true,fileCount:0})):current===DEMO_INPUTS[1].path?[{path:current+"/kvitto.txt",name:"kvitto.txt",isDir:false,sizeBytes:245,fileCount:1}]:[...DEMO_INPUTS,demoArchive];
+        next={path:current,parent:current===root?null:current.slice(0,current.lastIndexOf("/"))||"/",access:true,api:0,entries};
       } else {
         const {invoke}=await import("@tauri-apps/api/core");
         next=await invoke<Directory>("browse_files",{path});
       }
       if(id!==seq.current[pane])return;
       setAt(setDirs,pane,next);setAt(setSearch,pane,"");
-      if(!android&&next.access&&(!path||["home","downloads","documents","pictures","desktop"].includes(path)))setPlacePaths(prev=>({...prev,[path||"downloads"]:next.path}));
+      if(!android)setTabs(old=>{const list=old[pane].map(t=>t.id===activeTabRef.current[pane]?{...t,path:next.path}:t);return pane===0?[list,old[1]]:[old[0],list];});
+      if(!android&&!skipHistory.current&&history.current[pane][historyPos.current[pane]]!==next.path){history.current[pane]=history.current[pane].slice(0,historyPos.current[pane]+1).concat(next.path);historyPos.current[pane]++;}
+      if(!android&&next.access&&(!path||["home","downloads","documents","pictures","desktop","music","videos"].includes(path)))setPlacePaths(prev=>({...prev,[path||"downloads"]:next.path}));
       if(android)setAllAccess(next.allFilesAccess??false);
     } catch(e) {
       if(id===seq.current[pane]&&!String(e).startsWith("cancelled"))setAt(setErrors,pane,errorText(e));
@@ -84,6 +115,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   },[]);
   useEffect(()=>{
     const el=dialog.current!;el.showModal();if(android)el.querySelector<HTMLElement>("h2")?.focus();void load(initialPath??null);
+    if(!android&&isTauri())void import("@tauri-apps/api/core").then(({invoke})=>invoke<Array<{path:string;name:string}>>("list_file_locations")).then(setVolumes).catch(()=>{});
     return ()=>{el.close();};
   },[load,initialPath]);
   useEffect(()=>{
@@ -130,7 +162,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const openSystemLocation=async()=>{setMobileMenu(null);try{if(android)await load("choose",active);else {const path=await pickFolder();if(path)void load(path,active);}}catch(e){setAt(setErrors,active,errorText(e));}};
   useEffect(()=>()=>{if(pressTimer.current)clearTimeout(pressTimer.current)},[]);
   const shortcuts= [
-    ["home",sv?"Hem":"Home"],["downloads",download],["documents",sv?"Dokument":"Documents"],["pictures",sv?"Bilder":"Pictures"],...(!android?[["desktop",sv?"Skrivbord":"Desktop"]]:[])
+    ["home",sv?"Hem":"Home"],...(!android?[["desktop",sv?"Skrivbord":"Desktop"]]:[]),["documents",sv?"Dokument":"Documents"],["downloads",download],...(!android?[["music",sv?"Musik":"Music"]]:[]),["pictures",sv?"Bilder":"Pictures"],...(!android?[["videos",sv?"Videor":"Videos"]]:[])
   ];
   const fileGlyph = (e:InputSummary):{name:IconName;kind:string}=>{
     const ext=getType(e).toLowerCase();
@@ -141,7 +173,8 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     if(/^(mp3|wav|flac|ogg|m4a|aac)$/.test(ext))return{name:"fileAudio",kind:"audio"};
     if(/^(mp4|mkv|mov|avi|webm)$/.test(ext))return{name:"fileVideo",kind:"video"};
     if(/^(xlsx?|csv|ods)$/.test(ext))return{name:"fileSpreadsheet",kind:"sheet"};
-    if(/^(pdf|txt|md|docx?|rtf|json|html|xml)$/.test(ext))return{name:"fileText",kind:"document"};
+    if(ext==="pdf")return{name:"fileText",kind:"pdf"};
+    if(/^(txt|md|docx?|rtf|json|html|xml)$/.test(ext))return{name:"fileText",kind:"document"};
     return{name:"file",kind:"other"};
   };
   function breadcrumbs(path:string):{label:string;path:string}[]{
@@ -160,13 +193,13 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const selecting=selectMode||selected.length>0;
   const canChooseCurrent=!!mobileDir?.access && !!mobileDir.path && mobileDir.path!=="storage";
   useEffect(()=>{
-    const back=(event:Event)=>{if(!android)return;if(fileAction){event.preventDefault();setFileAction(null);}else if(context){event.preventDefault();setContext(null);}else if(mobileMenu){event.preventDefault();setMobileMenu(null);}else if(showPath){event.preventDefault();setShowPath(false);}else if(showSearch){event.preventDefault();setShowSearch(false);setAt(setSearch,0,"");}else if(mode==="browse"&&(selected.length||selectMode)){event.preventDefault();setSelected([]);setSelectMode(false);}else if(mobileDir?.access&&mobileDir.parent){event.preventDefault();void load(mobileDir.parent,0);}};
+    const back=(event:Event)=>{if(!android||event.defaultPrevented)return;if(batch){event.preventDefault();setBatch(null);}else if(manage){event.preventDefault();setManage(null);}else if(quickLook){event.preventDefault();setQuickLook(null);}else if(archiveBrowser){event.preventDefault();setArchiveBrowser(null);}else if(fileAction){event.preventDefault();setFileAction(null);}else if(context){event.preventDefault();setContext(null);}else if(mobileMenu){event.preventDefault();setMobileMenu(null);}else if(showPath){event.preventDefault();setShowPath(false);}else if(showSearch){event.preventDefault();setShowSearch(false);setAt(setSearch,0,"");}else if(mode==="browse"&&(selected.length||selectMode)){event.preventDefault();setSelected([]);setSelectMode(false);}else if(mobileDir?.access&&mobileDir.parent){event.preventDefault();void load(mobileDir.parent,0);}};
     window.addEventListener("fluxzip:fileBack",back);return()=>window.removeEventListener("fluxzip:fileBack",back);
-  },[fileAction,context,mobileMenu,showPath,showSearch,selected.length,selectMode,mode,mobileDir,load]);
+  },[batch,manage,quickLook,archiveBrowser,fileAction,context,mobileMenu,showPath,showSearch,selected.length,selectMode,mode,mobileDir,load]);
   const currentCounts=mobileDir?.entries.reduce((c,e)=>{c[e.isDir?0:1]++;return c},[0,0])??[0,0];
   const mobileTitle=mode==="browse"?(sv?"Mina filer":"My files"):mode==="compress"?(sv?"Välj filer":"Select files"):(sv?"Öppna arkiv":"Open archive");
   const detailDate=(value?:string|null)=>{if(!value)return "";const date=new Date(value);return Number.isNaN(date.getTime())?"":date.toLocaleDateString(sv?"sv-SE":"en-GB",{day:"numeric",month:"short",year:"numeric"})+" "+date.toLocaleTimeString(sv?"sv-SE":"en-GB",{hour:"2-digit",minute:"2-digit"});};
-  if(android)return <dialog className="file-dialog file-browser mobile-file-browser" ref={dialog} onCancel={e=>{e.preventDefault();if(fileAction){setFileAction(null);return;}if(context){setContext(null);return;}if(mobileMenu){setMobileMenu(null);return;}if(showSearch){setShowSearch(false);setAt(setSearch,0,"");return;}close();}} aria-label={title}>
+  if(android)return <dialog className="file-dialog file-browser mobile-file-browser" ref={dialog} onCancel={e=>{e.preventDefault();if(batch){setBatch(null);return;}if(manage){setManage(null);return;}if(quickLook){setQuickLook(null);return;}if(archiveBrowser){setArchiveBrowser(null);return;}if(fileAction){setFileAction(null);return;}if(context){setContext(null);return;}if(mobileMenu){setMobileMenu(null);return;}if(showSearch){setShowSearch(false);setAt(setSearch,0,"");return;}close();}} aria-label={title}>
     <header className="mobile-file-header">
       <div className="mobile-file-toolbar">
         <button className="icon-btn" onClick={close} aria-label={sv?"Stäng":"Close"}><Icon name="arrowLeft" size={23}/></button>
@@ -189,6 +222,10 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
         <button onClick={()=>{setMobileMenu(null);mode==="open"?open():system(false)}}><Icon name="file" size={21}/>{mode==="open"?(sv?"Systemväljare":"System picker"):(sv?"Välj filer (systemväljare)":"Select files (system picker)")}</button>
         {mode!=="open"&&<button onClick={()=>{setMobileMenu(null);system(true)}}><Icon name="folder" size={21}/>{sv?"Välj mapp (systemväljare)":"Select folder (system picker)"}</button>}
         {mode==="browse"&&<button onClick={()=>{setMobileMenu(null);open()}}><Icon name="archive" size={21}/>{sv?"Öppna arkiv":"Open archive"}</button>}
+        {mode==="browse"&&canChooseCurrent&&<><button onClick={()=>{setMobileMenu(null);setManage({kind:"create_folder",path:mobileDir!.path});}}><Icon name="folder" size={21}/>{sv?"Ny mapp":"New folder"}</button><button onClick={()=>{setMobileMenu(null);setManage({kind:"create_file",path:mobileDir!.path});}}><Icon name="file" size={21}/>{sv?"Ny fil":"New file"}</button>{clipboard&&<button onClick={()=>{setMobileMenu(null);setManage({kind:clipboard.moving?"move":"copy",path:clipboard.paths[0],paths:clipboard.paths,destination:mobileDir!.path});}}><Icon name="download" size={21}/>{sv?"Klistra in":"Paste"}</button>}</>}
+        {mode==="browse"&&selected.length>1&&!selected.some(p=>p.startsWith("tree/"))&&<button onClick={()=>{setMobileMenu(null);setBatch(mobileRows.filter(r=>selected.includes(r.path)));}}><Icon name="edit" size={21}/>{sv?"Byt namn på flera":"Batch rename"}</button>}
+        {mode==="browse"&&selected.length>0&&<><button onClick={()=>{setClipboard({paths:selected,moving:false});setSelected([]);setSelectMode(false);setMobileMenu(null);}}><Icon name="file" size={21}/>{sv?"Kopiera":"Copy"}</button><button onClick={()=>{setClipboard({paths:selected,moving:true});setSelected([]);setSelectMode(false);setMobileMenu(null);}}><Icon name="edit" size={21}/>{sv?"Klipp ut":"Cut"}</button><button onClick={()=>{setMobileMenu(null);setManage({kind:"delete",path:selected[0],paths:selected});}}><Icon name="trash" size={21}/>{sv?"Ta bort":"Delete"}</button></>}
+
         {mode==="browse"&&<button onClick={()=>{setMobileMenu(null);setSelectMode(!selecting);if(selecting)setSelected([]);}}><Icon name="select" size={21}/>{selecting?(sv?"Avsluta markering":"Exit selection"):(sv?"Markera filer":"Select files")}</button>}
         {allAccess&&<button onClick={()=>{setMobileMenu(null);setShowPath(true)}}><Icon name="chevronRight" size={21}/>{sv?"Ange sökväg":"Enter path"}</button>}
         <button onClick={()=>{setGrid(!grid);setMobileMenu(null)}}><Icon name={grid?"list":"grid"} size={21}/>{grid?(sv?"Listvy":"List view"):(sv?"Rutnätsvy":"Grid view")}</button>
@@ -202,99 +239,167 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     <div className={`mobile-files ${grid?"mobile-file-grid":""}`} key={mobileDir?.path}>
       {mobileDir?.access&&!mobileRows.length&&<p className="empty-inline">{sv?"Inga träffar":"No results"}</p>}
       {mobileDir?.access&&mobileRows.map(e=>{const label=e.path==="/storage/emulated/0"?(sv?"Internminne":"Internal storage"):e.name;const glyph=fileGlyph(e), checked=selected.includes(e.path), archive=!e.isDir&&archiveSupported(e.name,fullFormats)&&mode!=="compress",date=detailDate(e.modified);return <div key={e.path} className={`mobile-file-row ${checked?"selected":""}`}>
-        <button className="mobile-file-entry" onPointerDown={()=>startPress(e.path)} onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerMove={cancelPress} onContextMenu={event=>{event.preventDefault();if(mode==="browse"){setSelectMode(true);setSelected(prev=>prev.includes(e.path)?prev:[...prev,e.path]);longPressed.current=true;}}} onClick={()=>{if(longPressed.current){longPressed.current=false;return;}if(e.isDir){navigate(e.path);return;}if(archive&&!selecting){open(e.path);return;}toggle(e.path);}}>
+        <button className="mobile-file-entry" onPointerDown={()=>startPress(e.path)} onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerMove={cancelPress} onContextMenu={event=>{event.preventDefault();if(mode==="browse"){setSelectMode(true);setSelected(prev=>prev.includes(e.path)?prev:[...prev,e.path]);longPressed.current=true;}}} onClick={()=>{if(longPressed.current){longPressed.current=false;return;}if(e.isDir){navigate(e.path);return;}if(archive&&!selecting){if(mode==="browse"&&!e.path.startsWith("tree/"))setArchiveBrowser(e.path);else open(e.path);return;}toggle(e.path);}}>
           <span className={`mobile-file-icon kind-${glyph.kind}`}><Icon name={glyph.name} size={23}/></span><span className="mobile-file-text"><span className="mobile-file-name" title={label}>{label}</span><span className="mobile-file-meta"><span>{e.isDir?(typeof e.childCount==="number"?`${e.childCount} ${sv?"objekt":"items"}`:sv?"Mapp":"Folder"):formatBytes(e.sizeBytes)}</span>{date&&<time dateTime={e.modified??undefined}>{date}</time>}</span></span>
         </button>
         {mode!=="open"&&(selecting?<label className="mobile-check"><input type="checkbox" checked={checked} onChange={()=>toggle(e.path)} aria-label={(sv?"Markera ":"Select ")+e.name}/></label>:<button className="icon-btn mobile-row-more" aria-label={(sv?"Åtgärder för ":"Actions for ")+e.name} aria-expanded={context===e.path} onClick={()=>setContext(context===e.path?null:e.path)}><Icon name="more" size={20}/></button>)}
-        {context===e.path&&!archive&&<div className="mobile-entry-actions"><button className="btn small secondary" onClick={()=>{setContext(null);add([e.path]);}}><Icon name="archive"/>{sv?"Komprimera":"Compress"}</button><button className="btn small ghost" onClick={()=>{setSelectMode(true);toggle(e.path);setContext(null);}}><Icon name="select"/>{sv?"Markera":"Select"}</button></div>}
+        {context===e.path&&!archive&&<div className="mobile-entry-actions"><button className="btn small secondary" onClick={()=>{setContext(null);add([e.path]);}}><Icon name="archive"/>{sv?"Komprimera":"Compress"}</button><button className="btn small ghost" onClick={()=>{setSelectMode(true);toggle(e.path);setContext(null);}}><Icon name="select"/>{sv?"Markera":"Select"}</button>{!e.isDir&&<button className="btn small ghost" onClick={()=>{setContext(null);setQuickLook({row:e,pane:0});}}>{sv?"Förhandsvisa":"Preview"}</button>}<button className="btn small ghost" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:false});}}>{sv?"Kopiera":"Copy"}</button><button className="btn small ghost" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:true});}}>{sv?"Klipp ut":"Cut"}</button><button className="btn small ghost" onClick={()=>{setContext(null);setManage({kind:"rename",path:e.path,name:e.name});}}>{sv?"Byt namn":"Rename"}</button><button className="btn small ghost danger" onClick={()=>{setContext(null);setManage({kind:"delete",path:e.path});}}>{sv?"Ta bort":"Delete"}</button></div>}
 
 
       </div>})}
     </div>
     {archiveContext&&(()=>{const e=archiveContext;return <dialog className="mobile-archive-sheet" ref={el=>{if(el&&!el.open)el.showModal();}} aria-label={sv?"Arkivåtgärder":"Archive actions"} onCancel={ev=>{ev.preventDefault();ev.stopPropagation();setContext(null);}} onClick={ev=>{if(ev.target===ev.currentTarget)setContext(null);}}><div className="md-sheet-heading"><Icon name="archive" size={24}/><strong>{e.name}</strong><button className="icon-btn" aria-label={sv?"Stäng åtgärder":"Close actions"} onClick={()=>setContext(null)}><Icon name="x" size={24}/></button></div>
-         <button className="md-setting-row" onClick={()=>{setContext(null);open(e.path);}}><Icon name="archive" size={24}/>{sv?"Öppna arkiv":"Open archive"}</button>
+         <button className="md-setting-row" onClick={()=>{setContext(null);if(!e.path.startsWith("tree/"))setArchiveBrowser(e.path);else open(e.path);}}><Icon name="archive" size={24}/>{sv?"Öppna arkiv":"Open archive"}</button>
+         <button className="md-setting-row" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:false});}}><Icon name="file" size={24}/>{sv?"Kopiera":"Copy"}</button>
+         <button className="md-setting-row" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:true});}}><Icon name="edit" size={24}/>{sv?"Klipp ut":"Cut"}</button>
          <button className="md-setting-row" onClick={()=>{setContext(null);(extract??open)(e.path);}}><Icon name="download" size={24}/>{sv?"Packa upp":"Extract"}</button>
          <button className="md-setting-row" onClick={()=>{setContext(null);setFileAction({kind:"rename",file:e});}}><Icon name="edit" size={24}/>{sv?"Byt namn":"Rename"}</button>
          <button className="md-setting-row" onClick={()=>{setContext(null);setSelectMode(true);toggle(e.path);}}><Icon name="select" size={24}/>{sv?"Markera":"Select"}</button>
          <button className="md-setting-row" onClick={()=>{setContext(null);add([e.path]);}}><Icon name="archive" size={24}/>{sv?"Komprimera":"Compress"}</button>
          <button className="md-setting-row danger" onClick={()=>{setContext(null);setFileAction({kind:"delete",file:e});}}><Icon name="trash" size={24}/>{sv?"Ta bort":"Delete"}</button></dialog>;})()}
     {fileAction&&<ArchiveFileActionDialog sv={sv} action={fileAction} onClose={()=>setFileAction(null)} onDone={finishFileAction}/>}
+    {manage&&<ManageFileDialog sv={sv} action={manage} onClose={()=>setManage(null)} onDone={()=>{setManage(null);setContext(null);setSelected([]);setSelectMode(false);if(clipboard?.moving)setClipboard(null);void load(mobileDir?.path??null,0);}}/>}
+    {batch&&<BatchRenameDialog sv={sv} rows={batch} onClose={()=>setBatch(null)} onDone={()=>{setBatch(null);setSelected([]);setContext(null);void load(activeDir?.path??null,active);}}/>}
+    {archiveBrowser&&<ArchiveBrowser sv={sv} path={archiveBrowser} onClose={()=>setArchiveBrowser(null)} onDetails={()=>{const path=archiveBrowser;setArchiveBrowser(null);open(path);}}/>}
+    {quickLook&&<QuickLook sv={sv} path={quickLook.row.path} name={quickLook.row.name} onClose={()=>setQuickLook(null)} onNavigate={direction=>{const files=mobileRows.filter(e=>!e.isDir);const index=files.findIndex(e=>e.path===quickLook.row.path);const next=files[index+direction];if(next)setQuickLook({row:next,pane:0});}}/>}
     {mode!=="open"&&(selected.length>0||mode==="compress")?<footer className="mobile-file-footer"><button className="btn ghost" onClick={()=>{setSelected([]);if(mode==="browse")setSelectMode(false);}}>{sv?"Rensa":"Clear"}{selected.length>0?` (${selected.length})`:""}</button><button className="btn primary" disabled={!selected.length&&!canChooseCurrent} onClick={()=>add(selected.length?selected:[mobileDir!.path])}><Icon name="archive" size={20}/>{selected.length?(mode==="browse"?(sv?"Komprimera":"Compress"):(sv?"Fortsätt":"Continue"))+` (${selected.length})`:(sv?"Välj den här mappen":"Choose this folder")}</button></footer>:mode==="browse"&&canChooseCurrent&&<div className="mobile-fab-dock"><button className="mobile-fab" aria-label={sv?"Komprimera den här mappen":"Compress this folder"} onClick={()=>add([mobileDir!.path])}><Icon name="plus" size={24}/></button></div>}
   </dialog>;
+  const rememberTab=(pane:PaneId)=>tabHistory.current.set(activeTabRef.current[pane],{items:[...history.current[pane]],pos:historyPos.current[pane]});
+  const switchTab=(pane:PaneId,tab:BrowserTab)=>{
+    if(tab.id===activeTabRef.current[pane])return;
+    rememberTab(pane);activeTabRef.current[pane]=tab.id;setAt(setActiveTabs,pane,tab.id);
+    const saved=tabHistory.current.get(tab.id);history.current[pane]=saved?[...saved.items]:[];historyPos.current[pane]=saved?.pos??-1;
+    setSelected([]);setContext(null);void load(tab.path,pane);
+  };
+  const createTab=(pane:PaneId)=>{
+    const tab={id:++tabCounter.current,path:dirs[pane]?.path??null};
+    setTabs(old=>{const list=[...old[pane],tab];return pane===0?[list,old[1]]:[old[0],list];});switchTab(pane,tab);
+  };
+  const closeTab=(pane:PaneId,id:number)=>{
+    const list=tabs[pane];if(list.length<=1)return;
+    const remaining=list.filter(t=>t.id!==id);
+    if(id===activeTabRef.current[pane])switchTab(pane,remaining[Math.max(0,list.findIndex(t=>t.id===id)-1)]??remaining[0]);
+    tabHistory.current.delete(id);setAt(setTabs,pane,remaining);
+  };
+  const goHistory=async(direction:number)=>{
+    const pos=historyPos.current[active]+direction,path=history.current[active][pos];
+    if(!path)return;
+    const old=historyPos.current[active];historyPos.current[active]=pos;skipHistory.current=true;
+    try{await load(path,active);}catch{historyPos.current[active]=old;}finally{skipHistory.current=false;}
+  };
+  const crumbParts=(path:string)=>{
+    const windowsPath=/^[a-zA-Z]:[\\/]/.test(path)||path.startsWith("\\\\");
+    const sep=windowsPath?"\\":"/";
+    const clean=path.replaceAll("\\","/"),tokens=clean.split("/").filter(Boolean);
+    if(windowsPath&&clean.startsWith("//"))return [{label:path,path}];
+    const out:{label:string;path:string}[]=windowsPath?[]:[{label:"/",path:"/"}];
+    tokens.forEach((token,i)=>out.push({label:token,path:windowsPath?tokens.slice(0,i+1).join(sep)+(i===0?sep:""):"/"+tokens.slice(0,i+1).join("/")}));
+    return out;
+  };
+  const activateEntry=(e:InputSummary,pane:PaneId)=>{
+    if(e.isDir){setSelected([]);setContext(null);void load(e.path,pane);}
+    else if(archiveSupported(e.name,fullFormats)&&mode!=="compress"){if(mode==="browse")setArchiveBrowser(e.path);else open(e.path);}
+    else if(mode==="compress")toggle(e.path);
+    else if(isTauri())void import("@tauri-apps/plugin-opener").then(({openPath})=>openPath(e.path)).catch(err=>setAt(setErrors,pane,errorText(err)));
+  };
+  const selectEntry=(event:React.MouseEvent,e:InputSummary,pane:PaneId)=>{
+    if(mode!=="browse"){if(e.isDir||mode==="open")activateEntry(e,pane);else toggle(e.path);return;}
+    setContext(null);
+    if(event.shiftKey&&selectionAnchor.current){const items=rows(pane);const a=items.findIndex(i=>i.path===selectionAnchor.current),b=items.findIndex(i=>i.path===e.path);if(a>=0&&b>=0){setSelected(items.slice(Math.min(a,b),Math.max(a,b)+1).map(i=>i.path));return;}}
+    if(event.ctrlKey||event.metaKey)toggle(e.path);else setSelected([e.path]);
+    selectionAnchor.current=e.path;
+  };
   const renderPane=(pane:PaneId)=>{
-    const d=dirs[pane],entries=rows(pane);
-    return <section className={`browser-pane ${active===pane?"focused":""}`} key={pane} onFocus={()=>setActive(pane)} onClick={()=>setActive(pane)}>
-      {d?.access && <>
-        <div className="file-crumb">
-          <button className="icon-btn" disabled={!d.parent} aria-label={sv?"Upp en nivå":"Up"} onClick={()=>void load(d.parent,pane)}><Icon name="arrowLeft"/></button>
-          <strong title={d.path}>{d.path.startsWith("tree/")?(sv?"Vald mapp":"Selected folder"):d.path}</strong>
-        </div>
-        <input type="search" className="text-input" value={search[pane]} onChange={e=>setAt(setSearch,pane,e.target.value)} aria-label={sv?"Sök här":"Search here"} placeholder={sv?"Sök här":"Search here"}/>
-      </>}
+    const d=dirs[pane],entries=rows(pane),selectedHere=entries.filter(e=>selected.includes(e.path));
+    return <section className={`browser-pane native-pane ${active===pane?"focused":""}`} key={pane} tabIndex={0} aria-label={sv?"Filer":"Files"} onFocus={()=>setActive(pane)} onClick={()=>setActive(pane)} onKeyDown={event=>{
+      if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement)return;
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="t"){event.preventDefault();createTab(pane);return;}
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="w"){event.preventDefault();closeTab(pane,activeTabs[pane]);return;}
+      if(event.key==="Tab"&&dual&&event.target===event.currentTarget){event.preventDefault();const p=pane===0?1:0;setActive(p);dialog.current?.querySelectorAll<HTMLElement>(".native-pane")[p]?.focus();return;}
+      if((event.key==="F5"||event.key==="F6")&&dual&&isTauri()&&selectedHere.length>0){const destination=dirs[pane===0?1:0]?.path;if(destination){event.preventDefault();setManage({kind:event.key==="F6"?"move":"copy",path:selectedHere[0].path,paths:selectedHere.map(e=>e.path),destination});return;}}
+      if(event.key==="Escape"){event.preventDefault();setAt(setSearch,pane,"");setDesktopSearch(false);setContext(null);return;}
+      if(isTauri()&&(event.ctrlKey||event.metaKey)&&["c","x"].includes(event.key.toLowerCase())&&selectedHere.length>0){event.preventDefault();setClipboard({paths:selectedHere.map(e=>e.path),moving:event.key.toLowerCase()==="x"});return;}
+      if(isTauri()&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="v"&&clipboard&&d){event.preventDefault();setManage({kind:clipboard.moving?"move":"copy",path:clipboard.paths[0],paths:clipboard.paths,destination:d.path});return;}
+      if(isTauri()&&event.key==="F2"&&selectedHere.length>0){event.preventDefault();if(selectedHere.length>1)setBatch(selectedHere);else setManage({kind:"rename",path:selectedHere[0].path,name:selectedHere[0].name});return;}
+      if(isTauri()&&event.key==="Delete"&&selectedHere.length>0){event.preventDefault();setManage({kind:"delete",path:selectedHere[0].path,paths:selectedHere.map(e=>e.path)});return;}
+      if(event.key===" "&&selectedHere.length===1&&!selectedHere[0].isDir&&mode==="browse"){event.preventDefault();if(archiveSupported(selectedHere[0].name,fullFormats))setArchiveBrowser(selectedHere[0].path);else setQuickLook({row:selectedHere[0],pane});return;}
+      if(event.key==="Enter"&&selectedHere.length===1){event.preventDefault();activateEntry(selectedHere[0],pane);return;}
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="a"){event.preventDefault();setSelected(entries.map(e=>e.path));return;}
+      if(event.key==="F3"||((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==="d")){event.preventDefault();setDualMode();return;}
+      if(event.key.length===1&&event.key!==" "&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();setDesktopSearch(true);setAt(setSearch,pane,search[pane]+event.key);}
+    }}>
+      {tabs[pane].length>1&&<div className="native-tabs" role="tablist">{tabs[pane].map(tab=><span key={tab.id} className={`native-tab ${activeTabs[pane]===tab.id?"active":""}`}><button role="tab" aria-selected={activeTabs[pane]===tab.id} onClick={()=>switchTab(pane,tab)} title={tab.path??""}>{tab.path?.split(/[\\/]/).filter(Boolean).at(-1)??(sv?"Ny flik":"New tab")}</button><button onClick={()=>closeTab(pane,tab.id)} aria-label={sv?"Stäng flik":"Close tab"}><Icon name="x" size={12}/></button></span>)}<button className="native-tool" aria-label={sv?"Ny flik":"New tab"} onClick={()=>createTab(pane)}><Icon name="plus" size={17}/></button></div>}
+      {dual&&d?.access&&<nav className="native-pane-path" title={d.path}>{d.path}</nav>}
+      {desktopSearch&&active===pane&&<div className="native-filter"><Icon name="search"/><input type="search" className="text-input" value={search[pane]} onChange={e=>setAt(setSearch,pane,e.target.value)} aria-label={sv?"Filtrera mapp":"Filter folder"} placeholder={sv?"Filtrera mapp":"Filter folder"}/><button className="icon-btn" onClick={()=>{setAt(setSearch,pane,"");setDesktopSearch(false);}} aria-label={sv?"Rensa sökning":"Clear search"}><Icon name="x"/></button></div>}
       {errors[pane]&&<p role="alert" className="error-text">{errors[pane]}</p>}
       {loading[pane]&&<progress aria-label={sv?"Läser mapp":"Reading directory"}/>}
-      {d?.access&&<div className={`file-list ${grid?"file-grid":""}`} key={d.path}>
+      {d?.access&&!grid&&<div className="native-column-header"><button onClick={()=>setSort("name")}>{sv?"Namn":"Name"}{sort==="name"&&<Icon name="chevronDown" size={12}/>}</button><button onClick={()=>setSort("modified")}>{sv?"Ändrad":"Modified"}</button><button className="native-type-col" onClick={()=>setSort("type")}>{sv?"Typ":"Type"}</button><button className="native-size-col" onClick={()=>setSort("size")}>{sv?"Storlek":"Size"}</button></div>}
+      {d?.access&&<div className={`file-list native-file-list ${grid?"file-grid":""}`} key={d.path}>
         {!entries.length&&<p className="empty-inline">{sv?"Inga träffar":"No results"}</p>}
         {entries.map(e=>{
-          const archive=!e.isDir&&archiveSupported(e.name,fullFormats)&&mode!=="compress",checked=selected.includes(e.path);
-          return <div key={e.path} className={`file-item ${checked?"selected":""}`} onContextMenu={event=>{event.preventDefault();setContext(e.path);}}>
-            <button type="button" className="file-entry" onClick={()=>e.isDir?void load(e.path,pane):archive?open(e.path):toggle(e.path)}>
-              <span className={`desktop-file-glyph kind-${fileGlyph(e).kind}`}><Icon name={fileGlyph(e).name} size={grid?38:22}/></span>
-              <span className="file-name">{e.name}<small>{e.isDir?(sv?"Mapp":"Folder"):[getType(e),formatBytes(e.sizeBytes)].filter(Boolean).join(" · ")}
-                {e.modified&&<time dateTime={e.modified}>{new Date(e.modified).toLocaleDateString(sv?"sv-SE":"en-GB")}</time>}</small></span>
-              {e.isDir&&!grid&&<Icon name="chevronRight"/>}
+          const archive=!e.isDir&&archiveSupported(e.name,fullFormats)&&mode!=="compress",checked=selected.includes(e.path),glyph=fileGlyph(e);
+          return <div key={e.path} className={`file-item native-entry ${checked?"selected":""}`} onContextMenu={event=>{event.preventDefault();if(!selected.includes(e.path))setSelected([e.path]);setContextPoint({x:Math.max(4,Math.min(event.clientX,window.innerWidth-220)),y:Math.max(4,Math.min(event.clientY,window.innerHeight-300))});setContext(e.path);}}>
+            <button type="button" className="file-entry" aria-pressed={mode==="browse"?checked:undefined} onClick={event=>selectEntry(event,e,pane)} onDoubleClick={()=>mode==="browse"&&activateEntry(e,pane)}>
+              <span className="native-name" title={e.name}><DesktopFileGlyph name={glyph.name} kind={glyph.kind} size={grid?78:24}/><span>{e.name}</span></span>
+              {!grid&&<><span className="native-date">{e.modified?new Date(e.modified).toLocaleDateString("sv-SE"):"—"}</span><span className="native-type-col">{e.isDir?(sv?"Mapp":"Folder"):getType(e)}</span><span className="native-size-col">{e.isDir?"—":formatBytes(e.sizeBytes)}</span></>}
             </button>
-            {mode!=="open"&&<label><input type="checkbox" checked={checked} onChange={()=>toggle(e.path)} aria-label={(sv?"Markera ":"Select ")+e.name}/></label>}
-            {mode==="browse"&&<button className="icon-btn entry-menu" aria-label={(sv?"Åtgärder för ":"Actions for ")+e.name} title={sv?"Åtgärder":"Actions"} aria-expanded={context===e.path} onClick={()=>setContext(context===e.path?null:e.path)}><Icon name="chevronDown" size={16}/></button>}
-            {mode==="browse"&&context===e.path&&<div className="entry-actions">
-              <button className="btn small secondary" onClick={()=>add([e.path])}><Icon name="archive"/>{sv?"Komprimera":"Compress"}</button>
-              {archive&&<><button className="btn small secondary" onClick={()=>open(e.path)}><Icon name="archive"/>{sv?"Öppna":"Open"}</button><button className="btn small secondary" onClick={()=> (extract??open)(e.path)}><Icon name="download"/>{sv?"Packa upp":"Extract"}</button><button className="btn small ghost" onClick={()=>setFileAction({kind:"rename",file:e})}><Icon name="edit"/>{sv?"Byt namn":"Rename"}</button><button className="btn small ghost danger" onClick={()=>setFileAction({kind:"delete",file:e})}><Icon name="trash"/>{sv?"Ta bort":"Delete"}</button></>}
+            {mode==="compress"&&<label className="native-pick-check"><input type="checkbox" checked={checked} onChange={()=>toggle(e.path)} aria-label={(sv?"Markera ":"Select ")+e.name}/></label>}
+            {mode==="browse"&&context===e.path&&<div className="native-context" role="menu" style={{left:contextPoint.x,top:contextPoint.y}}>
+              <button onClick={()=>{setContext(null);activateEntry(e,pane);}}>{sv?"Öppna":"Open"}</button>{!e.isDir&&!archive&&<button onClick={()=>{setContext(null);setQuickLook({row:e,pane});}}>{sv?"Förhandsvisa":"Quick Look"}</button>}
+              <button onClick={()=>add([e.path])}>{sv?"Komprimera":"Compress"}</button>
+              {archive&&<button onClick={()=> (extract??open)(e.path)}>{sv?"Packa upp":"Extract"}</button>}
+              {isTauri()&&<><button onClick={()=>{setClipboard({paths:[e.path],moving:false});setContext(null);}}>{sv?"Kopiera":"Copy"}</button><button onClick={()=>{setClipboard({paths:[e.path],moving:true});setContext(null);}}>{sv?"Klipp ut":"Cut"}</button><button onClick={()=>{setContext(null);if(selectedHere.length>1)setBatch(selectedHere);else setManage({kind:"rename",path:e.path,name:e.name});}}>{selectedHere.length>1?(sv?"Byt namn på flera":"Batch rename"):(sv?"Byt namn":"Rename")}</button><button className="danger" onClick={()=>{setContext(null);setManage({kind:"delete",path:e.path});}}>{sv?"Ta bort":"Delete"}</button></>}
+              <button onClick={()=>setContext(null)}>{sv?"Stäng":"Close"}</button>
             </div>}
           </div>;
         })}
       </div>}
     </section>;
   };
-  return <dialog className={`file-dialog file-browser ${dual?"dual":""}`} ref={dialog} onCancel={e=>{e.preventDefault();if(fileAction)setFileAction(null);else close();}} aria-label={title}>
-    {fileAction&&<ArchiveFileActionDialog sv={sv} action={fileAction} onClose={()=>setFileAction(null)} onDone={finishFileAction}/> }
-    <div className="file-head"><h2>{title}</h2><button className="icon-btn" onClick={close} aria-label={sv?"Stäng":"Close"}><Icon name="x"/></button></div>
-    <div className="file-shortcuts">
-      <button className="btn secondary" onClick={()=>mode==="open"?open():system(false)}><Icon name="file"/>{mode==="open"?(sv?"Systemväljare":"System picker"):(sv?"Välj filer":"Select files")}</button>
-      {mode!=="open"&&<button className="btn secondary" onClick={()=>system(true)}><Icon name="folder"/>{sv?"Välj mapp":"Select folder"}</button>}
-      {mode==="browse"&&<button className="btn secondary" onClick={()=>open()}><Icon name="archive"/>{sv?"Öppna arkiv":"Open archive"}</button>}
-    </div>
-    {android&&!allAccess&&<div className="access-info">
-      <strong>{sv?"Filåtkomst":"File access"}</strong>
-      <p>{sv?"Du kan använda systemets filväljare utan extra behörighet. Tillåt åtkomst till alla filer om du vill bläddra i och välja hela Download samt andra lagringsplatser.":"Use the system picker without extra permission. Allow access to manage all files to browse and select the entire Downloads folder and other storage locations."}</p>
-      <div className="file-shortcuts">
-        <button className="btn primary" onClick={()=>requestStorageAccess().catch(e=>setAt(setErrors,0,errorText(e)))}>{sv?"Öppna behörighetsinställning":"Open permission settings"}</button>
-        <button className="btn secondary" onClick={()=>void load("choose")}>{sv?"Bläddra i systemmapp":"Browse system folder"}</button>
+  const tool=(name:IconName,label:string,action:()=>void,disabled=false,pressed?:boolean)=><button type="button" className="native-tool" title={label} aria-label={label} disabled={disabled} aria-pressed={pressed} onClick={action}><Icon name={name} size={19}/></button>;
+  return <dialog className={`file-dialog file-browser native-file-browser ${dual?"dual":""}`} ref={dialog} onCancel={e=>{e.preventDefault();if(batch)setBatch(null);else if(quickLook)setQuickLook(null);else if(archiveBrowser)setArchiveBrowser(null);else if(manage)setManage(null);else if(fileAction)setFileAction(null);else if(context)setContext(null);else close();}} aria-label={title}>
+    {fileAction&&<ArchiveFileActionDialog sv={sv} action={fileAction} onClose={()=>setFileAction(null)} onDone={finishFileAction}/>}
+    {manage&&<ManageFileDialog sv={sv} action={manage} onClose={()=>setManage(null)} onDone={()=>{setManage(null);setContext(null);setSelected([]);if(clipboard?.moving)setClipboard(null);void load(activeDir?.path??null,active);}}/>}
+    {batch&&<BatchRenameDialog sv={sv} rows={batch} onClose={()=>setBatch(null)} onDone={()=>{setBatch(null);setSelected([]);setContext(null);void load(activeDir?.path??null,active);}}/>}
+    {archiveBrowser&&<ArchiveBrowser sv={sv} path={archiveBrowser} onClose={()=>setArchiveBrowser(null)} onDetails={()=>{const path=archiveBrowser;setArchiveBrowser(null);open(path);}}/>}
+    {quickLook&&<QuickLook sv={sv} path={quickLook.row.path} name={quickLook.row.name} onClose={()=>setQuickLook(null)} onNavigate={direction=>{const files=rows(quickLook.pane).filter(e=>!e.isDir);const index=files.findIndex(e=>e.path===quickLook.row.path);const next=files[index+direction];if(next)setQuickLook({row:next,pane:quickLook.pane});}}/>}
+    <div className="native-toolbar">
+      <div className="native-navigation">
+        <button className="native-tool" title={sv?"Bakåt":"Back"} aria-label={sv?"Bakåt":"Back"} disabled={historyPos.current[active]<=0} onClick={()=>void goHistory(-1)}><ChevronLeft size={20}/></button>
+        <button className="native-tool" title={sv?"Framåt":"Forward"} aria-label={sv?"Framåt":"Forward"} disabled={historyPos.current[active]+1>=history.current[active].length} onClick={()=>void goHistory(1)}><ChevronRight size={20}/></button>
+        {tool("chevronUp",sv?"Upp en nivå":"Up",()=>void load(activeDir?.parent??null,active),!activeDir?.parent)}
+        <div className="native-address">
+          {desktopPath?<form onSubmit={e=>{e.preventDefault();if(pathEntry.trim()){void load(pathEntry.trim(),active);setDesktopPath(false);}}}><input autoFocus value={pathEntry} onChange={e=>setPathEntry(e.target.value)} aria-label={sv?"Sökväg":"Path"}/></form>:<div className="native-breadcrumbs">{activeDir&&crumbParts(activeDir.path).map((part,i)=><span key={part.path}>{i>0&&<Icon name="chevronRight" size={12}/>}<button aria-current={i===crumbParts(activeDir.path).length-1?"location":undefined} onClick={()=>void load(part.path,active)}>{part.label}</button></span>)}</div>}
+          {tool("edit",sv?"Redigera sökväg":"Edit path",()=>{setPathEntry(activeDir?.path??"");setDesktopPath(!desktopPath);})}
+        </div>
       </div>
-    </div>}
-    <div className="desktop-browser-frame">
-    {(!android||allAccess)&&<nav className="browser-shortcuts desktop-places" aria-label={sv?"Snabbåtkomst":"Quick access"}>
-      <small className="places-label">{sv?"Platser":"Places"}</small>{shortcuts.map(([id,label])=><button key={id} className="btn ghost small" aria-current={placePaths[id]&&activeDir?.path===placePaths[id]?"location":undefined} onClick={()=>void load(id,active)}><Icon name={id==="downloads"?"download":id==="home"?"home":id==="pictures"?"fileImage":id==="documents"?"fileText":"folder"}/>{label}</button>)}
-      <button className="btn ghost small" onClick={async()=>{try{if(android)await load("choose",active);else {const path=await pickFolder();if(path)void load(path,active);}}catch(e){setAt(setErrors,active,errorText(e));}}}>{sv?"Annan plats":"Other location"}</button>
-    </nav>}
-    <div className="desktop-browser-content">
-    {(!android||allAccess)&&<form className="path-entry" onSubmit={e=>{e.preventDefault();if(pathEntry.trim()){void load(pathEntry.trim(),active);setPathEntry("");}}}>
-      <input className="text-input" value={pathEntry} onChange={e=>setPathEntry(e.target.value)} aria-label={sv?"Sökväg":"Path"} placeholder={sv?"Ange sökväg…":"Enter path…"}/>
-      <button className="btn small secondary" type="submit" disabled={!pathEntry.trim()}>{sv?"Gå":"Go"}</button>
-    </form>}
-    {dirs.some(d=>d?.access)&&<div className="browser-tools">
-      <label>{sv?"Sortera":"Sort"} <select className="select-input" value={sort} onChange={e=>setSort(e.target.value as Sort)}><option value="name">{sv?"Namn":"Name"}</option><option value="size">{sv?"Storlek":"Size"}</option><option value="modified">{sv?"Ändrad":"Modified"}</option><option value="type">{sv?"Typ":"Type"}</option></select></label>
-      <button className="icon-btn" onClick={()=>setReverse(!reverse)} aria-label={sv?"Vänd sortering":"Reverse sort"} title={sv?"Vänd sortering":"Reverse sort"}><Icon name="chevronDown" style={{transform:reverse?"rotate(180deg)":undefined}}/></button>
-      <button className="btn small secondary" aria-pressed={grid} onClick={()=>setGrid(!grid)}>{grid?(sv?"Lista":"List"):(sv?"Rutnät":"Grid")}</button>
-      {!android&&mode==="browse"&&<button className="btn small secondary dual-toggle" aria-pressed={dual} onClick={setDualMode}>{sv?"Dubbelpanel":"Dual pane"}</button>}
-    </div>}
-    <div className="browser-panes">{renderPane(0)}{dual&&renderPane(1)}</div>
+      <div className="native-actions">
+        {tool("file",mode==="open"?(sv?"Systemväljare":"System picker"):(sv?"Välj filer":"Select files"),()=>mode==="open"?open():system(false))}
+        {mode!=="open"&&tool("folder",sv?"Välj mapp":"Select folder",()=>system(true))}
+        {mode==="browse"&&tool("archive",sv?"Öppna arkiv":"Open archive",()=>open())}
+        <span className="native-divider"/>
+        {mode==="browse"&&isTauri()&&activeDir?.access&&<><button className="native-tool" title={sv?"Ny mapp":"New folder"} aria-label={sv?"Ny mapp":"New folder"} onClick={()=>setManage({kind:"create_folder",path:activeDir.path})}><FolderPlus size={19}/></button><button className="native-tool" title={sv?"Ny fil":"New file"} aria-label={sv?"Ny fil":"New file"} onClick={()=>setManage({kind:"create_file",path:activeDir.path})}><FilePlus size={19}/></button>{clipboard&&<button className="native-tool" title={sv?"Klistra in":"Paste"} aria-label={sv?"Klistra in":"Paste"} onClick={()=>setManage({kind:clipboard.moving?"move":"copy",path:clipboard.paths[0],paths:clipboard.paths,destination:activeDir.path})}><Icon name="download" size={19}/></button>}</>}
+      </div>
+      <div className="native-right">
+        {tool("search",sv?"Sök":"Search",()=>setDesktopSearch(!desktopSearch),false,desktopSearch)}
+        <Icon name="sort" size={17}/><select aria-label={sv?"Sortera":"Sort"} value={sort} onChange={e=>setSort(e.target.value as Sort)}><option value="name">{sv?"Namn":"Name"}</option><option value="modified">{sv?"Ändrad":"Modified"}</option><option value="size">{sv?"Storlek":"Size"}</option><option value="type">{sv?"Typ":"Type"}</option></select>
+        {tool("chevronDown",sv?"Vänd sortering":"Reverse sort",()=>setReverse(!reverse),false,reverse)}
+        {tool(grid?"list":"grid",grid?(sv?"Lista":"List"):(sv?"Rutnät":"Grid"),()=>setGrid(!grid))}
+        {mode==="browse"&&tool("plus",sv?"Ny flik":"New tab",()=>createTab(active))}
+        {mode==="browse"&&<button className="native-tool" title={sv?"Dubbelpanel":"Split view"} aria-label={sv?"Dubbelpanel":"Split view"} aria-pressed={dual} onClick={setDualMode}><PanelLeftClose size={19}/></button>}
+        {tool("x",sv?"Stäng":"Close",close)}
+      </div>
     </div>
+    <div className="desktop-browser-frame native-frame">
+      <nav className="desktop-places native-places" aria-label={sv?"Snabbåtkomst":"Quick access"}>
+        <small className="places-label">{sv?"Snabbåtkomst":"Favorites"}</small>
+        {shortcuts.map(([id,label])=><button key={id} className="native-place" aria-current={placePaths[id]&&activeDir?.path===placePaths[id]?"location":undefined} onClick={()=>{setSelected([]);void load(id,active);}}><Icon name={id==="downloads"?"download":id==="home"?"home":id==="pictures"?"fileImage":id==="documents"?"fileText":id==="music"?"fileAudio":id==="videos"?"fileVideo":"folder"} size={19}/><span>{label}</span></button>)}
+        <small className="places-label">{sv?"Enheter":"Devices"}</small>
+        {volumes.map(v=><button className="native-place" key={v.path} onClick={()=>void load(v.path,active)} aria-current={activeDir?.path===v.path?"location":undefined}><Icon name="drive" size={19}/><span>{v.name}</span></button>)}
+        <button className="native-place" onClick={()=>void openSystemLocation()}><Icon name="drive" size={19}/>{sv?"Annan plats":"Other location"}</button>
+      </nav>
+      <div className="desktop-browser-content native-content"><div className="browser-panes">{renderPane(0)}{dual&&renderPane(1)}</div></div>
     </div>
-    {mode!=="open"&&<footer className="file-footer">
-      {selected.length>0&&<button className="btn ghost small" onClick={()=>setSelected([])}>{sv?"Rensa":"Clear"} ({selected.length})</button>}
-      <button className="btn primary" disabled={!selected.length&&(!activeDir?.access||!activeDir.path)} onClick={()=>add(selected.length?selected:[activeDir!.path])}>
-        <Icon name="archive"/>{selected.length?(mode==="browse"?(sv?"Komprimera":"Compress"):(sv?"Lägg till":"Add"))+` (${selected.length})`:(sv?"Välj den här mappen":"Choose this folder")}
-      </button>
-    </footer>}
+    <footer className="native-footer"><span>{activeDir?.entries.length??0} {sv?"objekt":"items"}{selected.length>0&&` · ${selected.length} ${sv?"markerade":"selected"}`}</span>{mode!=="open"&&<button className="native-footer-action" disabled={!selected.length&&(!activeDir?.access||!activeDir.path)} onClick={()=>add(selected.length?selected:[activeDir!.path])}><Icon name="archive" size={17}/>{selected.length?(mode==="browse"?(sv?"Komprimera":"Compress"):(sv?"Lägg till":"Add")):(sv?"Komprimera mapp":"Compress folder")}</button>}</footer>
   </dialog>;
 }

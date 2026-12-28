@@ -1,0 +1,38 @@
+# Local x86_64 repackaging prototype, not a Flathub submission.
+# See docs/LINUX-PACKAGING.md for verification and required submission work.
+id: com.omidos.fluxzip
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: fluxzip-desktop
+# The .deb is x86_64; never advertise this package as an ARM build.
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The archive manager's built-in browser traverses user-selected directories,
+  # including USB/removable media. No unrestricted host D-Bus or network access.
+  - --filesystem=host
+  # Native paths to host-mounted GVfs FUSE storage, not GIO URI access.
+  - --filesystem=xdg-run/gvfs
+modules:
+  - name: fluxzip
+    buildsystem: simple
+    build-commands:
+      - test "$FLATPAK_ARCH" = x86_64
+      - sh install-release.sh FluxZip_0.4.1_amd64.deb /app
+    sources:
+      - type: file
+        url: https://github.com/Omidos/FluxZip/releases/download/v0.4.1/FluxZip_0.4.1_amd64.deb
+        sha256: 487c8eabef6a13baba30ce8293b8c95318555e22e3a41f9e0fadc452b3b1ab6e
+      - type: file
+        path: install-release.sh
+      - type: file
+        path: com.omidos.fluxzip.desktop
+      - type: file
+        path: com.omidos.fluxzip.metainfo.xml
+      - type: file
+        path: ../../LICENSE
+      - type: file
+        path: ../../THIRD-PARTY-NOTICES.txt

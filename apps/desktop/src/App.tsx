@@ -127,7 +127,7 @@ export function App() {
   useEffect(() => { try { localStorage.setItem("fluxzip-system-colors", String(systemColors)); } catch { /* optional preference */ } }, [systemColors]);
 
   const [system, setSystem] = useState<SystemInfo>({
-    version: "0.4.1",
+    version: "0.5.0",
     cpuCores: 8,
     hasSevenzip: false,
     sevenzipPath: null,
@@ -368,6 +368,11 @@ export function App() {
     }
   };
 
+  // Opening a registered archive file launches the existing archive screen.
+  useEffect(()=>{
+    if(!isTauri()||android)return;
+    void import("@tauri-apps/api/core").then(({invoke})=>invoke<string|null>("take_startup_archive")).then(path=>{if(path)void handleOpenArchive(path);}).catch(()=>{});
+  },[]);
   useEffect(()=>{
     if(!isTauri()||android||view!=="start")return;
     let disposed=false;

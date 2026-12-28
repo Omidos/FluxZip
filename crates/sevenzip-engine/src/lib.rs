@@ -49,6 +49,23 @@ impl SevenZipEngine {
         Self { binary: Some(path) }
     }
 
+    /// Read-only interactive archive operations never fall back to external tools.
+    pub fn list_for_vfs(&self, archive: &Path, password: Option<&str>, cancel: &CancelToken) -> Result<ArchiveListing> {
+        match detect_format(archive) {
+            ArchiveFormat::SevenZip => native_7z::list_7z_vfs(archive, password, cancel),
+            ArchiveFormat::TarZst => tar_zst::list_tar_zst_vfs(archive, cancel),
+            _ => Err(ArchiveError::Unsupported("Virtual filesystem supports ZIP, 7z and TAR.ZST".into())),
+        }
+    }
+
+    pub fn preview_entry(&self, archive: &Path, canonical: &str, password: Option<&str>, cancel: &CancelToken) -> Result<Vec<u8>> {
+        match detect_format(archive) {
+            ArchiveFormat::SevenZip => native_7z::preview_7z_native(archive, canonical, password, cancel),
+            ArchiveFormat::TarZst => tar_zst::preview_tar_zst(archive, canonical, cancel),
+            _ => Err(ArchiveError::Unsupported("Preview supports ZIP, 7z and TAR.ZST".into())),
+        }
+    }
+
     pub fn binary_path(&self) -> Option<&Path> {
         self.binary.as_deref()
     }

@@ -494,6 +494,117 @@ pub fn list_7z_native(archive: &Path, password: Option<&str>) -> Result<ArchiveL
     })
 }
 
+/// Match a native 7z member by canonical name. No external process, temporary
+/// extraction, wildcard selector, or unchecked memory allocation is involved.
+pub fn preview_7z_native(archive: &Path, canonical: &str, password: Option<&str>, cancel: &CancelToken) -> Result<Vec<u8>> {
+    use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT, vfs_name, vfs_validate};
+    use std::collections::HashSet;
+    if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+    let has_password = password.is_some_and(|p| !p.is_empty());
+    let mut reader = ArchiveReader::new_with_memory_limit(File::open(archive)?, make_password(password), 128 * 1024)
+        .map_err(|e| map_sz_error(e, has_password))?;
+    reader.set_thread_count(1);
+    let sz = reader.archive();
+    for file in &sz.files { validate_vfs_7z_entry(file)?; }
+    vfs_validate(sz.files.iter().map(|e| (e.name.as_str(), e.is_directory)))?;
+    let selected = sz.files.iter().position(|f| vfs_name(&f.name).is_ok_and(|n| n == canonical))
+        .ok_or_else(|| ArchiveError::InvalidInput("Archive entry is no longer available".into()))?;
+    let file = &sz.files[selected];
+    let expected = file.size;
+    if file.is_directory || expected > PREVIEW_BYTE_LIMIT {
+        return Err(ArchiveError::InvalidInput("Preview supports regular files up to 4 MiB".into()));
+    }
+    if !file.has_stream {
+        return if expected == 0 { Ok(Vec::new()) } else { Err(ArchiveError::CorruptArchive("Missing 7z file data".into())) };
+    }
+    let block = sz.stream_map.file_block_index.get(selected).copied().flatten()
+        .ok_or_else(|| ArchiveError::CorruptArchive("Missing 7z block index".into()))?;
+    let first = *sz.stream_map.block_first_file_index.get(block)
+        .ok_or_else(|| ArchiveError::CorruptArchive("Missing 7z first file index".into()))?;
+    let before = sz.files.get(first..selected).ok_or_else(|| ArchiveError::CorruptArchive("Invalid solid block range".into()))?;
+    let scan = before.iter().try_fold(0u64, |sum, f| sum.checked_add(f.size))
+        .ok_or_else(|| ArchiveError::CorruptArchive("Solid block size overflow".into()))?;
+    if scan > 128 * 1024 * 1024 {
+        return Err(ArchiveError::InvalidInput("Preview would decode too much preceding solid archive data; extract this file instead".into()));
+    }
+    let preceding: HashSet<String> = before.iter().map(|f| f.name.clone()).collect();
+    let raw_name = file.name.clone();
+    let mut bytes = Vec::with_capacity(expected as usize);
+    let mut found = false;
+    let mut failure = None;
+    let result = reader.for_each_entries_with_decision(|member, input| {
+        if cancel.is_cancelled() {
+            failure = Some(ArchiveError::Cancelled);
+            return Ok(EntryDecision::Stop);
+        }
+        if found { return Ok(EntryDecision::Stop); }
+        let target = member.name == raw_name;
+        if !target && !preceding.contains(&member.name) { return Ok(EntryDecision::SkipBlock); }
+        let mut buf = [0u8; 64 * 1024];
+        let mut size = 0u64;
+        loop {
+            if cancel.is_cancelled() {
+                failure = Some(ArchiveError::Cancelled);
+                return Ok(EntryDecision::Stop);
+            }
+            let n = input.read(&mut buf).map_err(|e| SzError::Io(e, member.name.clone().into()))?;
+            if n == 0 { break; }
+            size = size.saturating_add(n as u64);
+            if size > member.size || (target && size > PREVIEW_BYTE_LIMIT) {
+                failure = Some(ArchiveError::CorruptArchive("7z member exceeds declared size".into()));
+                return Ok(EntryDecision::Stop);
+            }
+            if target { bytes.extend_from_slice(&buf[..n]); }
+        }
+        if size != member.size {
+            failure = Some(ArchiveError::CorruptArchive("7z member size mismatch".into()));
+            return Ok(EntryDecision::Stop);
+        }
+        if target { found = true; }
+        // Finish the member to let the decoder perform integrity checks, then stop
+        // before any further member data is read.
+        Ok(EntryDecision::Continue)
+    });
+    if let Some(error) = failure { return Err(error); }
+    result.map_err(|e| map_sz_error(e, has_password))?;
+    if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+    if !found || bytes.len() as u64 != expected { return Err(ArchiveError::CorruptArchive("Could not read the selected 7z entry".into())); }
+    Ok(bytes)
+}
+
+fn validate_vfs_7z_entry(file: &SzArchiveEntry) -> Result<()> {
+    let unix_kind = (file.windows_attributes >> 16) & 0xF000;
+    if file.is_anti_item || (file.has_windows_attributes &&
+        (file.windows_attributes & 0x400 != 0 || !matches!(unix_kind, 0 | 0x4000 | 0x8000))) {
+        return Err(ArchiveError::CorruptArchive("Links or special entries in 7z archives are not supported".into()));
+    }
+    Ok(())
+}
+
+pub fn list_7z_vfs(archive: &Path, password: Option<&str>, cancel: &CancelToken) -> Result<ArchiveListing> {
+    if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+    let has_password = password.is_some_and(|p| !p.is_empty());
+    let reader = ArchiveReader::new_with_memory_limit(File::open(archive)?, make_password(password), 128 * 1024)
+        .map_err(|e| map_sz_error(e, has_password))?;
+    let sz = reader.archive();
+    for e in &sz.files {
+        if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+        validate_vfs_7z_entry(e)?;
+    }
+    fluxzip_core::safety::vfs_validate(sz.files.iter().map(|e| (e.name.as_str(),e.is_directory)))?;
+    let entries = sz.files.iter().enumerate().map(|(i,e)| ArchiveEntry {
+        path: e.name.replace('\\', "/"), is_dir: e.is_directory, uncompressed_size: e.size,
+        compressed_size: e.compressed_size, modified: if e.has_last_modified_date { nt_time_to_utc(e.last_modified_date) } else { None },
+        crc32: if e.has_crc { Some(e.crc as u32) } else { None }, encrypted: sz.is_file_encrypted(i),
+        method: describe_entry_method(sz, i, sz.is_file_encrypted(i)), has_block_index: false,
+    }).collect::<Vec<_>>();
+    let total_uncompressed=entries.iter().try_fold(0u64, |sum,e| sum.checked_add(e.uncompressed_size))
+        .ok_or_else(|| ArchiveError::CorruptArchive("7z size overflow".into()))?;
+    let total_compressed=sz.pack_sizes().iter().fold(0u64, |sum,n| sum.saturating_add(*n));
+    Ok(ArchiveListing {path: archive.to_path_buf(), format: ArchiveFormat::SevenZip, engine: ENGINE_NAME.into(),
+        encrypted: entries.iter().any(|e|e.encrypted), total_uncompressed, total_compressed, entries})
+}
+
 /// Pure-Rust `.7z` integrity test via `sevenz-rust2`.
 pub fn test_7z_native(
     archive: &Path,

@@ -778,3 +778,133 @@ fn stage_selection(app: &AppHandle, selection: &str) -> Result<Vec<String>> {
     let _ = job.keep();
     Ok(paths)
 }
+
+/// Resolve a direct path against Android's currently authorized shared roots.
+/// Return the original absolute path so the core can reject symlink components.
+pub fn validate_direct_file_path(app:&AppHandle,path:&Path)->Result<()> {
+    allowed_path(&storage_status(app)?,path).map(|_|())
+}
+
+pub fn validate_direct_mutation(app:&AppHandle,path:&Path)->Result<()> {
+    let status=storage_status(app)?;
+    let canonical=allowed_path(&status,path)?;
+    for root in status.roots {
+        if let Ok(root)=root.canonicalize(){
+            if let Ok(relative)=canonical.strip_prefix(&root){
+                if relative.as_os_str().is_empty()||relative==Path::new("Android"){
+                    return Err(ArchiveError::InvalidInput("Choose a regular file or personal folder, not a storage/system root".into()));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+
+fn checked_tree_entry(app:&AppHandle,path:&Path)->Result<(FsUri,FsUri,bool)> {
+    let (uri,is_dir)=lookup(path)?;
+    let parent_path=path.parent().ok_or_else(||ArchiveError::InvalidInput("Choose an entry, not a storage root".into()))?;
+    let (parent,parent_dir)=lookup(parent_path)?;
+    if !parent_dir{return Err(ArchiveError::InvalidInput("Select a folder again".into()));}
+    let name=path.file_name().and_then(|n|n.to_str()).ok_or_else(||ArchiveError::InvalidInput("Invalid name".into()))?;
+    if !app.android_fs().read_dir(&parent).map_err(provider)?.into_iter().any(|e|e.name()==name&&e.uri()==&uri&&e.is_dir()==is_dir){
+        return Err(ArchiveError::InvalidInput("Entry changed; refresh the folder".into()));
+    }
+    Ok((uri,parent,is_dir))
+}
+
+fn forget_tree(path:&Path)->Result<()> {
+    TREE.lock().map_err(provider)?.retain(|p,_|!p.starts_with(path));Ok(())
+}
+
+pub fn manage_saf(app:&AppHandle,action:&str,path:&Path,destination:Option<&Path>,name:&str,policy:&str,token:&CancelToken,progress:Option<crate::file_manager::FileProgress<'_>>)->Result<Option<PathBuf>> {
+    use std::io::{Read,Write};
+    let api=app.android_fs();
+    match action {
+        "create_file"|"create_folder"=>{
+            let (parent,dir)=lookup(path)?;if !dir{return Err(ArchiveError::InvalidInput("Choose a folder".into()));}
+            let name=archive_files::leaf(name)?;
+            if api.read_dir(&parent).map_err(provider)?.into_iter().any(|e|e.name().eq_ignore_ascii_case(name)){return Err(ArchiveError::AlreadyExists(path.join(name).display().to_string()));}
+            let folder=action=="create_folder";
+            let uri=if folder{api.create_new_dir(&parent,name).map_err(provider)?}else{api.create_new_file(&parent,Path::new(name),None).map_err(provider)?};
+            let actual=api.get_name(&uri).map_err(provider)?;let result=path.join(archive_files::leaf(&actual)?);
+            TREE.lock().map_err(provider)?.insert(result.clone(),(uri,folder));Ok(Some(result))
+        },
+        "rename"=>{
+            let (uri,parent,is_dir)=checked_tree_entry(app,path)?;let name=archive_files::leaf(name)?;
+            if path.file_name().and_then(|n|n.to_str())==Some(name){return Ok(Some(path.to_owned()));}
+            if api.read_dir(&parent).map_err(provider)?.into_iter().any(|e|e.name().eq_ignore_ascii_case(name)){return Err(ArchiveError::AlreadyExists(path.with_file_name(name).display().to_string()));}
+            let uri=api.rename(&uri,name).map_err(provider)?;let actual=api.get_name(&uri).map_err(provider)?;let result=path.with_file_name(archive_files::leaf(&actual)?);
+            forget_tree(path)?;TREE.lock().map_err(provider)?.insert(result.clone(),(uri,is_dir));Ok(Some(result))
+        },
+        "delete"|"delete_confirmed"=>{
+            let (uri,_,is_dir)=checked_tree_entry(app,path)?;
+            if is_dir{
+               if action=="delete_confirmed"{api.remove_dir_all(&uri).map_err(provider)?;}else{api.remove_dir(&uri).map_err(provider)?;}
+            }else{api.remove_file(&uri).map_err(provider)?;}
+            forget_tree(path)?;Ok(None)
+        },
+        "copy"|"move"=>{
+            let (source,source_parent,is_dir)=checked_tree_entry(app,path)?;
+            let target_path=destination.ok_or_else(||ArchiveError::InvalidInput("Choose a destination".into()))?;
+            let (target,target_is_dir)=lookup(target_path)?;
+            if !target_is_dir{return Err(ArchiveError::InvalidInput("Choose a destination folder".into()));}
+            if is_dir{return Err(ArchiveError::Unsupported("For folder copy/move with the system picker, use Android's Files app; full storage access supports ordinary folders.".into()));}
+            if source_parent==target&&action=="move"{return Ok(Some(path.to_owned()));}
+            let original=path.file_name().and_then(|n|n.to_str()).ok_or_else(||ArchiveError::InvalidInput("Invalid name".into()))?;
+            archive_files::leaf(original)?;
+            let names=api.read_dir(&target).map_err(provider)?.into_iter().map(|e|e.name().to_owned()).collect::<Vec<_>>();
+            let occupied=|name:&str|names.iter().any(|n|n.eq_ignore_ascii_case(name));
+            let out_name=if occupied(original){match policy {
+                "skip"=>return Ok(None),
+                "keep_both"=>archive_files::unique_name(original,|n|Ok(occupied(n)))?,
+                _=>return Err(ArchiveError::AlreadyExists(target_path.join(original).display().to_string())),
+            }}else{original.to_owned()};
+            let expected=api.read_dir(&source_parent).map_err(provider)?.into_iter().find(|e|e.uri()==&source).and_then(|e|e.file_len());
+            let mut reader=api.open_file_readable(&source).map_err(provider)?;
+            let uri=api.create_new_file(&target,Path::new(&out_name),None).map_err(provider)?;
+            let copied=(||->Result<u64>{
+                let mut writer=api.open_file_writable(&uri).map_err(provider)?;
+                let mut buffer=vec![0u8;256*1024];let mut bytes=0u64;
+                loop{if token.is_cancelled(){return Err(ArchiveError::Cancelled);}let n=reader.read(&mut buffer)?;if n==0{break;}writer.write_all(&buffer[..n])?;bytes+=n as u64;if let Some(cb)=progress{cb(bytes,expected.unwrap_or(0));}}
+                writer.flush()?;drop(writer);
+                if expected.is_some_and(|size|size!=bytes){return Err(ArchiveError::InvalidInput("Source size changed during copy".into()));}
+                Ok(bytes)
+            })();
+            if let Err(e)=copied{let _=api.remove_file(&uri);return Err(e);}
+            // Verify exact bytes from the provider again before removing a moved source.
+            if action=="move"{
+                let compare=(||->Result<()>{
+                    let mut a=api.open_file_readable(&source).map_err(provider)?;let mut b=api.open_file_readable(&uri).map_err(provider)?;
+                    let mut aa=vec![0u8;256*1024];let mut bb=vec![0u8;256*1024];
+                    loop{if token.is_cancelled(){return Err(ArchiveError::Cancelled);}let n=a.read(&mut aa)?;if n==0{if b.read(&mut bb)?!=0{return Err(ArchiveError::InvalidInput("Copied bytes differ".into()));}break;}b.read_exact(&mut bb[..n])?;if aa[..n]!=bb[..n]{return Err(ArchiveError::InvalidInput("Source changed during move; both copies retained".into()));}}
+                    Ok(())
+                })();
+                compare?;
+                checked_tree_entry(app,path)?;
+                api.remove_file(&source).map_err(provider)?;forget_tree(path)?;
+            }
+            let actual=api.get_name(&uri).map_err(provider)?;let result=target_path.join(archive_files::leaf(&actual)?);
+            TREE.lock().map_err(provider)?.insert(result.clone(),(uri,false));Ok(Some(result))
+        },
+        _=>Err(ArchiveError::Unsupported("Unknown SAF file operation".into())),
+    }
+}
+
+pub fn preview_saf_file(app:&AppHandle,path:&Path,token:&CancelToken)->Result<crate::archive_vfs::FilePreview> {
+    use std::io::Read;
+    let (uri,_,is_dir)=checked_tree_entry(app,path)?;
+    if is_dir{return Err(ArchiveError::InvalidInput("Choose a file".into()));}
+    let name=path.file_name().and_then(|n|n.to_str()).ok_or_else(||ArchiveError::InvalidInput("Invalid name".into()))?;
+    let api=app.android_fs();let mut reader=api.open_file_readable(&uri).map_err(provider)?;
+    let mut buffer=vec![0u8;64*1024];let mut bytes=Vec::new();
+    loop {
+        if token.is_cancelled(){return Err(ArchiveError::Cancelled);}
+        let max_read=(4*1024*1024+1usize).saturating_sub(bytes.len()).min(buffer.len());
+        if max_read==0{return Err(ArchiveError::InvalidInput("File exceeds preview size limit".into()));}
+        let n=reader.read(&mut buffer[..max_read])?;
+        if n==0{break;}
+        bytes.extend_from_slice(&buffer[..n]);
+    }
+    crate::archive_vfs::preview_bytes(name,bytes)
+}

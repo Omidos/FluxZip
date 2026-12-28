@@ -3,6 +3,8 @@ mod android;
 #[cfg(not(target_os = "android"))]
 mod desktop_paths;
 mod archive_files;
+mod file_manager;
+mod archive_vfs;
 
 use fluxzip_core::{
     ArchiveEngine, ArchiveFormat, ArchiveListing, CancelToken, CompressionSettings, ExtractOptions,
@@ -12,13 +14,16 @@ use fluxzip_router::FluxZipRouter;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use tauri::{AppHandle, Emitter, State};
 use walkdir::WalkDir;
 
 struct AppState {
     router: FluxZipRouter,
     active_cancel: Arc<Mutex<Option<CancelToken>>>,
+    preview_cancel: Arc<Mutex<Option<(String,CancelToken)>>>,
+    startup_archive: Mutex<Option<String>>,
+    file_paused: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -407,12 +412,80 @@ fn cancel_operation(state: State<'_, AppState>) {
     }
 }
 
+#[cfg(not(target_os = "android"))]
+fn startup_archive() -> Option<String> {
+    std::env::args_os().skip(1).map(PathBuf::from).find_map(|p| {
+        if p.is_file() && fluxzip_core::detect_format_from_path(&p) != ArchiveFormat::Unknown {
+            p.canonicalize().ok().map(|p|p.to_string_lossy().into_owned())
+        } else {None}
+    })
+}
+
+#[tauri::command]
+fn take_startup_archive(state: State<'_, AppState>) -> Option<String> {
+    state.startup_archive.lock().ok()?.take()
+}
+
+#[tauri::command]
+async fn archive_vfs_index(app:AppHandle,state: State<'_, AppState>, path: String, password: Option<String>, request_id:String) -> Result<archive_vfs::ArchiveVfsIndex, CommandError> {
+    let router=state.router.clone();
+    let token=CancelToken::new();
+    let slot=state.preview_cancel.clone();
+    {
+        let mut guard=slot.lock().map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?;
+        if let Some((_,previous))=guard.take(){previous.cancel();}
+        *guard=Some((request_id.clone(),token.clone()));
+    }
+    let result=tauri::async_runtime::spawn_blocking(move||{
+        #[cfg(target_os = "android")]
+        android::validate_direct_file_path(&app,Path::new(&path))?;
+        #[cfg(not(target_os = "android"))] let _=app;
+        archive_vfs::list_archive_vfs(&router,Path::new(&path),password.as_deref(),&token)
+    }).await;
+    if let Ok(mut guard)=slot.lock(){if guard.as_ref().is_some_and(|(id,_)|id==&request_id){*guard=None;}}
+    result.map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?.map_err(map_err)
+}
+
+#[tauri::command]
+async fn quick_look(app:AppHandle,state: State<'_, AppState>, path: String, entry: Option<String>, password: Option<String>, request_id:String) -> Result<archive_vfs::FilePreview, CommandError> {
+    let router=state.router.clone();
+    let token=CancelToken::new();
+    let slot=state.preview_cancel.clone();
+    {
+        let mut guard=slot.lock().map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?;
+        if let Some((_,previous))=guard.take(){previous.cancel();}
+        *guard=Some((request_id.clone(),token.clone()));
+    }
+    let result=tauri::async_runtime::spawn_blocking(move||{
+        #[cfg(target_os = "android")]
+        {
+            if Path::new(&path).starts_with("tree")&&entry.is_none(){return android::preview_saf_file(&app,Path::new(&path),&token);}
+            android::validate_direct_file_path(&app,Path::new(&path))?;
+        }
+        #[cfg(not(target_os = "android"))] let _=app;
+        match entry {
+            Some(entry)=>archive_vfs::preview_archive_entry(&router,Path::new(&path),&entry,password.as_deref(),&token),
+            None=>archive_vfs::preview_file(Path::new(&path),&token),
+        }
+    }).await;
+    if let Ok(mut guard)=slot.lock(){if guard.as_ref().is_some_and(|(id,_)|id==&request_id){*guard=None;}}
+    result.map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?.map_err(map_err)
+}
+
+#[tauri::command]
+fn cancel_preview(state: State<'_, AppState>, request_id:String) {
+    if let Ok(guard)=state.preview_cancel.lock() {if let Some((id,token))=guard.as_ref(){if id==&request_id{token.cancel();}}}
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "android")]
     let state = AppState {
         router: FluxZipRouter::new(),
         active_cancel: Arc::new(Mutex::new(None)),
+        preview_cancel: Arc::new(Mutex::new(None)),
+        startup_archive: Mutex::new(None),
+        file_paused: Arc::new(AtomicBool::new(false)),
     };
 
     let builder = tauri::Builder::default();
@@ -433,7 +506,7 @@ pub fn run() {
             p.join("7zip").join(if cfg!(windows) { "7z.exe" } else { "7zz" })
         }).filter(|p| p.is_file());
         let router = bundled.map(FluxZipRouter::with_sevenzip_binary).unwrap_or_default();
-        app.manage(AppState { router, active_cancel: Arc::new(Mutex::new(None)) });
+        app.manage(AppState { router, active_cancel: Arc::new(Mutex::new(None)),preview_cancel: Arc::new(Mutex::new(None)),startup_archive: Mutex::new(startup_archive()),file_paused: Arc::new(AtomicBool::new(false)) });
         Ok(())
     });
     builder
@@ -447,6 +520,14 @@ pub fn run() {
             request_storage_access,
             clear_staged_inputs,
             browse_files,
+            list_file_locations,
+            manage_file,
+            batch_rename_files,
+            pause_file_operation,
+            archive_vfs_index,
+            quick_look,
+            cancel_preview,
+            take_startup_archive,
             open_destination,
             inspect_inputs,
             check_compress_destination,
@@ -515,6 +596,105 @@ fn clear_staged_inputs(app: AppHandle, state: State<'_, AppState>) -> Result<(),
 }
 
 #[tauri::command]
+async fn batch_rename_files(app:AppHandle,state:State<'_,AppState>,changes:Vec<(String,String)>)->Result<Vec<String>,CommandError>{
+    let token=CancelToken::new();let slot=state.active_cancel.clone();
+    {
+        let mut guard=slot.lock().map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?;
+        if guard.is_some(){return Err(CommandError{code:"busy".into(),message:"Another operation is running".into()});}
+        *guard=Some(token.clone());
+    }
+    let result=tauri::async_runtime::spawn_blocking(move||{
+        let mapped:Vec<(PathBuf,String)>=changes.into_iter().map(|(p,n)|(PathBuf::from(p),n)).collect();
+        #[cfg(target_os = "android")]
+        for (path,_) in &mapped { android::validate_direct_mutation(&app,path)?; }
+        #[cfg(not(target_os = "android"))] let _=app;
+        file_manager::batch_rename(&mapped,&token).map(|paths|paths.into_iter().map(|p|p.to_string_lossy().into_owned()).collect())
+    }).await;
+    if let Ok(mut guard)=slot.lock(){*guard=None;}
+    result.map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?.map_err(map_err)
+}
+#[tauri::command]
+fn pause_file_operation(state:State<'_,AppState>,paused:bool){state.file_paused.store(paused,Ordering::Relaxed);}
+
+#[tauri::command]
+async fn manage_file(app: AppHandle, state: State<'_,AppState>, action: String, path: String, destination: Option<String>, name: Option<String>, policy: Option<String>) -> Result<Option<String>, CommandError> {
+    let token=CancelToken::new();
+    let slot=state.active_cancel.clone();
+    {
+        let mut guard=slot.lock().map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?;
+        if guard.is_some(){return Err(CommandError{code:"busy".into(),message:"Another operation is running".into()});}
+        *guard=Some(token.clone());
+    }
+    let paused=state.file_paused.clone();
+    paused.store(false,Ordering::Relaxed);
+    let worker_pause=paused.clone();
+    let result=tauri::async_runtime::spawn_blocking(move || {
+        let start=std::time::Instant::now();
+        let cb=|done:u64,total:u64|{
+            while worker_pause.load(Ordering::Relaxed)&&!token.is_cancelled(){std::thread::sleep(std::time::Duration::from_millis(50));}
+            let speed=done as f64/start.elapsed().as_secs_f64().max(0.001);
+            let _=app.emit("fluxzip:file-progress",serde_json::json!({"done":done,"total":total,"speed":speed}));
+        };
+        let result = (|| -> fluxzip_core::Result<Option<PathBuf>> {
+            let path=Path::new(&path);
+            let name=name.as_deref().unwrap_or("");
+            #[cfg(target_os = "android")]
+            {
+                let target=destination.as_deref().map(Path::new);
+                if path.starts_with("tree") {
+                    if target.is_some_and(|p|!p.starts_with("tree")){return Err(fluxzip_core::ArchiveError::Unsupported("Choose a destination in the system file picker".into()));}
+                    return android::manage_saf(&app,&action,path,target,name,policy.as_deref().unwrap_or("error"),&token,Some(&cb));
+                }
+                if action.starts_with("create_"){android::validate_direct_file_path(&app,path)?;}else{android::validate_direct_mutation(&app,path)?;}
+                if let Some(target)=target{android::validate_direct_file_path(&app,target)?;}
+            }
+            match action.as_str() {
+                "create_file" | "create_folder" => file_manager::create(path,name,action=="create_folder").map(Some),
+                "delete" => file_manager::delete_file(path).map(|_|None),
+                "delete_confirmed" => file_manager::delete_confirmed(path).map(|_|None),
+                "rename" => {
+                    let parent=path.parent().ok_or_else(||fluxzip_core::ArchiveError::InvalidInput("Choose a file".into()))?;
+                    file_manager::transfer_with_progress(path,parent,Some(name),true,"error",&token,Some(&cb))
+                },
+                "copy" | "move" => file_manager::transfer_with_progress(path,Path::new(destination.as_deref().unwrap_or("")),None,action=="move",policy.as_deref().unwrap_or("error"),&token,Some(&cb)),
+                _=>Err(fluxzip_core::ArchiveError::InvalidInput("Unknown file action".into())),
+            }
+        })().map_err(map_err)?;
+        Ok(result.map(|p|p.to_string_lossy().into_owned()))
+    }).await;
+    paused.store(false,Ordering::Relaxed);
+    if let Ok(mut guard)=slot.lock(){*guard=None;}
+    result.map_err(|e|CommandError{code:"error".into(), message:e.to_string()})?
+}
+
+#[derive(Serialize)]
+struct FileLocation {path:String,name:String}
+
+#[tauri::command]
+async fn list_file_locations()->Result<Vec<FileLocation>,String>{
+    tauri::async_runtime::spawn_blocking(||{
+        let mut paths:Vec<PathBuf>=Vec::new();
+        #[cfg(target_os = "linux")]
+        if let Ok(data)=fs::read_to_string("/proc/self/mountinfo"){
+            for line in data.lines(){
+                if let Some(raw)=line.split_whitespace().nth(4){
+                    let path=PathBuf::from(raw.replace("\\040"," ").replace("\\011","\t").replace("\\134","\\"));
+                    if path.starts_with("/media")||path.starts_with("/run/media")||path.starts_with("/mnt"){
+                        if path.is_dir(){paths.push(path);}
+                    }
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Ok(entries)=fs::read_dir("/Volumes"){for e in entries.flatten(){if e.path().is_dir(){paths.push(e.path());}}}
+        #[cfg(target_os = "windows")]
+        for drive in b'C'..=b'Z' {let p=PathBuf::from(format!("{}:\\",drive as char));if p.is_dir(){paths.push(p);}}
+        paths.sort();paths.dedup();
+        paths.into_iter().map(|p|FileLocation{name:p.file_name().map(|n|n.to_string_lossy().into_owned()).unwrap_or_else(||p.to_string_lossy().into_owned()),path:p.to_string_lossy().into_owned()}).collect::<Vec<_>>()
+    }).await.map_err(|e|e.to_string())
+}
+
+#[tauri::command]
 async fn browse_files(app: AppHandle, path: Option<String>) -> Result<Directory, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<Directory, String> {
         #[cfg(target_os = "android")]
@@ -543,6 +723,8 @@ async fn browse_files(app: AppHandle, path: Option<String>) -> Result<Directory,
                 Some("documents") => app.path().document_dir().map_err(|e| e.to_string())?,
                 Some("pictures") => app.path().picture_dir().map_err(|e| e.to_string())?,
                 Some("desktop") => app.path().desktop_dir().map_err(|e| e.to_string())?,
+                Some("music") => app.path().audio_dir().map_err(|e| e.to_string())?,
+                Some("videos") => app.path().video_dir().map_err(|e| e.to_string())?,
                 Some(p) => PathBuf::from(p),
             }
             .canonicalize()

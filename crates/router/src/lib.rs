@@ -30,6 +30,28 @@ impl FluxZipRouter {
         Self { zip: ParallelZipEngine::new(), sevenzip: SevenZipEngine::with_binary(binary) }
     }
 
+    /// Native metadata and bounded member previews; no extracted files or external programs.
+    pub fn list_for_vfs(&self, archive: &Path, password: Option<&str>, cancel: &CancelToken) -> Result<ArchiveListing> {
+        if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+        let listing = match detect_format(archive) {
+            ArchiveFormat::Zip => self.zip.list_for_vfs(archive, cancel),
+            _ => self.sevenzip.list_for_vfs(archive, password, cancel),
+        }?;
+        fluxzip_core::safety::vfs_validate(listing.entries.iter().map(|e| (e.path.as_str(), e.is_dir)))?;
+        if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+        Ok(listing)
+    }
+
+    pub fn preview_entry(&self, archive: &Path, canonical: &str, password: Option<&str>, cancel: &CancelToken) -> Result<Vec<u8>> {
+        let name = fluxzip_core::safety::vfs_name(canonical)?;
+        if name != canonical || name.is_empty() { return Err(ArchiveError::InvalidInput("Choose an exact virtual file path".into())); }
+        if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+        match detect_format(archive) {
+            ArchiveFormat::Zip => self.zip.preview_entry(archive, canonical, password, cancel),
+            _ => self.sevenzip.preview_entry(archive, canonical, password, cancel),
+        }
+    }
+
     pub fn has_sevenzip(&self) -> bool {
         self.sevenzip.binary_path().is_some()
     }
