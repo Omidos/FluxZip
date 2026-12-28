@@ -1,6 +1,8 @@
 # FluxZip v0.5.1 — Android folder deletion fix
 
-Test pre-release; the previous v0.5.0 remains available.
+Test pre-release published 28 December 2026; the previous v0.5.0 remains available.
+
+[Download](https://github.com/Omidos/FluxZip/releases/tag/v0.5.1) · [SHA-256 checksums](https://github.com/Omidos/FluxZip/releases/download/v0.5.1/SHA256SUMS.txt).
 
 ## Changes
 
@@ -31,8 +33,14 @@ after a partial operation in the simulated bridge.
 
 14 file-manager Rust tests passed locally (one cross-device test ignored) using the actual modules in an isolated test harness. Three new Rust regressions exercise the Android-style deletion implementation on
 disposable directories on a desktop filesystem: nested folders, Unicode,
-newly appearing files, modified files and symbolic links. The Linux CI
-suite and signed Android build must pass before publication. Real Android
+newly appearing files, modified files and symbolic links. [CI run 52284070522](https://github.com/Omidos/FluxZip/actions/runs/52284070522)
+passed all seven jobs on the second attempt, including 30 native Tauri tests
+(one ignored), installed X11 and Wayland Linux GUI tests, workspace tests on
+Linux/Windows/macOS, all four builds and Android signing.
+[Publication run 52290747818](https://github.com/Omidos/FluxZip/actions/runs/52290747818)
+passed using released source `89868383829c5f753677b4bc2a4d100a363c9e84`.
+All eight binaries and the checksum file were downloaded and independently
+matched against the published checksums and GitHub asset digests. Real Android
 shared-storage verification must use a disposable test folder, not valuable
 personal data. No Windows/macOS/Android physical test is claimed.
 

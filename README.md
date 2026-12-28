@@ -2,7 +2,7 @@
 
 # FluxZip
 
-**[Product website](https://omidos.github.io/FluxZip/)** · **[Download v0.5.0 test release](https://github.com/Omidos/FluxZip/releases/tag/v0.5.0)** · **[Report an issue](https://github.com/Omidos/FluxZip/issues)**
+**[Product website](https://omidos.github.io/FluxZip/)** · **[Download v0.5.1 test release](https://github.com/Omidos/FluxZip/releases/tag/v0.5.1)** · **[Report an issue](https://github.com/Omidos/FluxZip/issues)**
 
 **Blixtsnabb parallell ZIP/Zip64, flertrådad Zstandard och 7-Zip i en modern Rust + Tauri 2-app.**
 
@@ -10,14 +10,18 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 
 [![CI & Build](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml/badge.svg)](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.5.0--preview-0062a1)
+![Version](https://img.shields.io/badge/version-0.5.1--preview-0062a1)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-informational)
 
 </div>
 
-## v0.5.1 development fix
+## v0.5.1 — Android folder deletion fix (test pre-release)
 
-Android folder deletion is being corrected following a device report. The v0.5.0 release remains the download version until the new signed installers have passed verification. See [v0.5.1 changes](docs/RELEASE-0.5.1.md).
+- Confirmed Android shared-storage folder deletion now validates and removes enumerated entries in place, avoiding the hidden-folder relocation that triggered a false change-detection error. New entries are not swept up; storage and system roots remain protected.
+- Compact Material 3 delete confirmation, Swedish change/error messages and partial deletion reporting.
+- All seven CI jobs passed, including native installed Linux X11 and Wayland GUI tests, signed Android APK and all four platform builds. All eight published binaries match their SHA-256 checksums. Physical Android validation remains pending; test a disposable folder before valuable files.
+
+[Release notes](docs/RELEASE-0.5.1.md) · [All packages](https://github.com/Omidos/FluxZip/releases/tag/v0.5.1) · [Previous v0.5.0](https://github.com/Omidos/FluxZip/releases/tag/v0.5.0).
 
 ## v0.5.0 — file & archive manager test release
 
@@ -47,7 +51,7 @@ Android folder deletion is being corrected following a device report. The v0.5.0
 - Verification status is recorded in [TESTING.md](docs/TESTING.md); builds are not automatically published as releases. [Android signing setup](docs/SIGNING.md#android--one-persistent-signing-key) must be configured before a signed release.
 - [Reproducible CLI reference comparison](benchmarks/REFERENCE-0.4.0-cli.json), with source and SHA-256 verification. Reference timings are not device performance predictions.
 
-## v0.5.0 interface
+## Current interface
 
 Real screenshots of the current application frontend, rendered with sample file data and a simulated platform bridge. These are **not** screenshots from the installed operating system packages. See the product website for a sample compression workflow.
 
@@ -55,10 +59,12 @@ Real screenshots of the current application frontend, rendered with sample file 
 <tr><th>Linux</th><th>macOS</th></tr>
 <tr><td><img src="docs/assets/v05-desktop-linux.webp" alt="Linux development file manager" width="480"></td><td><img src="docs/assets/v05-desktop-macos.webp" alt="macOS development file manager" width="480"></td></tr>
 <tr><th>Windows</th><th>Android</th></tr>
-<tr><td><img src="docs/assets/v05-desktop-windows.webp" alt="Windows development file manager" width="480"></td><td align="center"><img src="docs/assets/v05-android-files.webp" alt="Android development file manager" width="180"></td></tr>
+<tr><td><img src="docs/assets/v051-desktop-windows.webp" alt="Windows development file manager" width="480"></td><td align="center"><img src="docs/assets/v05-android-files.webp" alt="Android development file manager" width="180"></td></tr>
 <tr><th>Archive as folder</th><th>PDF Quick Look</th></tr>
 <tr><td><img src="docs/assets/v05-archive-preview.webp" alt="Archive as folder development preview" width="480"></td><td><img src="docs/assets/v05-pdf-preview.webp" alt="PDF Quick Look development preview" width="480"></td></tr>
 </table>
+
+<p align="center"><img src="docs/assets/v051-android-delete.webp" alt="Compact Android permanent deletion confirmation with simulated test folder" width="180"><br>v0.5.1 Android folder deletion confirmation (rendered sample).</p>
 
 ## Historical benchmarks vs. Common Archivers (`v0.2.0`)
 
@@ -134,16 +140,16 @@ fluxzip --json compress data.sqlite -o backup.zip
 
 ## Downloads (Windows, macOS, Linux & Android)
 
-Download the verified **[v0.5.0 preview release](https://github.com/Omidos/FluxZip/releases/tag/v0.5.0)**:
+Download the verified **[v0.5.1 preview release](https://github.com/Omidos/FluxZip/releases/tag/v0.5.1)**:
 
 | Platform | Installation package |
 |---|---|
-| Windows x64 | [Per-user NSIS installer](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/FluxZip_0.5.0_x64-setup.exe) |
-| macOS | [Universal DMG (Apple Silicon and Intel)](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/FluxZip_0.5.0_universal.dmg) |
-| Linux x64 | [Debian/Ubuntu package](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/FluxZip_0.5.0_amd64.deb) or [portable archive](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/fluxzip-0.5.0-linux-x64-portable.tar.gz) |
-| Android ARM64 | [Signed APK](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/fluxzip-0.5.0-android-arm64.apk) |
+| Windows x64 | [Per-user NSIS installer](https://github.com/Omidos/FluxZip/releases/download/v0.5.1/FluxZip_0.5.1_x64-setup.exe) |
+| macOS | [Universal DMG (Apple Silicon and Intel)](https://github.com/Omidos/FluxZip/releases/download/v0.5.1/FluxZip_0.5.1_universal.dmg) |
+| Linux x64 | [Debian/Ubuntu package](https://github.com/Omidos/FluxZip/releases/download/v0.5.1/FluxZip_0.5.1_amd64.deb) or [portable archive](https://github.com/Omidos/FluxZip/releases/download/v0.5.1/fluxzip-0.5.1-linux-x64-portable.tar.gz) |
+| Android ARM64 | [Signed APK](https://github.com/Omidos/FluxZip/releases/download/v0.5.1/fluxzip-0.5.1-android-arm64.apk) |
 
-[SHA-256 checksums](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/SHA256SUMS.txt) · [All release files and standalone CLI binaries](https://github.com/Omidos/FluxZip/releases).
+[SHA-256 checksums](https://github.com/Omidos/FluxZip/releases/download/v0.5.1/SHA256SUMS.txt) · [All release files and standalone CLI binaries](https://github.com/Omidos/FluxZip/releases).
 
 The macOS build is ad-hoc signed; see release notes for opening it. Android requires permission to install downloaded APKs. The Windows installer is per-user. This preview release has passed build and automated checks; installed Linux GUI checks passed; real Windows, macOS and Android device acceptance remains outstanding. [Previous v0.4.1](https://github.com/Omidos/FluxZip/releases/tag/v0.4.1) remains available.
 

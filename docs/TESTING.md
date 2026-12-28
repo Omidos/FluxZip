@@ -1,6 +1,6 @@
 # Verification matrix
 
-## v0.5.1 development candidate
+## v0.5.1 published test release — 2026-12-28
 
 Physical Android report: confirmed deletion of Download and single folders
 failed with `Source folder changed during operation` during the post-rename
@@ -10,6 +10,32 @@ enumerated entries in place, with partial-result reporting. This avoids hidden
 folder relocation while preserving change detection. The four mock frontend
 platform checks passed, including compact Android confirmation and localized
 partial-error recovery. The actual file-manager Rust modules passed 14 tests in an isolated Linux harness (one cross-device test ignored), including all three new in-place deletion regressions. Real shared-storage Android testing remains pending.
+
+**Released source:** `89868383829c5f753677b4bc2a4d100a363c9e84`.
+[CI run](https://github.com/Omidos/FluxZip/actions/runs/52284070522) and
+[publication run](https://github.com/Omidos/FluxZip/actions/runs/52290747818) passed.
+
+| Verification | Status |
+| --- | --- |
+| Native Tauri Rust suite | 30 passed, 1 ignored |
+| Workspace tests on Linux, Windows, macOS | PASS |
+| Installed Linux .deb GUI, X11 and Wayland | PASS |
+| Windows, macOS and Android ARM64 installers | PASS (builds; Android signed) |
+| All 8 binary downloads and checksum file | PASS, independently verified |
+| Four platform browser-render regressions | PASS (mock bridge) |
+| Physical Android folder deletion and SAF | NOT RUN |
+| Physical desktop, removable drives and Flatpak | NOT RUN |
+
+[Release](https://github.com/Omidos/FluxZip/releases/tag/v0.5.1) ·
+[SHA-256 checksums](https://github.com/Omidos/FluxZip/releases/download/v0.5.1/SHA256SUMS.txt).
+The UI gallery was re-rendered from v0.5.1. Five existing gallery images
+were pixel-identical; the Windows image had a tiny pixel difference and
+was refreshed. A new actual frontend render illustrates the corrected Android
+confirmation dialog. The earlier v0.5.0 compression walkthrough remains
+labelled as such. The updated landing page passed local Chromium checks at
+1280×800, 800×960, 393×852 and 360×640, including both image selectors,
+new dialog screenshot, six active download URL matches and no page errors
+or horizontal overflow.
 
 ## v0.5.0 published test release — 2026-12-28
 

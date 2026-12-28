@@ -1,5 +1,5 @@
 # FluxZip roadmap: v0.4.1 → v1.0
-Status: [v0.5.0 test pre-release published](https://github.com/Omidos/FluxZip/releases/tag/v0.5.0) with all required CI jobs green. The roadmap remains an acceptance contract; see [release notes](RELEASE-0.5.0.md) for implemented scope and outstanding limitations. Passing builds are not proof of hardware behavior.
+Status: [v0.5.1 test pre-release published](https://github.com/Omidos/FluxZip/releases/tag/v0.5.1) with all required CI jobs green. The roadmap remains an acceptance contract; see [v0.5.0 release notes](RELEASE-0.5.0.md) and [v0.5.1 Android fix](RELEASE-0.5.1.md) for implemented scope and outstanding limitations. Passing builds are not proof of hardware behavior.
 
 ## v0.5
 - Preserve existing engine, archive formats, offline privacy, signed APK identity, Swedish/English, platform styles and existing archive workflows.
