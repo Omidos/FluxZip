@@ -112,6 +112,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Install Linux package and native GUI test tools
+        id: install_linux_gui
         run: |
           # Ubuntu 26.04 renamed the WebKitGTK driver; retain older distro support.
           sudo apt-get update -qq
@@ -134,6 +135,7 @@ jobs:
           xvfb-run -a dbus-run-session -- python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop
           xvfb-run -a dbus-run-session -- python3 apps/desktop/tests/check_installed.py /usr/bin/fluxzip-desktop --open-with
       - name: Installed Linux GUI (Wayland)
+        if: ${{ !cancelled() && steps.install_linux_gui.outcome == 'success' }}
         env:
           GDK_BACKEND: wayland
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'

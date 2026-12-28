@@ -809,6 +809,16 @@ mod tests {
         assert_eq!(fs::read(renamed.join("nested/å.pdf")).unwrap(), b"hello");
     }
     #[test]
+    fn exact_unicode_rename_preserves_bytes() {
+        let (_t, t) = fixture();
+        let original = create(&t, "Årsarkiv.zip", false).unwrap();
+        fs::write(&original, b"archive contents").unwrap();
+        let renamed = transfer(&original, &t, Some("Omdöpt arkiv.zip"), true, "error").unwrap().unwrap();
+        assert_eq!(renamed.file_name().unwrap(), "Omdöpt arkiv.zip");
+        assert!(!original.exists());
+        assert_eq!(fs::read(renamed).unwrap(), b"archive contents");
+    }
+    #[test]
     fn directory_copy_is_staged_and_empty_dirs_preserved() {
         let (_t, t) = fixture();
         let source = create(&t, "src", true).unwrap();

@@ -37,6 +37,18 @@ try:
         ids=call('POST',prefix+'/elements',{'using':'css selector','value':selector}); e=ids[idx-1]['element-6066-11e4-a52e-4f735466cecf'];call('POST',prefix+'/element/'+e+'/click',{})
     def enter(selector,value):
         e=eventually(lambda:elem(selector));call('POST',prefix+'/element/'+e+'/clear',{});call('POST',prefix+'/element/'+e+'/value',{'text':value,'value':list(value)})
+        current=js('return document.querySelector(arguments[0])?.value',selector)
+        if current!=value:
+            # GTK WebDriver key translation may drop Unicode or uppercase
+            # characters when switching between nested native dialogs. Do not
+            # submit a corrupted name. Exercise the focused editable field
+            # through the browser's real editing command (paste-like input),
+            # which fires the normal input/React path, not a backend invocation.
+            print('WebDriver typed a different value:',repr(current),'expected:',repr(value),flush=True)
+            result=js('const e=document.querySelector(arguments[0]);e.focus();e.select();return document.execCommand("insertText",false,arguments[1]);',selector,value)
+            assert result, 'WebKit editable-field insertion failed'
+        eventually(lambda:js('return document.querySelector(arguments[0])?.value',selector)==value)
+
     def click(selector):
         e=eventually(lambda:elem(selector));call('POST',prefix+'/element/'+e+'/click',{})
     def visible(selector):
@@ -149,10 +161,10 @@ try:
         eventually(lambda:js('return document.querySelector("dialog.native-quick-look[open] pre")?.innerText')==fixture['År 2027.txt'].decode())
         click('dialog.native-quick-look[open] button[aria-label="Stäng"]')
         click('dialog.native-archive-browser[open] button[aria-label="Stäng"]')
-        print('PASS archive as folder and actual on-demand text preview')
+        print('PASS archive as folder and actual on-demand text preview',flush=True)
         menu_for('Årsarkiv.zip');text_button('Byt namn','.native-context button')
         native_manage('Byt namn','Omdöpt arkiv.zip')
-        renamed=archive.with_name('Omdöpt arkiv.zip');eventually(lambda:renamed.exists());assert not archive.exists()
+        renamed=archive.with_name('Omdöpt arkiv.zip');eventually(lambda:renamed.exists());assert not archive.exists();assert renamed.read_bytes()==original;print('PASS Unicode archive rename and byte preservation',flush=True)
         menu_for('Omdöpt arkiv.zip');text_button('Packa upp','.native-context button')
         out2=base/'snabb uppackning';enter('#extract-path',str(out2));text_button('Packa upp','.destination button');wait_text('Klart!')
         for name,data in fixture.items(): assert (out2/name).read_bytes()==data
