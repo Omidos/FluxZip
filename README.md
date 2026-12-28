@@ -2,7 +2,7 @@
 
 # FluxZip
 
-**[Product website](https://omidos.github.io/FluxZip/)** · **[Download v0.4.1](https://github.com/Omidos/FluxZip/releases/tag/v0.4.1)** · **[Report an issue](https://github.com/Omidos/FluxZip/issues)**
+**[Product website](https://omidos.github.io/FluxZip/)** · **[Download v0.5.0 test release](https://github.com/Omidos/FluxZip/releases/tag/v0.5.0)** · **[Report an issue](https://github.com/Omidos/FluxZip/issues)**
 
 **Blixtsnabb parallell ZIP/Zip64, flertrådad Zstandard och 7-Zip i en modern Rust + Tauri 2-app.**
 
@@ -10,14 +10,20 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 
 [![CI & Build](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml/badge.svg)](https://github.com/Omidos/FluxZip/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Version](https://img.shields.io/badge/version-0.4.1-0062a1)
+![Version](https://img.shields.io/badge/version-0.5.0--preview-0062a1)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-informational)
 
 </div>
 
-## Development toward v0.5.0
+## v0.5.0 — file & archive manager test release
 
-The source tree targets v0.5.0, a **test pre-release**, not the completed v1.0 roadmap. The official download links below remain on the published v0.4.1 release until the next installers pass CI and are published. See [roadmap](docs/ROADMAP-1.0.md), [Linux packaging](docs/LINUX-PACKAGING.md), [hardware acceptance and benchmarks](docs/HARDWARE-TEST-1.0.md) and [candidate release notes](docs/RELEASE-0.5.0.md). Desktop previews are not proof of installed native behaviour.
+- Published on 28 December 2026: familiar, platform-specific file manager, everyday file operations, desktop tabs and optional split view, keyboard shortcuts and batch rename.
+- Browse ZIP/ZIP64, 7z and TAR.ZST archives without extracting everything; preview supported individual members and local images, text and PDFs.
+- File operations include explicit destination conflicts, progress and cancellation; Android provider limitations remain.
+- All four platform installers built successfully. Workspace tests passed on Linux, Windows and macOS; the installed Linux GUI passed both X11 and Wayland, including ZIP roundtrips, Unicode paths, archive member preview and file operations. All published asset SHA-256 hashes were independently verified.
+- This is a **test pre-release**, not v1.0. Physical Android, Windows and macOS installation and use, removable drives and Flatpak still need hardware acceptance.
+
+[Release notes](docs/RELEASE-0.5.0.md) · [Verification](docs/TESTING.md) · [Roadmap](docs/ROADMAP-1.0.md) · [Linux packaging](docs/LINUX-PACKAGING.md) · [Hardware acceptance and benchmarks](docs/HARDWARE-TEST-1.0.md) · [Previous v0.4.1 release](https://github.com/Omidos/FluxZip/releases/tag/v0.4.1).
 
 ## v0.4.1 (published preview release)
 
@@ -37,9 +43,9 @@ The source tree targets v0.5.0, a **test pre-release**, not the completed v1.0 r
 - Verification status is recorded in [TESTING.md](docs/TESTING.md); builds are not automatically published as releases. [Android signing setup](docs/SIGNING.md#android--one-persistent-signing-key) must be configured before a signed release.
 - [Reproducible CLI reference comparison](benchmarks/REFERENCE-0.4.0-cli.json), with source and SHA-256 verification. Reference timings are not device performance predictions.
 
-## v0.5.0 development interface
+## v0.5.0 interface
 
-Real screenshots of the current application frontend, rendered with sample file data and a simulated platform bridge. These are **not** screenshots from the installed operating system packages. The published v0.4.1 workflow remains available on the product website.
+Real screenshots of the current application frontend, rendered with sample file data and a simulated platform bridge. These are **not** screenshots from the installed operating system packages. See the product website for a sample compression workflow.
 
 <table>
 <tr><th>Linux</th><th>macOS</th></tr>
@@ -124,18 +130,18 @@ fluxzip --json compress data.sqlite -o backup.zip
 
 ## Downloads (Windows, macOS, Linux & Android)
 
-Download the verified **[v0.4.1 preview release](https://github.com/Omidos/FluxZip/releases/tag/v0.4.1)**:
+Download the verified **[v0.5.0 preview release](https://github.com/Omidos/FluxZip/releases/tag/v0.5.0)**:
 
 | Platform | Installation package |
 |---|---|
-| Windows x64 | [Per-user NSIS installer](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/FluxZip_0.4.1_x64-setup.exe) |
-| macOS | [Universal DMG (Apple Silicon and Intel)](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/FluxZip_0.4.1_universal.dmg) |
-| Linux x64 | [Debian/Ubuntu package](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/FluxZip_0.4.1_amd64.deb) or [portable archive](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/fluxzip-0.4.1-linux-x64-portable.tar.gz) |
-| Android ARM64 | [Signed APK](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/fluxzip-0.4.1-android-arm64.apk) |
+| Windows x64 | [Per-user NSIS installer](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/FluxZip_0.5.0_x64-setup.exe) |
+| macOS | [Universal DMG (Apple Silicon and Intel)](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/FluxZip_0.5.0_universal.dmg) |
+| Linux x64 | [Debian/Ubuntu package](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/FluxZip_0.5.0_amd64.deb) or [portable archive](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/fluxzip-0.5.0-linux-x64-portable.tar.gz) |
+| Android ARM64 | [Signed APK](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/fluxzip-0.5.0-android-arm64.apk) |
 
-[SHA-256 checksums](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/SHA256SUMS.txt) · [All release files and standalone CLI binaries](https://github.com/Omidos/FluxZip/releases).
+[SHA-256 checksums](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/SHA256SUMS.txt) · [All release files and standalone CLI binaries](https://github.com/Omidos/FluxZip/releases).
 
-The macOS build is ad-hoc signed; see release notes for opening it. Android requires permission to install downloaded APKs. The Windows installer is per-user. This preview release has passed build and automated checks; installed Windows, macOS and physical Android testing remains outstanding.
+The macOS build is ad-hoc signed; see release notes for opening it. Android requires permission to install downloaded APKs. The Windows installer is per-user. This preview release has passed build and automated checks; installed Linux GUI checks passed; real Windows, macOS and Android device acceptance remains outstanding. [Previous v0.4.1](https://github.com/Omidos/FluxZip/releases/tag/v0.4.1) remains available.
 
 ## Release process
 

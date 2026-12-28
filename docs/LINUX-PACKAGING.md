@@ -1,6 +1,6 @@
 # Linux distribution preparation (v1.0 roadmap)
 
-**Status:** v0.4.1's public amd64 Debian package is the verified baseline.
+**Status:** [v0.5.0](https://github.com/Omidos/FluxZip/releases/tag/v0.5.0) amd64 Debian package and portable build are published. The installed optimized Debian package passed both X11 and Wayland GUI checks in [final CI](https://github.com/Omidos/FluxZip/actions/runs/52271734399). Published SHA-256 for the .deb: `b874bed02f7d53acca2e9fe1f18d3cdd7c21749835eeb7e3a0a4d0d19a2aa52b`. Historical v0.4.1 analysis below is retained for comparison.
 The Flatpak manifest is an **unpublished local-build prototype**, not a
 finished package, a Flathub acceptance, or a claim that the current roadmap
 work is in the old binary. Native Wild OS runtime tests are outstanding.
@@ -177,7 +177,7 @@ the appropriate runtime must still be present on the receiving computer.
 
 ### What has been verified here
 
-For v0.5.0 development, a real debug amd64 Debian package was produced from a saved candidate snapshot. The package check passed version, dependency metadata, executable modes, included 7-Zip companion/license notices, and desktop file/MIME validation; the extracted executable had no unresolved shared libraries in the development sysroot. No native package installation or desktop session was claimed. The matching optimized release artifact must still pass the CI installation and X11/Wayland regression tests.
+For v0.5.0 development, a real debug amd64 Debian package was produced from a saved candidate snapshot. The package check passed version, dependency metadata, executable modes, included 7-Zip companion/license notices, and desktop file/MIME validation; the extracted executable had no unresolved shared libraries in the development sysroot. No native package installation or desktop session was claimed. The matching optimized v0.5.0 release artifact subsequently passed both CI installation and X11/Wayland regression tests.
 
 
 - Public .deb downloaded and release SHA-256 verified; actual package

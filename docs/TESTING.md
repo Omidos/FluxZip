@@ -1,6 +1,44 @@
 # Verification matrix
 
-## v0.5.0 development candidate
+## v0.5.0 published test release — 2026-12-28
+
+**Released source:** `60cd4750b082e033cb996c7a9c7b571d29adbc5a`.
+[Final CI run](https://github.com/Omidos/FluxZip/actions/runs/52271734399) and
+[publication run](https://github.com/Omidos/FluxZip/actions/runs/52279229431) passed.
+
+| Test / platform | Status |
+| --- | --- |
+| Linux workspace and native Tauri library | PASS |
+| Linux installed optimized .deb GUI, X11 and Wayland | PASS |
+| Windows workspace and per-user NSIS build | PASS |
+| macOS workspace and universal DMG build | PASS |
+| Android ARM64 build and persistent signing gate | PASS |
+| Published packages and CLI SHA-256, all eight assets | PASS |
+| Physical Windows, macOS, Android and Linux removable drives | NOT RUN |
+| Flatpak installation and physical hardware benchmarks | NOT RUN |
+
+Both installed Linux sessions exercised real ZIP creation, extraction and byte
+hashes, empty folders, Unicode paths, on-demand archive member preview,
+rename with byte preservation, file creation, clipboard copy/move/delete,
+keep-both and source preservation, direct extraction and Unicode Open With.
+The native Rust suite passed 27 tests with one cross-filesystem test ignored
+by the ordinary suite (passed separately on two filesystems). The GUI driver
+verifies input text before confirming a file action to avoid driver Unicode
+translation errors. Actual filesystem and byte assertions are unchanged.
+
+[Release downloads](https://github.com/Omidos/FluxZip/releases/tag/v0.5.0) and
+[SHA-256 list](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/SHA256SUMS.txt):
+all eight assets were downloaded and checked individually after publication.
+Physical device acceptance remains open.
+
+After publication the four platform renderer tests were rerun against the
+released frontend. All six existing gallery screenshots were pixel-identical
+to the new renders. Four current Android compression workflow screenshots
+were regenerated with simulated file data and result values. The updated
+website passed 1280×800, 800×960, 393×852 and 360×640 viewport checks, both
+image selectors, and verified release download link matching.
+
+## Historical development candidates (superseded by the final CI above)
 
 ### CI candidate 56599a7 (2026-12-28)
 
@@ -46,16 +84,13 @@ actual package metadata and MIME registration checks, and successful
 installed-GUI regression runs in both X11 and Wayland. The GUI test uses a
 unique disposable fixture, verifies actual archive bytes, VFS member preview,
 copy/move conflicts, rename/delete, and archive startup with Unicode paths.
-These new CI checks are not yet evidence of a published or installed v0.5.0
-release. Record actual matching CI run and package hashes at publication; do
-not carry forward the earlier v0.4.x results as current.
+The earlier candidate checks were superseded by the successful final CI and published asset verification above.
 
 The six v0.5.0 README/Pages images are actual frontend renders using a mock
 platform and file bridge, not fabricated operating-system screenshots. The
 product page was checked in Chromium at 1280×800, 800×960, 393×852 and
 360×640: all four platform tabs loaded their correct images, the page did not
-overflow horizontally, and download links still pointed to the published
-v0.4.1 assets. No browser page errors were seen.
+overflow horizontally, and download links at that time pointed to the previous v0.4.1 assets. No browser page errors were seen.
 
 Physical platform acceptance and new benchmark results use
 [HARDWARE-TEST-1.0.md](HARDWARE-TEST-1.0.md).

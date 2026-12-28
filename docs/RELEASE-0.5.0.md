@@ -2,10 +2,9 @@
 
 This version is a test preview on the path to v1.0. It is not a completed
 v1.0 or a claim that every optional feature has been implemented. Published
-release artifacts must come from the matching GitHub Actions run. The
-previous public release remains available until this one passes its gate.
+release artifacts must come from the matching GitHub Actions run. The previous v0.4.1 release remains available.
 
-## What the candidate is intended to improve
+## What’s new
 
 - A single application for browsing files, compressing and opening archives.
 - Platform-aligned desktop file-manager layouts, while retaining Android's
@@ -19,6 +18,14 @@ previous public release remains available until this one passes its gate.
   not an included or verified Flatpak release.
 - Version-locked Rust and npm dependencies, reproducible artifact checksum
   publication, and the same persistent Android signing certificate.
+
+## Published and verified on 28 December 2026
+
+- [GitHub pre-release v0.5.0](https://github.com/Omidos/FluxZip/releases/tag/v0.5.0), immutable source commit `60cd4750b082e033cb996c7a9c7b571d29adbc5a`.
+- [CI run 52271734399](https://github.com/Omidos/FluxZip/actions/runs/52271734399): all seven required jobs passed, including Linux/Windows/macOS workspace tests, installed Linux X11 and Wayland GUI, and four platform builds. The initially canceled macOS test succeeded on rerun.
+- Installed Linux verified real ZIP roundtrip, Unicode paths, archive member preview, copy/move/rename/delete, conflict keep-both, source preservation and Unicode Open With startup.
+- [Publication run 52279229431](https://github.com/Omidos/FluxZip/actions/runs/52279229431) passed. All eight public binary/package assets downloaded and matched both GitHub asset digests and the published SHA-256 list.
+- Signed [Android ARM64 APK](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/fluxzip-0.5.0-android-arm64.apk) · [SHA-256 checksums](https://github.com/Omidos/FluxZip/releases/download/v0.5.0/SHA256SUMS.txt) · [Full verification matrix](TESTING.md).
 
 ## Verified locally on the development candidate
 
@@ -57,7 +64,7 @@ previous public release remains available until this one passes its gate.
   for all operating systems remains pending. Benchmarks for this candidate
   have not been fabricated or inferred from older versions.
 
-## Verification required for publication
+## Publication verification
 
 The one-time automatic v0.5.0 pre-release is gated by a successful CI push on main; later releases require manual review and dispatch. No existing release tag is overwritten. The release workflow verifies the exact source SHA, a successful main-branch
 CI run, the installed Linux GUI test steps on X11 and Wayland, expected
@@ -75,7 +82,7 @@ mock browser previews or historical benchmark values as results of this build.
 See [hardware test plan](HARDWARE-TEST-1.0.md), [packaging](LINUX-PACKAGING.md),
 [signing](SIGNING.md), and [roadmap](ROADMAP-1.0.md).
 
-User-visible download assets (after successful publication):
+Published download assets:
 
 - Windows: per-user NSIS installer (x64).
 - macOS: universal DMG (ad-hoc signing; verify checksum and read signing guidance).
