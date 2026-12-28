@@ -572,9 +572,83 @@ pub fn delete_file(path: &Path) -> Result<()> {
     Ok(())
 }
 
+// Android shared storage is implemented through MediaProvider/FUSE. Moving a
+// directory to a hidden quarantine path can alter the visible directory tree
+// or its metadata even when the provider has not changed its contents. For
+// confirmed deletions on that platform, keep the original paths and remove
+// only entries in a fully validated snapshot, from leaves to root.
+#[cfg(any(target_os = "android", test))]
+fn same_directory_identity(m: &fs::Metadata, expected: &Fingerprint) -> bool {
+    if !m.is_dir() || !expected.directory { return false; }
+    let mut current = fingerprint(m);
+    // Removing a child legitimately changes its parent's modification time.
+    current.modified = expected.modified;
+    current == *expected
+}
+
+#[cfg(any(target_os = "android", test))]
+fn delete_snapshot_entries(path: &Path, expected: &TreeSnapshot) -> Result<()> {
+    let mut removed = 0usize;
+    for (rel, stamp) in expected.iter().rev() {
+        let absolute = path.join(rel);
+        let result = (|| -> Result<()> {
+            // Validate every original parent, not merely the leaf. Never
+            // traverse a replaced directory, symlink or unlisted mount.
+            for ancestor in rel.ancestors().skip(1) {
+                let parent = expected.get(ancestor).ok_or_else(|| invalid("Source folder changed during operation; try again"))?;
+                if !same_directory_identity(&checked(&path.join(ancestor))?, parent) {
+                    return Err(invalid("Source folder changed during operation; try again"));
+                }
+            }
+            let current = checked(&absolute)?;
+            if stamp.directory {
+                if !same_directory_identity(&current, stamp) {
+                    return Err(invalid("Source folder changed during operation; try again"));
+                }
+                // Not remove_dir_all: a newly created child is never swept
+                // up. Non-empty directories are retained and reported.
+                fs::remove_dir(&absolute)?;
+            } else {
+                if fingerprint(&current) != *stamp {
+                    return Err(invalid("Source changed during operation; try again"));
+                }
+                fs::remove_file(&absolute)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            return Err(ArchiveError::Other(format!("Delete stopped after removing {removed} selected entries; some items may remain. {error}")));
+        }
+        removed += 1;
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn delete_confirmed_in_place(path: &Path) -> Result<()> {
+    let m = checked(path)?;
+    non_root(path)?;
+    if !m.is_dir() { return delete_file(path); }
+    let original = path.canonicalize()?;
+    let token = CancelToken::new();
+    let expected = snapshot(&original, &token)?;
+    // Full preflight before deleting any entry. A later conflict aborts rather
+    // than deleting a changed or newly created file.
+    verify_snapshot(&original, &expected, &token)?;
+    delete_snapshot_entries(&original, &expected)
+}
+
 /// Call only after explicit user confirmation of the permanent deletion.
 /// Refuses roots, links, special files, and nested mounts before mutation.
 pub fn delete_confirmed(path: &Path) -> Result<()> {
+    #[cfg(target_os = "android")]
+    { return delete_confirmed_in_place(path); }
+    #[cfg(not(target_os = "android"))]
+    { delete_confirmed_quarantined(path) }
+}
+
+#[cfg(not(target_os = "android"))]
+fn delete_confirmed_quarantined(path: &Path) -> Result<()> {
     let m = checked(path)?;
     non_root(path)?;
     if !m.is_dir() {
@@ -788,6 +862,53 @@ mod tests {
         delete_confirmed(&a).unwrap();
         assert!(!a.exists());
     }
+    #[test]
+    fn android_style_delete_removes_only_confirmed_tree() {
+        let (_t, t) = fixture();
+        let a = create(&t, "Download", true).unwrap();
+        let b = create(&a, "Bilder", true).unwrap();
+        fs::write(b.join("År.txt"), b"selected").unwrap();
+        fs::write(t.join("outside.txt"), b"keep").unwrap();
+        assert!(delete_file(&a).is_err());
+        delete_confirmed_in_place(&a).unwrap();
+        assert!(!a.exists());
+        assert_eq!(fs::read(t.join("outside.txt")).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn android_style_delete_does_not_remove_newly_added_entry() {
+        let (_t, t) = fixture();
+        let a = create(&t, "Download", true).unwrap();
+        fs::write(a.join("old.txt"), b"selected").unwrap();
+        let expected = snapshot(&a, &CancelToken::new()).unwrap();
+        fs::write(a.join("new.txt"), b"new content").unwrap();
+        assert!(verify_snapshot(&a, &expected, &CancelToken::new()).is_err());
+        assert!(a.join("old.txt").exists());
+        // Simulate a new file appearing after the full preflight.
+        let error = delete_snapshot_entries(&a, &expected).unwrap_err();
+        assert!(error.to_string().contains("Delete stopped after removing"));
+        assert_eq!(fs::read(a.join("new.txt")).unwrap(), b"new content");
+        assert!(a.exists());
+    }
+
+    #[test]
+    fn android_style_delete_rejects_modified_entries_and_symlinks() {
+        let (_t, t) = fixture();
+        let a = create(&t, "Download", true).unwrap();
+        fs::write(a.join("selected.txt"), b"initial").unwrap();
+        let expected = snapshot(&a, &CancelToken::new()).unwrap();
+        fs::write(a.join("selected.txt"), b"changed content").unwrap();
+        assert!(delete_snapshot_entries(&a, &expected).is_err());
+        assert_eq!(fs::read(a.join("selected.txt")).unwrap(), b"changed content");
+        #[cfg(unix)]
+        {
+            fs::write(t.join("outside.txt"), b"keep").unwrap();
+            std::os::unix::fs::symlink(t.join("outside.txt"), a.join("link")).unwrap();
+            assert!(delete_confirmed_in_place(&a).is_err());
+            assert_eq!(fs::read(t.join("outside.txt")).unwrap(), b"keep");
+        }
+    }
+
     #[test]
     fn directory_move_rename_and_collision() {
         let (_t, t) = fixture();

@@ -15,6 +15,10 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 
 </div>
 
+## v0.5.1 development fix
+
+Android folder deletion is being corrected following a device report. The v0.5.0 release remains the download version until the new signed installers have passed verification. See [v0.5.1 changes](docs/RELEASE-0.5.1.md).
+
 ## v0.5.0 — file & archive manager test release
 
 - Published on 28 December 2026: familiar, platform-specific file manager, everyday file operations, desktop tabs and optional split view, keyboard shortcuts and batch rename.

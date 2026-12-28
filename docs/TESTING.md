@@ -1,5 +1,16 @@
 # Verification matrix
 
+## v0.5.1 development candidate
+
+Physical Android report: confirmed deletion of Download and single folders
+failed with `Source folder changed during operation` during the post-rename
+snapshot check. The original error indicates rollback succeeded, before
+recursive removal. The new Android path preflights and deletes only explicitly
+enumerated entries in place, with partial-result reporting. This avoids hidden
+folder relocation while preserving change detection. The four mock frontend
+platform checks passed, including compact Android confirmation and localized
+partial-error recovery. The actual file-manager Rust modules passed 14 tests in an isolated Linux harness (one cross-device test ignored), including all three new in-place deletion regressions. Real shared-storage Android testing remains pending.
+
 ## v0.5.0 published test release — 2026-12-28
 
 **Released source:** `60cd4750b082e033cb996c7a9c7b571d29adbc5a`.

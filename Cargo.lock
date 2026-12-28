@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "fluxzip-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "clap",
  "fluxzip-core",
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "fluxzip-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "chrono",
  "serde",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "fluxzip-router"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "fluxzip-core",
  "fluxzip-sevenzip-engine",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "fluxzip-sevenzip-engine"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "chrono",
  "fluxzip-core",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "fluxzip-zip-engine"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aes 0.8.4",
  "chrono",

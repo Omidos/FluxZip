@@ -127,7 +127,7 @@ export function App() {
   useEffect(() => { try { localStorage.setItem("fluxzip-system-colors", String(systemColors)); } catch { /* optional preference */ } }, [systemColors]);
 
   const [system, setSystem] = useState<SystemInfo>({
-    version: "0.5.0",
+    version: "0.5.1",
     cpuCores: 8,
     hasSevenzip: false,
     sevenzipPath: null,

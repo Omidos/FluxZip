@@ -27,7 +27,7 @@ def init(os_name,rootpath,downloads,sep):
     const buildDir=raw=>{const path=places[raw]||raw||downloads;let entries=path===downloads?samples.map(([name,sizeBytes,isDir])=>({name,path:path+sep+name,sizeBytes,isDir,fileCount:isDir?0:1,modified:'2026-12-27T12:00:00Z'})):[];entries.push(...mutations.filter(x=>x.parent===path).map(x=>x.entry));return {path,parent:path===root?null:root,entries,access:true,api:os==='android'?35:0,allFilesAccess:os==='android'};};
     window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:(cb)=>{callbacks.set(id,cb);return id++;},unregisterCallback:(n)=>callbacks.delete(n),invoke:async(cmd,args={})=>{
       calls.push({cmd,args});
-      if(cmd==='get_system_info')return {version:'0.5.0',os,cpuCores:8,hasSevenzip:true,sevenzipPath:null};
+      if(cmd==='get_system_info')return {version:'0.5.1',os,cpuCores:8,hasSevenzip:true,sevenzipPath:null};
       if(cmd==='get_storage_access')return true;
       if(cmd==='get_android_palette')return {};
       if(cmd==='take_startup_archive')return null;
@@ -35,7 +35,7 @@ def init(os_name,rootpath,downloads,sep):
       if(cmd==='browse_files')return buildDir(args.path);
       if(cmd==='archive_vfs_index')return {format:'zip',encrypted:false,entries:[{path:'Documents',name:'Documents',parent:'',isDir:true,sizeBytes:0,encrypted:false},{path:'Documents/hello.txt',name:'hello.txt',parent:'Documents',isDir:false,sizeBytes:17,encrypted:false}]};
       if(cmd==='quick_look')return args.path.endsWith('manual.pdf')?{kind:'pdf',name:'manual.pdf',mimeType:'application/pdf',sizeBytes:pdf.length,bytes:pdf}:{kind:'text',name:'hello.txt',mimeType:'text/plain',sizeBytes:17,text:'Restored preview'};
-      if(cmd==='manage_file'){if(args.action.startsWith('create_')){const entry={name:args.name,path:args.path+sep+args.name,isDir:args.action==='create_folder',sizeBytes:0,fileCount:0};mutations.push({parent:args.path,entry});return entry.path;}return args.path;}
+      if(cmd==='manage_file'){if(args.action==='delete_confirmed'&&window.__mockDeleteError)throw {code:'error',message:window.__mockDeleteError};if(args.action.startsWith('create_')){const entry={name:args.name,path:args.path+sep+args.name,isDir:args.action==='create_folder',sizeBytes:0,fileCount:0};mutations.push({parent:args.path,entry});return entry.path;}return args.path;}
       if(cmd==='batch_rename_files')return args.changes.map(([p,n])=>n);
       if(cmd==='plugin:event|listen')return id++;
       if(cmd.startsWith('plugin:')||cmd==='cancel_preview'||cmd==='cancel_operation'||cmd==='clear_staged_inputs')return null;
@@ -71,6 +71,19 @@ with sync_playwright() as pw:
        page.locator(".native-manage-dialog input").fill("Testmapp")
        page.locator(".native-manage-dialog").get_by_role("button",name="Ny mapp",exact=True).click()
        page.get_by_text("Testmapp",exact=True).wait_for()
+       # Deletion failure is localized, no full-height dialog, no blind retry.
+       page.get_by_role("button",name="Åtgärder för Testmapp",exact=True).click()
+       page.get_by_role("button",name="Ta bort",exact=True).click()
+       dialog=page.locator(".native-manage-dialog")
+       assert dialog.bounding_box()["height"] < h*0.75
+       page.screenshot(path=str(output/"android-delete.png"))
+       page.evaluate("window.__mockDeleteError='Delete stopped after removing 1 selected entries; some items may remain. Permission denied'")
+       dialog.get_by_role("button",name="Ta bort",exact=True).click()
+       dialog.get_by_text("Borttagningen avbröts efter 1 borttagna objekt.",exact=False).wait_for()
+       assert dialog.get_by_role("button",name="Ta bort",exact=True).count()==0
+       assert dialog.bounding_box()["height"] < h*0.85
+       dialog.get_by_role("button",name="Klar",exact=True).click()
+       dialog.wait_for(state="detached")
        print(name,"PASS",errors);assert not errors and not foreign;page.close();continue
     page.locator(".native-entry").first.wait_for()
     assert page.locator(".native-entry").count()==12
