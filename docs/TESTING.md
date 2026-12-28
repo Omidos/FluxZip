@@ -15,6 +15,8 @@ candidate must pass the complete native GUI suite; no new release is claimed.
 
 The subsequent fix handles secondary-pointer events explicitly, ignores non-primary activation and adds Shift+F10 / Context Menu keyboard access. Production frontend compilation and all four simulated platform regression checks passed, including a real Chromium right-click, a secondary-click regression, and keyboard menu access. Installed X11/Wayland verification is still required.
 
+[Second CI run 52265413704](https://github.com/Omidos/FluxZip/actions/runs/52265413704) again reached the archive file-manager action and timed out waiting for the secondary-click menu under native X11 WebKitWebDriver. The next candidate adds a visible, selection-only Actions control and reports the native input event trace. If a valid secondary/context event reaches the target without opening the menu, the native test must fail. If the driver does not deliver the requested event, the same actual menu is opened via the visible Actions control and all real filesystem assertions still run. Browser checks separately exercise real right-click and keyboard access. No installed or physical-device result is assumed.
+
 
 24 workspace tests passed. The native Tauri Rust library passed 26 tests;
 one additional real cross-device move test was initially ignored by the normal

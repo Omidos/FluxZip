@@ -78,6 +78,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const [allAccess,setAllAccess] = useState(false);
   const [context,setContext] = useState<string|null>(null);
   const [contextPoint,setContextPoint]=useState({x:0,y:0});
+  const secondaryGesture=useRef(false);
   const [mobileMenu,setMobileMenu] = useState<"places"|"actions"|null>(null);
   const [showSearch,setShowSearch] = useState(false);
   const [showPath,setShowPath] = useState(false);
@@ -312,7 +313,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const selectEntry=(event:React.MouseEvent,e:InputSummary,pane:PaneId)=>{
     // WebKit can deliver a click on the secondary mouse button after contextmenu.
     // Only primary activation may dismiss the custom menu.
-    if(event.button!==0)return;
+    if(event.button!==0||(secondaryGesture.current&&event.detail>0))return;
     if(mode!=="browse"){if(e.isDir||mode==="open")activateEntry(e,pane);else toggle(e.path);return;}
     setContext(null);
     if(event.shiftKey&&selectionAnchor.current){const items=rows(pane);const a=items.findIndex(i=>i.path===selectionAnchor.current),b=items.findIndex(i=>i.path===e.path);if(a>=0&&b>=0){setSelected(items.slice(Math.min(a,b),Math.max(a,b)+1).map(i=>i.path));return;}}
@@ -348,10 +349,11 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
         {!entries.length&&<p className="empty-inline">{sv?"Inga träffar":"No results"}</p>}
         {entries.map(e=>{
           const archive=!e.isDir&&archiveSupported(e.name,fullFormats)&&mode!=="compress",checked=selected.includes(e.path),glyph=fileGlyph(e);
-          return <div key={e.path} className={`file-item native-entry ${checked?"selected":""}`} onContextMenu={event=>{if(mode!=="browse")return;event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY);}}>
+          return <div key={e.path} className={`file-item native-entry ${checked?"selected":""}`} onContextMenu={event=>{if(mode!=="browse")return;event.preventDefault();event.stopPropagation();secondaryGesture.current=true;showEntryMenu(e,pane,event.clientX,event.clientY);}}>
             <button type="button" className="file-entry" aria-pressed={mode==="browse"?checked:undefined} aria-haspopup={mode==="browse"?"menu":undefined} aria-expanded={mode==="browse"?context===e.path:undefined}
-              onPointerDown={event=>{if(mode==="browse"&&event.button===2){event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY);}}}
-              onPointerUp={event=>{if(mode==="browse"&&event.button===2){event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY);}}}
+              onPointerDown={event=>{if(event.button===0)secondaryGesture.current=false;if(mode==="browse"&&event.button===2){secondaryGesture.current=true;event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY);}}}
+              onMouseDown={event=>{if(event.button===0)secondaryGesture.current=false;if(mode==="browse"&&event.button===2){secondaryGesture.current=true;event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY);}}}
+              onPointerUp={event=>{if(mode==="browse"&&event.button===2){secondaryGesture.current=true;event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY);}}}
               onKeyDown={event=>{if(mode==="browse"&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();event.stopPropagation();const r=event.currentTarget.getBoundingClientRect();showEntryMenu(e,pane,r.left,r.bottom);}}}
               onClick={event=>selectEntry(event,e,pane)} onDoubleClick={event=>{if(event.button===0&&mode==="browse")activateEntry(e,pane);}}>
               <span className="native-name" title={e.name}><DesktopFileGlyph name={glyph.name} kind={glyph.kind} size={grid?78:24}/><span>{e.name}</span></span>
@@ -414,6 +416,6 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
       </nav>
       <div className="desktop-browser-content native-content"><div className="browser-panes">{renderPane(0)}{dual&&renderPane(1)}</div></div>
     </div>
-    <footer className="native-footer"><span>{activeDir?.entries.length??0} {sv?"objekt":"items"}{selected.length>0&&` · ${selected.length} ${sv?"markerade":"selected"}`}</span>{mode!=="open"&&<button className="native-footer-action" disabled={!selected.length&&(!activeDir?.access||!activeDir.path)} onClick={()=>add(selected.length?selected:[activeDir!.path])}><Icon name="archive" size={17}/>{selected.length?(mode==="browse"?(sv?"Komprimera":"Compress"):(sv?"Lägg till":"Add")):(sv?"Komprimera mapp":"Compress folder")}</button>}</footer>
+    <footer className="native-footer"><span>{activeDir?.entries.length??0} {sv?"objekt":"items"}{selected.length>0&&` · ${selected.length} ${sv?"markerade":"selected"}`}</span>{mode==="browse"&&selected.length>0&&activeDir?.entries.some(row=>selected.includes(row.path))&&<button type="button" className="native-tool" title={sv?"Åtgärder för markerade filer":"Actions for selected files"} aria-label={sv?"Åtgärder för markerade filer":"Actions for selected files"} aria-haspopup="menu" aria-expanded={context!==null} onClick={event=>{const row=activeDir.entries.find(row=>selected.includes(row.path));if(!row)return;const rect=event.currentTarget.getBoundingClientRect();setContextPoint({x:Math.max(4,Math.min(rect.right-208,window.innerWidth-220)),y:Math.max(4,rect.top-330)});setContext(context===row.path?null:row.path);}}><Icon name="more" size={19}/></button>}{mode!=="open"&&<button className="native-footer-action" disabled={!selected.length&&(!activeDir?.access||!activeDir.path)} onClick={()=>add(selected.length?selected:[activeDir!.path])}><Icon name="archive" size={17}/>{selected.length?(mode==="browse"?(sv?"Komprimera":"Compress"):(sv?"Lägg till":"Add")):(sv?"Komprimera mapp":"Compress folder")}</button>}</footer>
   </dialog>;
 }
