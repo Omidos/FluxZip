@@ -137,6 +137,10 @@ Download the verified **[v0.4.1 preview release](https://github.com/Omidos/FluxZ
 
 The macOS build is ad-hoc signed; see release notes for opening it. Android requires permission to install downloaded APKs. The Windows installer is per-user. This preview release has passed build and automated checks; installed Windows, macOS and physical Android testing remains outstanding.
 
+## Release process
+
+Every release follows the [release checklist](docs/RELEASE-CHECKLIST.md): update documentation, screenshots and the product website, then verify the published installer links and checksums.
+
 ## Development
 
 ```bash

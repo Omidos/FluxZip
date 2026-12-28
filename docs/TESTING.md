@@ -2,6 +2,20 @@
 
 ## v0.5.0 development candidate
 
+### CI candidate 56599a7 (2026-12-28)
+
+[CI run 52262613166](https://github.com/Omidos/FluxZip/actions/runs/52262613166):
+workspace tests passed on Linux, Windows and macOS; Windows and macOS
+installers and the signed Android APK built successfully. The Linux installer
+built and installed, and the X11 GUI completed ZIP creation, extraction,
+Unicode byte verification, and the archive name conflict flow. The installed
+GUI then failed to open the desktop context menu during the file-manager
+regression. Wayland was not run and publication was blocked. The next
+candidate must pass the complete native GUI suite; no new release is claimed.
+
+The subsequent fix handles secondary-pointer events explicitly, ignores non-primary activation and adds Shift+F10 / Context Menu keyboard access. Production frontend compilation and all four simulated platform regression checks passed, including a real Chromium right-click, a secondary-click regression, and keyboard menu access. Installed X11/Wayland verification is still required.
+
+
 24 workspace tests passed. The native Tauri Rust library passed 26 tests;
 one additional real cross-device move test was initially ignored by the normal
 suite and passed in a separate run on two different filesystems. Total: 51

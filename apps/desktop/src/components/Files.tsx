@@ -302,7 +302,17 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     else if(mode==="compress")toggle(e.path);
     else if(isTauri())void import("@tauri-apps/plugin-opener").then(({openPath})=>openPath(e.path)).catch(err=>setAt(setErrors,pane,errorText(err)));
   };
+  const showEntryMenu=(e:InputSummary,pane:PaneId,x:number,y:number)=>{
+    if(mode!=="browse")return;
+    setActive(pane);
+    if(!selected.includes(e.path))setSelected([e.path]);
+    setContextPoint({x:Math.max(4,Math.min(x,window.innerWidth-220)),y:Math.max(4,Math.min(y,window.innerHeight-300))});
+    setContext(e.path);
+  };
   const selectEntry=(event:React.MouseEvent,e:InputSummary,pane:PaneId)=>{
+    // WebKit can deliver a click on the secondary mouse button after contextmenu.
+    // Only primary activation may dismiss the custom menu.
+    if(event.button!==0)return;
     if(mode!=="browse"){if(e.isDir||mode==="open")activateEntry(e,pane);else toggle(e.path);return;}
     setContext(null);
     if(event.shiftKey&&selectionAnchor.current){const items=rows(pane);const a=items.findIndex(i=>i.path===selectionAnchor.current),b=items.findIndex(i=>i.path===e.path);if(a>=0&&b>=0){setSelected(items.slice(Math.min(a,b),Math.max(a,b)+1).map(i=>i.path));return;}}
@@ -338,13 +348,17 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
         {!entries.length&&<p className="empty-inline">{sv?"Inga träffar":"No results"}</p>}
         {entries.map(e=>{
           const archive=!e.isDir&&archiveSupported(e.name,fullFormats)&&mode!=="compress",checked=selected.includes(e.path),glyph=fileGlyph(e);
-          return <div key={e.path} className={`file-item native-entry ${checked?"selected":""}`} onContextMenu={event=>{event.preventDefault();if(!selected.includes(e.path))setSelected([e.path]);setContextPoint({x:Math.max(4,Math.min(event.clientX,window.innerWidth-220)),y:Math.max(4,Math.min(event.clientY,window.innerHeight-300))});setContext(e.path);}}>
-            <button type="button" className="file-entry" aria-pressed={mode==="browse"?checked:undefined} onClick={event=>selectEntry(event,e,pane)} onDoubleClick={()=>mode==="browse"&&activateEntry(e,pane)}>
+          return <div key={e.path} className={`file-item native-entry ${checked?"selected":""}`} onContextMenu={event=>{if(mode!=="browse")return;event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY);}}>
+            <button type="button" className="file-entry" aria-pressed={mode==="browse"?checked:undefined} aria-haspopup={mode==="browse"?"menu":undefined} aria-expanded={mode==="browse"?context===e.path:undefined}
+              onPointerDown={event=>{if(mode==="browse"&&event.button===2){event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY);}}}
+              onPointerUp={event=>{if(mode==="browse"&&event.button===2){event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY);}}}
+              onKeyDown={event=>{if(mode==="browse"&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();event.stopPropagation();const r=event.currentTarget.getBoundingClientRect();showEntryMenu(e,pane,r.left,r.bottom);}}}
+              onClick={event=>selectEntry(event,e,pane)} onDoubleClick={event=>{if(event.button===0&&mode==="browse")activateEntry(e,pane);}}>
               <span className="native-name" title={e.name}><DesktopFileGlyph name={glyph.name} kind={glyph.kind} size={grid?78:24}/><span>{e.name}</span></span>
               {!grid&&<><span className="native-date">{e.modified?new Date(e.modified).toLocaleDateString("sv-SE"):"—"}</span><span className="native-type-col">{e.isDir?(sv?"Mapp":"Folder"):getType(e)}</span><span className="native-size-col">{e.isDir?"—":formatBytes(e.sizeBytes)}</span></>}
             </button>
             {mode==="compress"&&<label className="native-pick-check"><input type="checkbox" checked={checked} onChange={()=>toggle(e.path)} aria-label={(sv?"Markera ":"Select ")+e.name}/></label>}
-            {mode==="browse"&&context===e.path&&<div className="native-context" role="menu" style={{left:contextPoint.x,top:contextPoint.y}}>
+            {mode==="browse"&&context===e.path&&<div className="native-context" role="menu" style={{left:contextPoint.x,top:contextPoint.y}} onClickCapture={event=>{if(event.button!==0){event.preventDefault();event.stopPropagation();}}}>
               <button onClick={()=>{setContext(null);activateEntry(e,pane);}}>{sv?"Öppna":"Open"}</button>{!e.isDir&&!archive&&<button onClick={()=>{setContext(null);setQuickLook({row:e,pane});}}>{sv?"Förhandsvisa":"Quick Look"}</button>}
               <button onClick={()=>add([e.path])}>{sv?"Komprimera":"Compress"}</button>
               {archive&&<button onClick={()=> (extract??open)(e.path)}>{sv?"Packa upp":"Extract"}</button>}
