@@ -2,6 +2,8 @@
 
 # FluxZip
 
+**[Product website](https://omidos.github.io/FluxZip/)** · **[Download v0.4.1](https://github.com/Omidos/FluxZip/releases/tag/v0.4.1)** · **[Report an issue](https://github.com/Omidos/FluxZip/issues)**
+
 **Blixtsnabb parallell ZIP/Zip64, flertrådad Zstandard och 7-Zip i en modern Rust + Tauri 2-app.**
 
 Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format support — with SIMD `libdeflate`, 3-stage pipelined I/O, light/dark themes, Swedish & English UI, and **per-user Windows installation** (no admin rights required).
@@ -13,12 +15,15 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 
 </div>
 
-## v0.4.1 (design review, not released)
+## v0.4.1 (verified preview release)
 
-- Android: select files first, then one compact review screen for archive name, ZIP/7z/TAR.ZST and destination. Advanced parameters remain available. Revisiting selection and recovering from errors preserves the draft.
+- Windows, macOS, Linux and Android: select files first, then one compact review screen for archive name, ZIP/7z/TAR.ZST and destination. Advanced parameters remain available. Revisiting selection and recovering from errors preserves the draft.
+- Desktop file manager: compact places sidebar, search, list/grid and optional dual panes, with platform-aligned Cutefish/Finder or Fluent-inspired styles.
 - Existing archives: explicit Rename, Keep both (numbered filename) or Confirm replacement when the storage provider safely supports it. Archive file manager can rename or delete only after confirmation.
 - Manual competitor timing entry removed; the separately measured v0.4.0 reference data remains in the About/Settings area, not as a claim about the current archive.
 - New magnetic-field identity and adaptive launcher icons. Android native system-bar and keyboard insets are handled from the OS, not fixed pixel guesses.
+
+- CI successfully built all four platforms; Linux installed GUI tested on X11 and Wayland. Physical-device testing of Windows, macOS and Android remains in progress. See [v0.4.1 release notes](https://github.com/Omidos/FluxZip/releases/tag/v0.4.1).
 
 ## v0.4.0 (development and verification)
 
@@ -134,11 +139,18 @@ fluxzip --json compress data.sqlite -o backup.zip
 
 ## Downloads (Windows, macOS, Linux & Android)
 
-Download pre-built installers from **[GitHub Releases](https://github.com/Omidos/FluxZip/releases/latest)** (bleeding-edge builds are also uploaded on every push to `main` in **GitHub Actions**):
-- `fluxzip-windows-x64-per-user` — Windows per-user NSIS installer (`FluxZip_<version>_x64-setup.exe`, **2.72 MiB**, installs in `%LOCALAPPDATA%\FluxZip` without admin rights), standalone `fluxzip-windows-x64.exe` CLI (3.10 MiB), and `SHA256SUMS.txt`.
-- `fluxzip-macos-universal` — Universal macOS `.dmg` (Apple Silicon M1–M4 + Intel), universal `fluxzip-macos-universal` CLI, and `SHA256SUMS.txt`. *(Ad-hoc signed build: on first launch, right-click `FluxZip.app` → **Open**, or run `xattr -cr /Applications/FluxZip.app`.)*
-- `fluxzip-linux-x64` — Debian/Ubuntu `.deb` (`FluxZip_<version>_amd64.deb`, **5.51 MiB**), standalone `fluxzip-linux-x64` CLI (3.36 MiB), and `SHA256SUMS.txt`.
-- `fluxzip-android-arm64` — Android ARM64 `.apk` (`fluxzip-<version>-android-arm64.apk`, **15.70 MiB**, release-optimized & signed for sideloading) and `SHA256SUMS.txt`. Powered by the same Rust engine with pure-Rust `.7z` (`sevenz-rust2`), parallel `.zip`, and `.tar.zst`. Enable *Install unknown apps* on your phone to install the APK.
+Download the verified **[v0.4.1 preview release](https://github.com/Omidos/FluxZip/releases/tag/v0.4.1)**:
+
+| Platform | Installation package |
+|---|---|
+| Windows x64 | [Per-user NSIS installer](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/FluxZip_0.4.1_x64-setup.exe) |
+| macOS | [Universal DMG (Apple Silicon and Intel)](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/FluxZip_0.4.1_universal.dmg) |
+| Linux x64 | [Debian/Ubuntu package](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/FluxZip_0.4.1_amd64.deb) or [portable archive](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/fluxzip-0.4.1-linux-x64-portable.tar.gz) |
+| Android ARM64 | [Signed APK](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/fluxzip-0.4.1-android-arm64.apk) |
+
+[SHA-256 checksums](https://github.com/Omidos/FluxZip/releases/download/v0.4.1/SHA256SUMS.txt) · [All release files and standalone CLI binaries](https://github.com/Omidos/FluxZip/releases).
+
+The macOS build is ad-hoc signed; see release notes for opening it. Android requires permission to install downloaded APKs. The Windows installer is per-user. This preview release has passed build and automated checks; installed Windows, macOS and physical Android testing remains outstanding.
 
 ## Development
 
