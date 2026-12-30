@@ -51,20 +51,17 @@ Fast parallel ZIP/Zip64, native multi-threaded Zstandard, and 7-Zip format suppo
 - Verification status is recorded in [TESTING.md](docs/TESTING.md); builds are not automatically published as releases. [Android signing setup](docs/SIGNING.md#android--one-persistent-signing-key) must be configured before a signed release.
 - [Reproducible CLI reference comparison](benchmarks/REFERENCE-0.4.0-cli.json), with source and SHA-256 verification. Reference timings are not device performance predictions.
 
-## Current interface
+## Current interface and screenshot policy
 
-Real screenshots of the current application frontend, rendered with sample file data and a simulated platform bridge. These are **not** screenshots from the installed operating system packages. See the product website for a sample compression workflow.
+The [product website](https://omidos.github.io/FluxZip/#screenshots) represents the **published v0.5.1 app**. Only verified captures of the actual distributed program are presented as screenshots of the released interface. Platform screenshots are withheld when runtime capture is not available.
 
-<table>
-<tr><th>Linux</th><th>macOS</th></tr>
-<tr><td><img src="docs/assets/v05-desktop-linux.webp" alt="Linux development file manager" width="480"></td><td><img src="docs/assets/v05-desktop-macos.webp" alt="macOS development file manager" width="480"></td></tr>
-<tr><th>Windows</th><th>Android</th></tr>
-<tr><td><img src="docs/assets/v051-desktop-windows.webp" alt="Windows development file manager" width="480"></td><td align="center"><img src="docs/assets/v05-android-files.webp" alt="Android development file manager" width="180"></td></tr>
-<tr><th>Archive as folder</th><th>PDF Quick Look</th></tr>
-<tr><td><img src="docs/assets/v05-archive-preview.webp" alt="Archive as folder development preview" width="480"></td><td><img src="docs/assets/v05-pdf-preview.webp" alt="PDF Quick Look development preview" width="480"></td></tr>
-</table>
+**Actual v0.5.1 Linux application** (published Debian package, extracted and run in a virtual X11 test display with sample files). The screenshots are captures of the native executable, not simulated UI.
 
-<p align="center"><img src="docs/assets/v051-android-delete.webp" alt="Compact Android permanent deletion confirmation with simulated test folder" width="180"><br>v0.5.1 Android folder deletion confirmation (rendered sample).</p>
+| Start | File manager |
+| --- | --- |
+| [![Start in v0.5.1](docs/assets/v051-linux-native-start.webp)](docs/assets/v051-linux-native-start.webp) | [![Files in v0.5.1](docs/assets/v051-linux-native-files.webp)](docs/assets/v051-linux-native-files.webp) |
+
+Earlier browser renders from the real frontend with a simulated platform/file bridge remain historical development evidence, not installed-product screenshots. See [screenshot provenance](docs/SCREENSHOTS.md) and [verification](docs/TESTING.md).
 
 ## Historical benchmarks vs. Common Archivers (`v0.2.0`)
 
@@ -108,12 +105,12 @@ Measured head-to-head on **2026-12-27** on the same 4-core VM (`Intel Xeon @ 2.3
 | Zipflare v0.3.1 `.zip` (L6) | 0.32 s | 72 MB/s | 0.37 s | 62 MB/s | 2.5% |
 | 7-Zip `.zip` (L5) | 0.70 s | 33 MB/s | 0.24 s | 96 MB/s | 2.2% |
 
-## Why FluxZip Is So Fast
+## Parallel CPU archive engine
 
 - **SIMD `libdeflate` for parallel ZIP blocks:** a pure-Rust RFC 1951 `BFINAL`-stripper and byte-aligned sync-flusher (`crates/zip-engine/src/deflate_sync.rs`, 64-bit bit-refills + 11-bit L1 Huffman lookup table) lets FluxZip compress independent 2 MiB blocks with `libdeflate` inside a **100% standard ZIP** stream verified by **Zipflare v0.3.1**, **7-Zip**, and **`unzip`**.
 - **Parallel SIMD decompression:** appends the 2-byte RFC 1951 final marker in memory to decode sync-flushed blocks with `libdeflater` at up to **1.46 GB/s** on 4 cores.
 - **3-stage bounded overlapping I/O pipeline:** reader thread, Rayon SIMD workers with thread-local reusable compressors & scratch buffers, and 2 MiB buffered writer thread run concurrently with bounded memory.
-- **Hardware-aware (`fluxzip info`):** detects `AVX-512F`, `AVX2`, `BMI2`, `SSE4.2`, `PCLMULQDQ`, `AES-NI`, `SHA-NI`, ARM `NEON`/`AES`/`CRC`/`SHA2`, plus GPU / CUDA / `nvCOMP` availability.
+- **Hardware-aware (`fluxzip info`):** detects `AVX-512F`, `AVX2`, `BMI2`, `SSE4.2`, `PCLMULQDQ`, `AES-NI`, `SHA-NI`, ARM `NEON`/`AES`/`CRC`/`SHA2`, plus GPU / CUDA / `nvCOMP` availability. GPU/CUDA/nvCOMP detection is **not** GPU compression or extraction: v0.5.1 uses CPU-based archive engines.
 - **Native multi-threaded `.tar.zst`** (`zstdmt`), **7-Zip (`7zz`/`7z` LGPL-2.1 sidecar)** on desktop for `.7z` (LZMA2 + `-mhe=on`), `.tar.gz`, `.tar.xz`, `.tar.bz2`, and extracting `.rar`, `.iso`, `.wim`, `.cab`, `.msi`, Deflate64, and ZipCrypto — plus a **pure-Rust `.7z` fallback (`sevenz-rust2`)** with AES-256 header encryption used automatically on Android and systems without `7z`.
 - **Per-user Windows installer & AV-friendly builds:** NSIS `installMode: "currentUser"` (no admin/UAC), no UPX/packers, complete PE metadata, `CREATE_NO_WINDOW` for `7z`, `SHA256SUMS.txt`, and GitHub Build Provenance Attestations. See [`docs/SIGNING.md`](docs/SIGNING.md).
 
