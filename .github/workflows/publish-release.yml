@@ -51,8 +51,9 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gh run view "$RUN_ID" --json workflowName,event,headSha,conclusion,headBranch,jobs > run.json
           jq -e '(.workflowName == "CI & Build") and (.event == "push" or .event == "workflow_dispatch") and (.conclusion == "success") and (.headBranch == "main")' run.json
-          jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["Test (ubuntu-latest)","Test (windows-latest)","Test (macos-15)","Build Linux (CLI + .deb)","Build Windows (CLI + Per-User NSIS)","Build macOS (Universal CLI + .dmg)","Build Android (ARM64 APK)"])' run.json
+          jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["Test (ubuntu-latest)","Test (windows-latest)","Build Linux (CLI + .deb)","Build Windows (CLI + Per-User NSIS)","Build macOS (Universal CLI + .dmg)","Build Android (ARM64 APK)"])' run.json
           jq -e '[.jobs[] | select(.name == "Build Linux (CLI + .deb)" and .conclusion == "success") | .steps[] | select(.conclusion == "success") | .name] | contains(["Run Tauri backend tests","Install Linux package and native GUI test tools","Installed Linux GUI (X11)","Installed Linux GUI (Wayland)"])' run.json
+          jq -e '[.jobs[] | select(.name == "Build macOS (Universal CLI + .dmg)" and .conclusion == "success") | .steps[] | select(.conclusion == "success") | .name] | contains(["Build debug CLI (for CLI exit-code integration test)","Run workspace tests"])' run.json
           read -r SHA CONCLUSION BRANCH < <(jq -r '[.headSha,.conclusion,.headBranch]|@tsv' run.json)
           test "$CONCLUSION" = success
           test "$BRANCH" = main
