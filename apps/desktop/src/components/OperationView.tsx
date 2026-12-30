@@ -19,6 +19,7 @@ interface OperationViewProps {
   state: OperationState;
   cpuCores?: number;
   hardware?: HardwareInfo;
+  showHardware?: boolean;
   onCancel: () => void;
   onDone: () => void;
   onRetry?: () => void;
@@ -33,6 +34,7 @@ export function OperationView({
   state,
   cpuCores = 8,
   hardware,
+  showHardware = false,
   onCancel,
   onDone,
   onRetry,
@@ -120,7 +122,7 @@ export function OperationView({
           labelDone={t.blocksLegendDone}
         />}
 
-        {state.status === "running" && (
+        {showHardware && state.status === "running" && (
           <HardwareMonitor
             sv={sv}
             active={true}

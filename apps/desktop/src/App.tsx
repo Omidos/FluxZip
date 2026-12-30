@@ -204,19 +204,6 @@ export function App() {
       window.setTimeout(() => setUpdateMessage(null), 4000);
     }
   };
-  useEffect(() => {
-    if (preview) return;
-    let alive = true;
-    const tId = window.setTimeout(() => {
-      void checkForUpdates(system.version, system.os, false).then((res) => {
-        if (alive && res.update) setUpdateInfo(res.update);
-      });
-    }, 1500);
-    return () => {
-      alive = false;
-      window.clearTimeout(tId);
-    };
-  }, [preview, system.version, system.os]);
   const fullFormats = !android && system.hasSevenzip;
   const reset = () => {
     setInputs(preview?DEMO_INPUTS:[]);setSelectionSources([]);lastCompressionPath.current=null;if(android){setListing(null);void clearStagedInputs().catch(()=>{});}
@@ -827,6 +814,7 @@ export function App() {
             state={opState}
             cpuCores={system.cpuCores}
             hardware={system.hardware}
+            showHardware={system.os === "linux"}
             onCancel={() => {
               cancelOperation().catch(() => {});
             }}
