@@ -23,6 +23,7 @@ export interface Messages {
   coresLabel: string;
   formatSupportNote: string;
   perUserNote: string;
+  linuxNote: string;
   recentPreview: string;
 
   // Compress view
@@ -130,6 +131,7 @@ const sv: Messages = {
   coresLabel: "kärnor",
   formatSupportNote: "Skapar ZIP/Zip64, 7z, TAR.ZST, TAR.XZ, TAR.GZ · Öppnar även RAR, ISO, WIM, CAB",
   perUserNote: "Användarinstallation på Windows (kräver inga adminrättigheter)",
+  linuxNote: "Linux (x86_64 · skrivbordsapp)",
   recentPreview: "Förhandsvisa gränssnitt",
 
   compressHeading: "Skapa nytt arkiv",
@@ -234,6 +236,7 @@ const en: Messages = {
   coresLabel: "cores",
   formatSupportNote: "Creates ZIP/Zip64, 7z, TAR.ZST, TAR.XZ, TAR.GZ · Also opens RAR, ISO, WIM, CAB",
   perUserNote: "Per-user Windows install (no administrator rights required)",
+  linuxNote: "Linux (x86_64 · desktop app)",
   recentPreview: "Preview screens",
 
   compressHeading: "Create new archive",
