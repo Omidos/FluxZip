@@ -910,8 +910,6 @@ fn get_hardware_usage() -> HardwareUsage {
                 };
                 core_percents.push(pct);
             }
-        } else {
-            core_percents.resize(current.len(), 0.0);
         }
         *prev = current;
         let cpu_total_percent = if core_percents.is_empty() {
