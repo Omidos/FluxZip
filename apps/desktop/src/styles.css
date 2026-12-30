@@ -1942,3 +1942,273 @@ html,body,#root {height:100%; overflow:hidden}
 .native-entry .native-context button:hover {background:var(--native-select);}
 .native-entry .native-context button.danger {color:#b3261e;}
 :root[data-theme="dark"] .native-entry .native-context button.danger {color:#ffb4ab;}
+
+/* ---- Auto-update banner & toast ---- */
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent, #2563eb) 32%, transparent);
+  background: color-mix(in srgb, var(--accent, #2563eb) 9%, var(--surface, #ffffff));
+  font-size: 13px;
+}
+.update-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.update-banner-copy strong {
+  font-weight: 600;
+}
+.update-banner-copy span {
+  font-size: 12px;
+  opacity: 0.78;
+}
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.update-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  background: var(--surface, #ffffff);
+  font-size: 13px;
+}
+
+/* ---- Animated CPU core & GPU activity monitor ---- */
+.hw-monitor {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.22));
+  background: color-mix(in srgb, var(--surface, #f8fafc) 88%, var(--bg, #eef2f6));
+}
+.hw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.hw-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.hw-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #64748b;
+  flex-shrink: 0;
+}
+.hw-live-dot.pulse {
+  background: #16a34a;
+  box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.55);
+  animation: hwPulse 1.6s ease-out infinite;
+}
+@keyframes hwPulse {
+  0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.5); }
+  70% { box-shadow: 0 0 0 7px rgba(22, 163, 74, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0); }
+}
+.hw-tag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  opacity: 0.78;
+}
+.hw-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.hw-sep {
+  opacity: 0.45;
+}
+.hw-simd {
+  opacity: 0.72;
+}
+.hw-core-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(38px, 1fr));
+  gap: 6px;
+}
+.hw-core-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 3px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.16));
+  background: color-mix(in srgb, var(--bg, #eef2f6) 55%, transparent);
+}
+.hw-core-bar-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 18px;
+  height: 44px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.16);
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+.hw-core-bar {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background: #3b82f6;
+  transition: height 340ms cubic-bezier(0.22, 1, 0.36, 1), background-color 240ms ease;
+}
+.hw-core-cell.idle .hw-core-bar { background: rgba(100, 116, 139, 0.45); }
+.hw-core-cell.low .hw-core-bar { background: #0ea5e9; }
+.hw-core-cell.mid .hw-core-bar { background: #2563eb; }
+.hw-core-cell.high .hw-core-bar { background: #16a34a; }
+.hw-core-label {
+  font-size: 10px;
+  opacity: 0.65;
+  line-height: 1;
+}
+.hw-core-val {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  font-weight: 600;
+}
+.hw-gpu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border, rgba(128, 128, 128, 0.16));
+  font-size: 12px;
+}
+.hw-gpu-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.hw-gpu-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+}
+.hw-gpu-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+.hw-gpu-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.hw-gpu-track {
+  width: 96px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.18);
+  overflow: hidden;
+}
+.hw-gpu-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #8b5cf6;
+  transition: width 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hw-gpu-val {
+  font-size: 11px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-live-dot.pulse { animation: none; }
+  .hw-core-bar, .hw-gpu-fill { transition: none; }
+}
+
+/* ---- Native Linux desktop refinement (GTK4 / Libadwaita-inspired) ---- */
+.app-shell.linux:not(.android) {
+  font-family: system-ui, "Cantarell", "Inter", "Ubuntu", -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.app-shell.linux:not(.android) .app-header {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--native-line, var(--border));
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.app-shell.linux:not(.android) .brand-sub {
+  display: none;
+}
+.app-shell.linux:not(.android) .top-nav {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  gap: 2px;
+}
+.app-shell.linux:not(.android) .nav-tab {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.app-shell.linux:not(.android) .nav-tab.active {
+  background: var(--native-select, color-mix(in srgb, var(--accent, #2563eb) 14%, transparent));
+  font-weight: 600;
+}
+.app-shell.linux:not(.android) .app-main {
+  padding: 18px 22px 24px;
+  max-width: 1120px;
+}
+.app-shell.linux:not(.android) .op-card,
+.app-shell.linux:not(.android) .drop-zone {
+  box-shadow: none;
+  border-radius: 10px;
+  border: 1px solid var(--native-line, var(--border));
+}
+.app-shell.linux:not(.android) .ctrl-btn {
+  min-height: 30px;
+  border-radius: 7px;
+  box-shadow: none;
+  font-size: 12px;
+}
+.app-shell.linux:not(.android) .stat-box {
+  box-shadow: none;
+  border-radius: 8px;
+  border: 1px solid var(--native-line, var(--border));
+}

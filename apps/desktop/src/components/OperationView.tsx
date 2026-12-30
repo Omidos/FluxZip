@@ -4,7 +4,9 @@ import { formatBytes, formatDuration, formatEta, formatSpeed } from "../format";
 import type { Messages } from "../i18n";
 import type { OperationSummary, ProgressEvent } from "../types";
 import { BlockGrid } from "./BlockGrid";
+import { HardwareMonitor } from "./HardwareMonitor";
 import { Icon } from "./Icon";
+import type { HardwareInfo } from "../types";
 
 export type OperationState =
   | { status: "running"; mode: "compress" | "extract" | "test"; progress: ProgressEvent }
@@ -15,6 +17,8 @@ interface OperationViewProps {
   sv: boolean;
   t: Messages;
   state: OperationState;
+  cpuCores?: number;
+  hardware?: HardwareInfo;
   onCancel: () => void;
   onDone: () => void;
   onRetry?: () => void;
@@ -27,6 +31,8 @@ export function OperationView({
   sv,
   t,
   state,
+  cpuCores = 8,
+  hardware,
   onCancel,
   onDone,
   onRetry,
@@ -113,6 +119,16 @@ export function OperationView({
           labelActive={t.blocksLegendActive}
           labelDone={t.blocksLegendDone}
         />}
+
+        {state.status === "running" && (
+          <HardwareMonitor
+            sv={sv}
+            active={true}
+            cpuCores={cpuCores}
+            hardware={hardware}
+            engine={state.progress.engine}
+          />
+        )}
 
         {state.status === "running" && (
           <div className="stats-grid">

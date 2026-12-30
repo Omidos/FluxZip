@@ -514,6 +514,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_system_info,
+            get_hardware_usage,
             pick_documents,
             get_storage_access,
             get_android_palette,
@@ -828,3 +829,113 @@ fn children_count(path: &Path) -> Option<u64> {
     }
     Some(count)
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HardwareUsage {
+    cpu_total_percent: Option<f32>,
+    core_percents: Vec<f32>,
+    gpu_percent: Option<f32>,
+    gpu_source: Option<String>,
+    source: String,
+}
+
+#[cfg(target_os = "linux")]
+fn read_proc_stat_totals() -> Vec<(u64, u64)> {
+    let Ok(content) = fs::read_to_string("/proc/stat") else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for line in content.lines() {
+        let Some(rest) = line.strip_prefix("cpu") else {
+            continue;
+        };
+        if !rest.starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        let nums: Vec<u64> = rest
+            .split_whitespace()
+            .skip(1)
+            .take(8)
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        if nums.len() >= 4 {
+            let total: u64 = nums.iter().sum();
+            let idle = nums[3].saturating_add(nums.get(4).copied().unwrap_or(0));
+            rows.push((total, idle));
+        }
+    }
+    rows
+}
+
+#[cfg(target_os = "linux")]
+fn read_linux_gpu_busy() -> (Option<f32>, Option<String>) {
+    let Ok(entries) = fs::read_dir("/sys/class/drm") else {
+        return (None, None);
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("card") || name.contains('-') {
+            continue;
+        }
+        let busy_path = entry.path().join("device/gpu_busy_percent");
+        if let Ok(raw) = fs::read_to_string(&busy_path) {
+            if let Ok(val) = raw.trim().parse::<f32>() {
+                return (Some(val.clamp(0.0, 100.0)), Some(format!("drm:{name}")));
+            }
+        }
+    }
+    (None, None)
+}
+
+#[tauri::command]
+fn get_hardware_usage() -> HardwareUsage {
+    #[cfg(target_os = "linux")]
+    {
+        use std::sync::OnceLock;
+        static PREV: OnceLock<Mutex<Vec<(u64, u64)>>> = OnceLock::new();
+        let current = read_proc_stat_totals();
+        let (gpu_percent, gpu_source) = read_linux_gpu_busy();
+        let lock = PREV.get_or_init(|| Mutex::new(Vec::new()));
+        let mut prev = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut core_percents = Vec::with_capacity(current.len());
+        if prev.len() == current.len() && !current.is_empty() {
+            for (&(pt, pi), &(ct, ci)) in prev.iter().zip(current.iter()) {
+                let dt = ct.saturating_sub(pt);
+                let di = ci.saturating_sub(pi);
+                let pct = if dt > 0 {
+                    ((dt.saturating_sub(di)) as f32 / dt as f32 * 100.0).clamp(0.0, 100.0)
+                } else {
+                    0.0
+                };
+                core_percents.push(pct);
+            }
+        } else {
+            core_percents.resize(current.len(), 0.0);
+        }
+        *prev = current;
+        let cpu_total_percent = if core_percents.is_empty() {
+            None
+        } else {
+            Some(core_percents.iter().sum::<f32>() / core_percents.len() as f32)
+        };
+        HardwareUsage {
+            cpu_total_percent,
+            core_percents,
+            gpu_percent,
+            gpu_source,
+            source: "linux-proc-stat".into(),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        HardwareUsage {
+            cpu_total_percent: None,
+            core_percents: Vec::new(),
+            gpu_percent: None,
+            gpu_source: None,
+            source: "unavailable".into(),
+        }
+    }
+}
+

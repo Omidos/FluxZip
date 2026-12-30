@@ -49,6 +49,26 @@ export async function getSystemInfo(): Promise<SystemInfo> {
   return invoke<SystemInfo>("get_system_info");
 }
 
+export async function getHardwareUsage(): Promise<import("./types").HardwareUsage> {
+  if (!isTauri()) {
+    const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
+    const now = Date.now() / 320;
+    const corePercents = Array.from({ length: cores }, (_, i) =>
+      Math.round(Math.min(98, Math.max(18, 62 + Math.sin(now + i * 0.9) * 26 + Math.cos(now * 0.7 + i) * 10))),
+    );
+    const cpuTotalPercent = Math.round(corePercents.reduce((a, b) => a + b, 0) / Math.max(1, corePercents.length));
+    return {
+      cpuTotalPercent,
+      corePercents,
+      gpuPercent: null,
+      gpuSource: null,
+      source: "preview",
+    };
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<import("./types").HardwareUsage>("get_hardware_usage");
+}
+
 export async function inspectInputs(paths: string[]): Promise<InputSummary[]> {
   if (!isTauri()) {
     return paths.map((p, idx) => ({

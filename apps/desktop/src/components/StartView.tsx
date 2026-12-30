@@ -104,7 +104,9 @@ export function StartView({
               ? "Android ARM64"
               : system.os === "macos"
                 ? "macOS Universal (Apple Silicon + Intel)"
-                : t.perUserNote}
+                : system.os === "linux"
+                  ? t.linuxNote
+                  : t.perUserNote}
           </span>
         </div>
 

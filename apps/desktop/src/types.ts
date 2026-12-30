@@ -42,6 +42,14 @@ export interface SystemInfo {
   hardware?: HardwareInfo;
 }
 
+export interface HardwareUsage {
+  cpuTotalPercent: number | null;
+  corePercents: number[];
+  gpuPercent: number | null;
+  gpuSource: string | null;
+  source: string;
+}
+
 export interface InputSummary {
   path: string;
   name: string;

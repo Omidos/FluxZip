@@ -32,6 +32,7 @@ import { OperationView, type OperationState } from "./components/OperationView";
 import { StartView } from "./components/StartView";
 import { isArchiveExtension } from "./format";
 import { getMessages } from "./i18n";
+import { checkForUpdates, openExternalUrl, type UpdateInfo } from "./update";
 import type {
   AppView,
   ArchiveListing,
@@ -181,6 +182,41 @@ export function App() {
   const [archivePassword, setArchivePassword] = useState("");
   const [secretPrompt,setSecretPrompt] = useState<{path:string;wrong:boolean;extractImmediately?:boolean}|null>(null);
   const [secret,setSecret] = useState("");
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const runUpdateCheck = async (force = false) => {
+    setUpdateChecking(true);
+    if (force) setUpdateMessage(null);
+    const res = await checkForUpdates(system.version, system.os, force);
+    setUpdateChecking(false);
+    if (res.update) {
+      setUpdateInfo(res.update);
+      if (force) setUpdateDismissed(false);
+      setUpdateMessage(null);
+    } else if (force) {
+      setUpdateMessage(
+        res.error
+          ? sv ? `Kunde inte söka uppdatering (${res.error})` : `Could not check updates (${res.error})`
+          : sv ? `Du har senaste versionen (${system.version})` : `Up to date (${system.version})`,
+      );
+      window.setTimeout(() => setUpdateMessage(null), 4000);
+    }
+  };
+  useEffect(() => {
+    if (preview) return;
+    let alive = true;
+    const tId = window.setTimeout(() => {
+      void checkForUpdates(system.version, system.os, false).then((res) => {
+        if (alive && res.update) setUpdateInfo(res.update);
+      });
+    }, 1500);
+    return () => {
+      alive = false;
+      window.clearTimeout(tId);
+    };
+  }, [preview, system.version, system.os]);
   const fullFormats = !android && system.hasSevenzip;
   const reset = () => {
     setInputs(preview?DEMO_INPUTS:[]);setSelectionSources([]);lastCompressionPath.current=null;if(android){setListing(null);void clearStagedInputs().catch(()=>{});}
@@ -559,7 +595,7 @@ export function App() {
   const paletteStyle:CSSProperties = {};
   if(android&&systemColors&&nativePalette){const activePalette=isCurrentlyDark?nativePalette.dark:nativePalette.light;for(const [role,value] of Object.entries(activePalette??{})){if(/^#[0-9a-f]{6}$/i.test(value))(paletteStyle as Record<string,string>)[`--dynamic-${role}`]=value;}}
   return (
-    <div style={paletteStyle} className={`app-shell ${android || system.os === "android" ? "android" : system.os === "windows" ? "windows" : system.os === "macos" ? "cutefish macos" : "cutefish"}`}>
+    <div style={paletteStyle} className={`app-shell ${android || system.os === "android" ? "android" : system.os === "windows" ? "windows" : system.os === "macos" ? "cutefish macos" : "cutefish linux"}`}>
       {android&&showSettings&&<dialog className="file-dialog md-settings" ref={el=>{if(el&&!el.open){el.showModal();el.querySelector<HTMLElement>("h2")?.focus();}}} onCancel={e=>{e.preventDefault();setShowSettings(false);}} aria-label={sv?"Inställningar":"Settings"}>
         <header className="md-screen-bar"><button className="icon-btn" aria-label={sv?"Tillbaka":"Back"} onClick={()=>setShowSettings(false)}><Icon name="arrowLeft" size={24}/></button><h2 tabIndex={-1}>{sv?"Inställningar":"Settings"}</h2></header>
         <div className="md-settings-body">
@@ -660,6 +696,16 @@ export function App() {
           {preview && <span className="preview-chip">{t.demoBadge}</span>}
           <button
             className="ctrl-btn"
+            onClick={() => { void runUpdateCheck(true); }}
+            disabled={updateChecking}
+            title={sv ? "Sök uppdateringar på GitHub" : "Check GitHub for updates"}
+            aria-label={sv ? "Sök uppdateringar" : "Check for updates"}
+          >
+            <Icon name="download" size={14} />
+            <span className="mono">v{system.version}</span>
+          </button>
+          <button
+            className="ctrl-btn"
             onClick={toggleLang}
             title={t.langToggleLabel}
             aria-label={t.langToggleLabel}
@@ -680,6 +726,50 @@ export function App() {
       </header>
 
       <main className="app-main">
+        {updateMessage && (
+          <div className="update-toast" role="status">
+            <Icon name="check" size={14} />
+            <span>{updateMessage}</span>
+          </div>
+        )}
+        {updateInfo && !updateDismissed && (
+          <div className="update-banner" role="status">
+            <div className="update-banner-copy">
+              <strong>
+                {sv
+                  ? `Ny version tillgänglig: ${updateInfo.tag}${updateInfo.prerelease ? " (förhandsversion)" : ""}`
+                  : `Update available: ${updateInfo.tag}${updateInfo.prerelease ? " (pre-release)" : ""}`}
+              </strong>
+              <span>
+                {updateInfo.asset
+                  ? `${updateInfo.asset.name} (${Math.max(1, Math.round(updateInfo.asset.size / 1024 / 1024))} MB)`
+                  : updateInfo.name}
+              </span>
+            </div>
+            <div className="update-banner-actions">
+              <button
+                className="btn primary small"
+                onClick={() => { void openExternalUrl(updateInfo.asset?.browser_download_url ?? updateInfo.url); }}
+              >
+                <Icon name="download" size={14} />
+                {sv ? "Hämta" : "Download"}
+              </button>
+              <button
+                className="btn ghost small"
+                onClick={() => { void openExternalUrl(updateInfo.url); }}
+              >
+                {sv ? "Nyheter" : "Notes"}
+              </button>
+              <button
+                className="icon-btn"
+                onClick={() => setUpdateDismissed(true)}
+                aria-label={sv ? "Stäng" : "Dismiss"}
+              >
+                <Icon name="x" size={15} />
+              </button>
+            </div>
+          </div>
+        )}
         {view === "start" && (
           <StartView
             t={t}
@@ -735,6 +825,8 @@ export function App() {
             t={t}
             sv={sv}
             state={opState}
+            cpuCores={system.cpuCores}
+            hardware={system.hardware}
             onCancel={() => {
               cancelOperation().catch(() => {});
             }}
