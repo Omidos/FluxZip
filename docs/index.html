@@ -10,6 +10,89 @@
 <body>
 <header class="wrap site-header"><a class="brand" href="#top"><img src="assets/fluxzip-icon.svg" alt="" width="42" height="42">FluxZip</a><nav aria-label="Main"><a href="#performance">Performance</a><a href="#screenshots">Screenshots</a><a href="#downloads">Downloads</a><a href="https://github.com/Omidos/FluxZip">Source code</a></nav></header>
 <main id="top">
+<section class="wrap speed-race" aria-label="Animated speed comparison: FluxZip versus Windows built-in ZIP">
+<style>
+.speed-race{padding:44px 0 8px}
+.speed-race .sr-head{text-align:center;max-width:760px;margin:0 auto 26px}
+.speed-race h2{font-size:clamp(34px,4.6vw,54px);letter-spacing:-.055em;line-height:1.05;margin:0 0 12px}
+.speed-race .sr-sub{color:var(--muted);font-size:18px;margin:0}
+.speed-race .sr-card{border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:26px 28px 20px}
+.speed-race .sr-lane{margin:0 0 22px}
+.speed-race .sr-lane-top{display:flex;justify-content:space-between;align-items:baseline;gap:14px;flex-wrap:wrap}
+.speed-race .sr-name{font-weight:760;font-size:20px;letter-spacing:-.02em}
+.speed-race .sr-name .sr-tag{font-size:12px;font-weight:700;letter-spacing:1px;color:var(--blue);margin-left:8px}
+.speed-race .sr-stats{display:flex;gap:20px;font-variant-numeric:tabular-nums;color:var(--muted);font-size:15px;flex-wrap:wrap}
+.speed-race .sr-stats strong{color:var(--ink);font-size:19px}
+.speed-race .sr-track{height:26px;border-radius:8px;background:#dde6f2;overflow:hidden;margin-top:10px}
+.speed-race .sr-fill{height:100%;width:0%;border-radius:8px}
+.speed-race .sr-fill.flux{background:linear-gradient(90deg,var(--blue),#2f8fe8)}
+.speed-race .sr-fill.win{background:#9db2cc}
+.speed-race .sr-file{font-size:13px;color:var(--muted);margin-top:7px;min-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.speed-race .sr-done{color:#0a7a4b;font-weight:750}
+.speed-race .sr-result{display:none;text-align:center;padding:6px 0 2px}
+.speed-race .sr-result .sr-big{font-size:clamp(40px,6vw,64px);font-weight:800;letter-spacing:-.05em;color:var(--navy);line-height:1}
+.speed-race .sr-result p{color:var(--muted);margin:8px 0 0;font-size:17px}
+.speed-race .sr-controls{display:flex;gap:10px;justify-content:center;margin-top:18px;flex-wrap:wrap}
+.speed-race .sr-controls button{min-height:44px;padding:10px 18px;border-radius:8px;border:1px solid #aebacc;background:#fff;font:inherit;font-weight:650;cursor:pointer}
+.speed-race .sr-controls button:hover{background:var(--surface)}
+.speed-race .sr-note{font-size:13px;color:var(--muted);text-align:center;max-width:820px;margin:16px auto 0}
+@media(max-width:640px){.speed-race .sr-card{padding:20px 16px 14px}.speed-race .sr-stats{gap:12px}}
+</style>
+<div class="sr-head"><p class="eyebrow">FIELD TEST · WINDOWS · 31 DEC 2026</p><h2>5 GB packed. Seconds, not minutes.</h2><p class="sr-sub">Same 5.0 GB, side by side: FluxZip against the ZIP built into Windows. Watch the clocks.</p></div>
+<div class="sr-card">
+<div class="sr-lane"><div class="sr-lane-top"><span class="sr-name">FluxZip<span class="sr-tag">PARALLEL</span></span><span class="sr-stats"><span><strong id="sr-flux-time">0.0 s</strong></span><span><strong id="sr-flux-mb">0</strong> MB packed</span><span><strong id="sr-flux-pct">0%</strong></span><span>833 MB/s</span></span></div><div class="sr-track"><div class="sr-fill flux" id="sr-flux-fill"></div></div><div class="sr-file" id="sr-flux-file">Ready…</div></div>
+<div class="sr-lane"><div class="sr-lane-top"><span class="sr-name">Windows built-in ZIP</span><span class="sr-stats"><span><strong id="sr-win-time">0:00</strong></span><span><strong id="sr-win-mb">0</strong> MB packed</span><span><strong id="sr-win-pct">0%</strong></span><span>8.3 MB/s</span></span></div><div class="sr-track"><div class="sr-fill win" id="sr-win-fill"></div></div><div class="sr-file" id="sr-win-file">Ready…</div></div>
+<div class="sr-result" id="sr-result"><div class="sr-big">~100× faster</div><p>FluxZip finished in 6 seconds. Windows needed 10 minutes — <strong>9 min 54 s saved</strong> on one 5 GB pack.</p></div>
+<div class="sr-controls"><button type="button" id="sr-replay">↻ Replay</button><button type="button" id="sr-pause">Pause</button><button type="button" id="sr-skip">Skip to result</button></div>
+</div>
+<p class="sr-note">Illustration of a real field test by the developer on a Windows PC, 31 December 2026: FluxZip packed 5 GB of files in a few seconds while Windows' built-in ZIP took 10 minutes. File names here are invented; “a few seconds” is shown as 6 seconds. After 9 seconds the animation fast-forwards 60× — the Windows clock always shows real elapsed time. Your files, disk and CPU will differ.</p>
+<script>
+(function(){
+var TOTAL=5000,FLUX_T=6,WIN_T=600,FF_AT=9,FF=60;
+var files=[];var kinds=[["photo","jpg"],["video","mp4"],["project","zip"],["document","pdf"],["backup","tar"],["music","flac"],["design","psd"],["data","csv"]];
+for(var i=0;i<128;i++){var k=kinds[i%kinds.length];files.push(k[0]+"-"+String(1000+i*37).slice(0,4)+"."+k[1]);}
+function $(id){return document.getElementById(id);}
+var start=null,paused=false,pauseAt=0,raf=null,finished=false;
+function fmtWin(s){var m=Math.floor(s/60),r=Math.floor(s%60);return m+":"+(r<10?"0":"")+r;}
+function lane(prefix,t,dur){
+  var p=Math.min(t/dur,1);
+  $(prefix+"fill").style.width=(p*100)+"%";
+  $(prefix+"mb").textContent=Math.round(p*TOTAL).toLocaleString("en-US");
+  $(prefix+"pct").textContent=Math.floor(p*100)+"%";
+  var idx=Math.min(Math.floor(p*files.length),files.length-1);
+  return p;
+}
+function render(wall){
+  var sim=wall<=FF_AT?wall:FF_AT+(wall-FF_AT)*FF;
+  var fp=lane("sr-flux-",sim,FLUX_T),wp=lane("sr-win-",sim,WIN_T);
+  $("sr-flux-time").textContent=Math.min(sim,FLUX_T).toFixed(1)+" s";
+  $("sr-win-time").textContent=fmtWin(Math.min(sim,WIN_T));
+  var fi=Math.min(Math.floor(fp*files.length),files.length-1),wi=Math.min(Math.floor(wp*files.length),files.length-1);
+  $("sr-flux-file").innerHTML=fp>=1?'<span class="sr-done">✓ Done — archive ready</span>':"Packing "+files[fi]+" …";
+  $("sr-win-file").innerHTML=wp>=1?'<span class="sr-done">✓ Done</span>':"Packing "+files[wi]+" …"+(wall>FF_AT?" (fast-forward 60×, clock is real time)":"");
+  if(wp>=1&&!finished){finished=true;$("sr-result").style.display="block";$("sr-pause").textContent="Pause";}
+  return wp>=1;
+}
+function tick(ts){
+  if(paused)return;
+  if(start===null)start=ts;
+  var wall=(ts-start)/1000;
+  if(!render(wall))raf=requestAnimationFrame(tick);
+}
+function play(){cancelAnimationFrame(raf);start=null;paused=false;finished=false;$("sr-result").style.display="none";$("sr-pause").textContent="Pause";raf=requestAnimationFrame(tick);}
+$("sr-replay").addEventListener("click",play);
+$("sr-skip").addEventListener("click",function(){cancelAnimationFrame(raf);paused=false;render(FF_AT+(WIN_T-FF_AT)/FF+1);});
+$("sr-pause").addEventListener("click",function(){
+  if(finished)return;
+  if(!paused){paused=true;pauseAt=performance.now();cancelAnimationFrame(raf);this.textContent="Resume";}
+  else{paused=false;if(start!==null)start+=performance.now()-pauseAt;this.textContent="Pause";raf=requestAnimationFrame(tick);}
+});
+if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches){render(FF_AT+(WIN_T-FF_AT)/FF+1);}
+else{play();}
+})();
+</script>
+</section>
+
 <section class="hero wrap"><div class="hero-copy"><p class="eyebrow">PARALLEL ARCHIVING · RUST · OPEN SOURCE</p><h1>Parallel power.<br>Standard ZIP.</h1><p class="intro">Put multiple CPU cores to work. FluxZip combines parallel ZIP/ZIP64 compression, SIMD-accelerated blocks and multi-threaded Zstandard with familiar archive formats. See how the engine works and how it measures up.</p><div class="actions"><a class="button primary" href="#downloads">Download v0.5.1</a><a class="button secondary" href="https://github.com/Omidos/FluxZip">View source</a></div><p class="platform-line">Windows <span>·</span> macOS <span>·</span> Linux <span>·</span> Android</p></div><div class="hero-visual verified-hero"><figure class="real-screenshot hero-shot"><a href="assets/v051-linux-native-start.webp" aria-label="View actual FluxZip v0.5.1 Start screenshot at full size"><img src="assets/v051-linux-native-start.webp" alt="FluxZip v0.5.1 released Linux application Start view with Create archive, Open archive and My files controls" width="1280" height="780"></a><figcaption><strong>Actual FluxZip v0.5.1 · Linux</strong><br>Published Debian package run in a virtual X11 test display. The screenshot is not a mockup. Window decorations and hardware details vary by desktop.</figcaption></figure></div></section>
 <section class="formats"><div class="wrap formats-inner"><span>ZIP / Zip64</span><span>7z / LZMA2</span><span>TAR.ZST</span><span>MIT licensed</span><span>Swedish + English</span></div></section>
 <section id="performance" class="wrap section performance">
