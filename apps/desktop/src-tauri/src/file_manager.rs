@@ -1631,7 +1631,7 @@ mod copy_job_tests {
         assert!(matches!(queued.run(None), Err(CopyJobError::File(ArchiveError::InvalidInput(_)))));
         assert_eq!(fs::read(&intended).unwrap(), b"created while queued");
         let reconfirmed = new_job(&reg, &source, &target, "replace");
-        assert_eq!(reconfirmed.run(None).unwrap(), Some(intended.clone()));
+        assert_eq!(reconfirmed.run(None).unwrap(), Some(target.canonicalize().unwrap().join("file")));
         assert_eq!(fs::read(intended).unwrap(), b"source");
         assert_eq!(fs::read(source).unwrap(), b"source");
     }

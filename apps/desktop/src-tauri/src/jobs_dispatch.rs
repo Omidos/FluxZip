@@ -299,7 +299,8 @@ mod tests {
         assert!(request.id.bytes().all(|n|n.is_ascii_hexdigit()));
         assert!(matches!(dispatch.snapshot("main",&internal),Err(DispatchError::Unavailable)));
         assert!(matches!(dispatch.run_copy("other",&request.id,None),Err(DispatchError::Unavailable)));
-        assert_eq!(dispatch.run_copy("main",&request.id,None).unwrap(),Some(dst.join("file")));
+        assert_eq!(dispatch.run_copy("main",&request.id,None).unwrap(),Some(dst.canonicalize().unwrap().join("file")));
+        assert_eq!(fs::read(dst.join("file")).unwrap(), b"fixture");
         assert!(matches!(dispatch.run_copy("main",&request.id,None),Err(DispatchError::Copy(CopyJobError::Job(JobError::InvalidPhase)))));
         assert_eq!(dispatch.snapshot("main",&request.id).unwrap().id,request.id);
         drop(selection);
@@ -377,7 +378,7 @@ mod tests {
         assert_eq!(dispatch.snapshot("main", &req.id).unwrap().phase, Phase::Queued);
         assert!(matches!(dispatch.reserve_legacy(), Err(DispatchError::Registry(JobError::Busy))));
         drop(legacy);
-        assert_eq!(dispatch.run_copy("main", &req.id, None).unwrap(), Some(dst.join("file")));
+        assert_eq!(dispatch.run_copy("main", &req.id, None).unwrap(), Some(dst.canonicalize().unwrap().join("file")));
         assert_eq!(fs::read(dst.join("file")).unwrap(), b"file data");
         assert!(dispatch.forget_terminal("other", &req.id).is_err());
         dispatch.forget_terminal("main", &req.id).unwrap();
