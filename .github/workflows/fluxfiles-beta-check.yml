@@ -68,6 +68,8 @@ jobs:
           out="$RUNNER_TEMP/fluxfiles-fileactions"
           ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/fileActions.ts
           node tests/fileActions.cjs "$out"
+          ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --rootDir src --outDir "$out" src/components/batchRename.ts
+          node tests/batchRename.cjs "$out"
           ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/quickLocations.ts
           node tests/quickLocations.cjs "$out"
           node tests/check_android_system_ui.mjs
@@ -75,6 +77,7 @@ jobs:
           node tests/check_markdown_preview.mjs
           node tests/check_sqlite_preview.mjs
           node tests/check_json_core.mjs
+          node tests/check_clean_web.mjs
           ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/startPreferences.ts
           node tests/startPreferences.cjs "$out/startPreferences.js"
           ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/copyQueue.ts

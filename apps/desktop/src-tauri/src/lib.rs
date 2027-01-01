@@ -9,6 +9,8 @@ mod advanced_search_commands;
 mod duplicate_commands;
 mod clean_disk;
 mod clean_disk_commands;
+mod clean_web;
+mod clean_web_commands;
 #[cfg(target_os = "linux")]
 mod duplicate_consent;
 mod quick_location_core;
@@ -571,6 +573,7 @@ pub fn run() {
             clean_disk_commands::revoke_clean_disk_selection,
             clean_disk_commands::scan_clean_disk,
             clean_disk_commands::cancel_clean_disk_scan,
+            clean_web_commands::clean_web_detect,
             list_file_locations,
             list_quick_locations,
             share_file,

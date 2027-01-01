@@ -13,3 +13,14 @@
 .flux-json-type {color:var(--text-muted);font-weight:normal;}
 .flux-json-scalar code {font-family:inherit;color:var(--text);}
 .flux-json-scalar .flux-json-string {font-weight:400;}
+.flux-indexeddb-view {flex:1;min-height:0;overflow:auto;padding:16px;user-select:text;overflow-wrap:anywhere;line-height:1.55;}
+.flux-indexeddb-view h3 {margin:0 0 8px;}
+.flux-indexeddb-view p {margin:8px 0;}
+.flux-indexeddb-metadata {display:grid;grid-template-columns:minmax(100px,auto) minmax(0,1fr);gap:4px 12px;margin:12px 0;}
+.flux-indexeddb-metadata dt {color:var(--text-muted);}
+.flux-indexeddb-metadata dd {margin:0;min-width:0;}
+.flux-indexeddb-picker,.flux-indexeddb-pages {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0;}
+.flux-indexeddb-picker select {max-width:100%;min-width:0;padding:6px;border:1px solid var(--border);border-radius:5px;color:var(--text);background:var(--surface);}
+.flux-indexeddb-records {margin:0;padding-inline-start:1.8em;font-family:ui-monospace,monospace;}
+.flux-indexeddb-records > li {padding:8px 0;border-bottom:1px solid var(--border);}
+.flux-indexeddb-records ul {margin:0;padding-inline-start:1.3em;list-style:none;border-inline-start:1px solid var(--border);}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { isTauri } from "../api";
 import "./cleanDisk.css";
+import {CleanWebDialog} from "./CleanWebDialog";
 import {useNativeScanSelection} from "./useNativeScanSelection";
 
 type Root = {label:string;path:string;requiresSubfolder:boolean};
@@ -18,12 +19,13 @@ function size(value:bigint):string {
 }
 
 export function CleanDiskLauncher({sv,disabled,os}:{sv:boolean;disabled:boolean;os?:string}){
-  const [open,setOpen]=useState(false);
-  return <><button type="button" className="nav-tab" disabled={disabled} onClick={()=>setOpen(true)} title={sv?"Verktyg – CleanDisk":"Tools – CleanDisk"}>{sv?"Verktyg":"Tools"}</button>
-    {open&&<CleanDiskDialog sv={sv} supported={isTauri()&&os==="linux"} close={()=>setOpen(false)}/>}</>;
+  const [open,setOpen]=useState<"disk"|"web"|null>(null);
+  return <><button type="button" className="nav-tab" disabled={disabled} onClick={()=>setOpen("disk")} title={sv?"Verktyg – CleanDisk och Clean Web":"Tools – CleanDisk and Clean Web"}>{sv?"Verktyg":"Tools"}</button>
+    {open==="disk"&&<CleanDiskDialog sv={sv} supported={isTauri()&&os==="linux"} close={()=>setOpen(null)} web={()=>setOpen("web")}/>}
+    {open==="web"&&<CleanWebDialog sv={sv} os={os} close={()=>setOpen(null)} back={()=>setOpen("disk")}/>}</>;
 }
 
-function CleanDiskDialog({sv,supported,close}:{sv:boolean;supported:boolean;close:()=>void}){
+function CleanDiskDialog({sv,supported,close,web}:{sv:boolean;supported:boolean;close:()=>void;web:()=>void}){
   const [roots,setRoots]=useState<Root[]>([]);
   const [rootLoaded,setRootLoaded]=useState(false);
   const [chosen,setChosen]=useState("");
@@ -85,7 +87,7 @@ function CleanDiskDialog({sv,supported,close}:{sv:boolean;supported:boolean;clos
   return <dialog className="file-dialog clean-disk-dialog" aria-label="CleanDisk"
     ref={el=>{if(el&&!el.open){el.showModal();void getRoots()}}}
     onCancel={e=>{e.preventDefault();if(busy)void cancel();else if(!choosing)close()}}>
-    <header className="clean-disk-heading"><h2>CleanDisk</h2><button className="btn ghost" type="button" disabled={!!busy||choosing} onClick={close}>{sv?"Stäng":"Close"}</button></header>
+    <header className="clean-disk-heading"><h2>CleanDisk</h2><div className="clean-disk-actions"><button className="btn ghost" type="button" disabled={!!busy||choosing} onClick={web}>Clean Web</button><button className="btn ghost" type="button" disabled={!!busy||choosing} onClick={close}>{sv?"Stäng":"Close"}</button></div></header>
     <p>{sv?"Skrivskyddad analys av en vald lokal mapp. Efter separat godkännande läses filnamn och metadata; åtkomsttid kan ändras. Avbrott sker mellan operationer. Inga filer raderas, öppnas för innehåll eller laddas upp.":"Read-only analysis of a selected local folder. After separate authorization, filenames and metadata are read; access time may change. Cancellation is cooperative. No files are deleted, opened for content, or uploaded."}</p>
     {!supported&&<p role="status">{sv?"Säker analys finns för närvarande endast i Linux. På den här plattformen är analys och rensning avstängda.":"Safe analysis is currently available only on Linux. Analysis and cleanup are disabled on this platform."}</p>}
     {supported&&<><details open={!chosen}><summary>{sv?"Godkända platser":"Approved locations"}</summary><ul className="clean-disk-roots">

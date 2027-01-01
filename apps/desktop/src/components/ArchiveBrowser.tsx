@@ -4,7 +4,7 @@ import type {ArchiveEntry,ArchiveListing} from "../types";
 import {formatBytes} from "../format";
 import {Icon} from "./Icon";
 import {QuickLook,previewRequestId} from "./QuickLook";
-type Row={name:string;path:string;isDir:boolean;entry?:ArchiveEntry;sizeBytes?:number};
+type Row={name:string;path:string;isDir:boolean;entry?:ArchiveEntry;sizeBytes?:number;encrypted?:boolean};
 type VfsIndex={entries:Array<{path:string;name:string;parent:string;isDir:boolean;sizeBytes:number;modified?:string;encrypted:boolean}>,encrypted:boolean,format:string};
 function portable(raw:string):string|null {
  const path=raw.replaceAll("\\","/");
@@ -23,43 +23,82 @@ export function archiveRows(listing:ArchiveListing,prefix:string):Row[]{
    const key=prefix+name;
    const isDir=rest.length>0||entry.is_dir;
    if(isDir)map.set(key,{name,path:key,isDir:true});
-   else if(!map.has(key))map.set(key,{name,path:key,isDir:false,entry});
+   else if(!map.has(key))map.set(key,{name,path:key,isDir:false,entry,encrypted:entry.encrypted});
  }
  return [...map.values()].sort((a,b)=>a.isDir===b.isDir?a.name.localeCompare(b.name,undefined,{numeric:true}):a.isDir?-1:1);
 }
 export function ArchiveBrowser({sv,path,onClose,onDetails,onIndexed}:{onIndexed?:(path:string)=>void;sv:boolean;path:string;onClose:()=>void;onDetails:()=>void}){
  const ref=useRef<HTMLDialogElement>(null);
+ const filterInput=useRef<HTMLInputElement>(null);
+ const passwordInput=useRef<HTMLInputElement>(null);
+ const currentPath=useRef(path);currentPath.current=path;
+ const [loadedPath,setLoadedPath]=useState<string|null>(null);
+ const [attemptPath,setAttemptPath]=useState(path);
+ const [notice,setNotice]=useState("");
  const [listing,setListing]=useState<ArchiveListing|null>(null);
  const [index,setIndex]=useState<VfsIndex|null>(null);
  const [error,setError]=useState("");
  const [prefix,setPrefix]=useState("");
  const [filter,setFilter]=useState("");
- const [selected,setSelected]=useState<Row|null>(null);
+ const [selected,setSelected]=useState<string|null>(null);
  const [preview,setPreview]=useState<Row|null>(null);
- const [password,setPassword]=useState("");
+ const [passwordState,setPasswordState]=useState({path,value:""});
+ const password=passwordState.path===path?passwordState.value:"";
+ const setPassword=(value:string)=>setPasswordState({path,value});
  const [pending,setPending]=useState(false);
  const token=useRef(0);
  const request=useRef<string|null>(null);
  async function read(pw?:string){
-  const n=++token.current;const requestId=previewRequestId();request.current=requestId;setPending(true);setError("");setListing(null);setIndex(null);
-  try{if(isTauri()){const {invoke}=await import("@tauri-apps/api/core");const data=await invoke<VfsIndex>("archive_vfs_index",{path,password:pw||null,requestId});if(token.current!==n)return;setIndex(data);onIndexed?.(path);}else{const data=await listArchive(path,pw);if(token.current!==n)return;setListing(data);}}
-  catch(e){if(token.current===n)setError((e as {message?:string})?.message??String(e))}
-  finally{if(token.current===n)setPending(false);}
+  const n=++token.current;const requestId=previewRequestId();request.current=requestId;
+  setAttemptPath(path);setPending(true);setError("");setNotice("");setLoadedPath(null);setListing(null);setIndex(null);setPrefix("");setFilter("");setSelected(null);setPreview(null);
+  try{if(isTauri()){const {invoke}=await import("@tauri-apps/api/core");if(token.current!==n||currentPath.current!==path)return;const data=await invoke<VfsIndex>("archive_vfs_index",{path,password:pw||null,requestId});if(token.current!==n||currentPath.current!==path)return;setIndex(data);setLoadedPath(path);onIndexed?.(path);}else{const data=await listArchive(path,pw);if(token.current!==n||currentPath.current!==path)return;setListing(data);setLoadedPath(path);}}
+  catch(e){if(token.current===n&&currentPath.current===path)setError((e as {message?:string})?.message??String(e))}
+  finally{if(token.current===n&&currentPath.current===path)setPending(false);}
  }
- useEffect(()=>{const dialog=ref.current!;dialog.showModal();void read();return()=>{token.current++;dialog.close();const requestId=request.current;if(isTauri()&&requestId)void import("@tauri-apps/api/core").then(({invoke})=>invoke("cancel_preview",{requestId})).catch(()=>{});};},[path]);
- const rows=useMemo<Row[]>(()=>(index?index.entries.filter(e=>e.parent===prefix.replace(/\/$/,"")).map(e=>({path:e.path,name:e.name,isDir:e.isDir,sizeBytes:e.sizeBytes})):listing?archiveRows(listing,prefix):[]).filter(e=>e.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase())),[listing,index,prefix,filter]);
- function activate(row:Row){setSelected(row);if(row.isDir){setPrefix(row.path+"/");setFilter("");setSelected(null);}else setPreview(row);}
- function up(){const parts=prefix.split("/").filter(Boolean);parts.pop();setPrefix(parts.length?parts.join("/")+"/":"");setSelected(null);setFilter("");}
- return <dialog ref={ref} className="native-archive-browser" aria-label={sv?"Arkiv som mapp":"Archive folder"} onCancel={e=>{e.preventDefault();e.stopPropagation();if(preview)setPreview(null);else if(filter)setFilter("");else onClose();}}>
-  <header className="native-toolbar"><Icon name="archive" size={20}/><strong>{path.split(/[\\/]/).pop()}</strong><span className="archive-read-only">{sv?"Skrivskyddat":"Read only"}</span><button className="native-tool" aria-label={sv?"Stäng":"Close"} onClick={onClose}><Icon name="x"/></button></header>
-  <div className="native-archive-path"><button className="native-tool" disabled={!prefix} onClick={up} aria-label={sv?"Upp en nivå":"Up"}><Icon name="chevronUp"/></button><button onClick={()=>{setPrefix("");setFilter("");setSelected(null);}}>{sv?"Arkiv":"Archive"}</button>{prefix.split("/").filter(Boolean).map((part,i)=><span key={i}><Icon name="chevronRight" size={12}/><button onClick={()=>{setPrefix(prefix.split("/").slice(0,i+1).join("/")+"/");setFilter("");setSelected(null);}}>{part}</button></span>)}<input type="search" className="text-input" value={filter} onChange={e=>setFilter(e.target.value)} placeholder={sv?"Filtrera":"Filter"}/></div>
-  {pending&&<progress aria-label={sv?"Läser metadata":"Reading metadata"}/>}
-  {error&&<div className="archive-browser-error"><p role="alert">{error}</p><label>{sv?"Lösenord (vid behov)":"Password (if needed)"}<input type="password" className="text-input" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="btn primary" onClick={()=>void read(password)}>{sv?"Försök igen":"Retry"}</button></div>}
-  {(listing||index)&&<div className="native-archive-rows" tabIndex={0} aria-label={sv?"Arkivinnehåll":"Archive contents"} onKeyDown={e=>{if(e.target instanceof HTMLInputElement)return;if((e.key==="Enter"||e.key===" ")&&selected){e.preventDefault();e.stopPropagation();}else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key!==" "){e.preventDefault();setFilter(filter+e.key);}}} onKeyUp={e=>{if(e.target instanceof HTMLInputElement||!selected)return;if(e.key==="Enter"||(e.key===" "&&!selected.isDir)){e.preventDefault();e.stopPropagation();activate(selected);}}}>
+ useEffect(()=>{const dialog=ref.current!;dialog.showModal();setPassword("");void read();return()=>{token.current++;dialog.close();const requestId=request.current;if(isTauri()&&requestId)void import("@tauri-apps/api/core").then(({invoke})=>invoke("cancel_preview",{requestId})).catch(()=>{});};},[path]);
+ useEffect(()=>{if(notice&&!preview)passwordInput.current?.focus()},[notice,preview]);
+ const ready=loadedPath===path;
+ const encrypted=ready&&Boolean(index?.encrypted||listing?.encrypted||index?.entries.some(row=>row.encrypted)||listing?.entries.some(row=>row.encrypted));
+ const format=ready?(index?.format??listing?.format):undefined;
+ const rows=useMemo<Row[]>(()=>(!ready?[]:index?index.entries.filter(e=>e.parent===prefix.replace(/\/$/,"")).map(e=>({path:e.path,name:e.name,isDir:e.isDir,sizeBytes:e.sizeBytes,encrypted:e.encrypted})):listing?archiveRows(listing,prefix):[]).filter(e=>e.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase())),[listing,index,prefix,filter,ready]);
+ const visibleSelected=rows.find(row=>row.path===selected);
+ function filterRows(value:string){setFilter(value);setSelected(null);setNotice("")}
+ function activate(row:Row){
+   // Never activate an invisible, stale or not-yet-loaded member.
+   const current=rows.find(candidate=>candidate.path===row.path);if(!ready||!current)return;
+   setSelected(current.path);setNotice("");
+   if(current.isDir){setPrefix(current.path+"/");filterRows("");return}
+   if(current.encrypted&&!password){setNotice(sv?"Ange arkivets lösenord för att förhandsvisa den här filen.":"Enter the archive password to preview this file.");passwordInput.current?.focus();return}
+   setPreview(current);
+ }
+ function up(){const parts=prefix.split("/").filter(Boolean);parts.pop();setPrefix(parts.length?parts.join("/")+"/":"");filterRows("")}
+ function rowKey(event:React.KeyboardEvent<HTMLButtonElement>,row:Row){
+   if(event.key==="Enter"||event.key===" "){
+     event.preventDefault();event.stopPropagation();if(event.repeat)return;
+     if(event.key==="Enter"||!row.isDir)activate(row);else setSelected(row.path);return;
+   }
+   const index=rows.findIndex(candidate=>candidate.path===row.path);
+   const next=event.key==="ArrowDown"?Math.min(rows.length-1,index+1):event.key==="ArrowUp"?Math.max(0,index-1):event.key==="Home"?0:event.key==="End"?rows.length-1:null;
+   if(next!==null){event.preventDefault();event.stopPropagation();ref.current?.querySelectorAll<HTMLButtonElement>(".native-archive-row")[next]?.focus()}
+ }
+ function rowsKey(event:React.KeyboardEvent<HTMLDivElement>){
+   if(event.target instanceof HTMLInputElement)return;
+   if((event.key==="Enter"||event.key===" ")&&event.target===event.currentTarget&&visibleSelected){event.preventDefault();event.stopPropagation();if(!event.repeat&&(event.key==="Enter"||!visibleSelected.isDir))activate(visibleSelected)}
+   else if(event.key.length===1&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key!==" "){event.preventDefault();filterRows(filter+event.key);filterInput.current?.focus()}
+ }
+ return <dialog ref={ref} className="native-archive-browser" aria-label={sv?"Arkiv som mapp":"Archive folder"} onCancel={e=>{e.preventDefault();e.stopPropagation();if(preview)setPreview(null);else if(filter)filterRows("");else onClose();}}>
+  <header className="native-toolbar"><Icon name="archive" size={20}/><strong>{path.split(/[\\/]/).pop()}</strong><span className="archive-read-only">{sv?"Skrivskyddat · endast FluxFiles":"Read only · FluxFiles only"}</span><button className="native-tool" aria-label={sv?"Stäng":"Close"} onClick={onClose}><Icon name="x"/></button></header>
+  <div className="native-archive-path"><button className="native-tool" disabled={!ready||!prefix} onClick={up} aria-label={sv?"Upp en nivå":"Up"}><Icon name="chevronUp"/></button><button disabled={!ready} onClick={()=>{setPrefix("");filterRows("");}}>{sv?"Arkiv":"Archive"}</button>{prefix.split("/").filter(Boolean).map((part,i)=><span key={i}><Icon name="chevronRight" size={12}/><button disabled={!ready} onClick={()=>{setPrefix(prefix.split("/").slice(0,i+1).join("/")+"/");filterRows("");}}>{part}</button></span>)}<input ref={filterInput} type="search" className="text-input" disabled={!ready} value={filter} onChange={e=>filterRows(e.target.value)} aria-label={sv?"Filtrera arkiv":"Filter archive"} placeholder={sv?"Filtrera":"Filter"}/></div>
+  {attemptPath===path&&pending&&<progress aria-label={sv?"Läser metadata":"Reading metadata"}/>}
+  {attemptPath===path&&error&&<div className="archive-browser-error"><p role="alert">{error}</p><label>{sv?"Lösenord (vid behov)":"Password (if needed)"}<input ref={passwordInput} type="password" autoComplete="off" className="text-input" value={password} onChange={e=>{setPassword(e.target.value);setNotice("")}}/></label><button className="btn primary" onClick={()=>void read(password)}>{sv?"Försök igen":"Retry"}</button></div>}
+  {encrypted&&!error&&<label className="archive-password">{sv?"Arkivlösenord (endast denna visning)":"Archive password (this view only)"}<input ref={passwordInput} type="password" autoComplete="off" className="text-input" value={password} onChange={e=>{setPassword(e.target.value);setNotice("")}}/></label>}
+  {ready&&(format==="seven_zip"||format==="7z"||format==="tar_zst"||format==="tar.zst")&&<small className="archive-preview-cost">{sv?"Förhandsvisning kan behöva läsa tidigare arkivdata och tar ibland längre tid. Säkerhetsgränser gäller.":"Preview may need to read preceding archive data and can take longer. Safety limits apply."}</small>}
+  {notice&&ready&&<p role="status" className="archive-preview-cost">{notice}</p>}
+  {ready&&(listing||index)&&<div className="native-archive-rows" tabIndex={0} aria-label={sv?"Arkivinnehåll":"Archive contents"} onKeyDown={rowsKey}>
     {rows.length===0&&<p className="empty-inline">{sv?"Mappen är tom":"Folder is empty"}</p>}
-    {rows.map(row=><button type="button" className={`native-archive-row ${selected?.path===row.path?"selected":""}`} key={row.path} onClick={e=>{e.currentTarget.focus({preventScroll:true});setSelected(row);}} onDoubleClick={()=>activate(row)} aria-pressed={selected?.path===row.path}><Icon name={row.isDir?"folder":"file"} size={21}/><span>{row.name}</span><small>{row.isDir?"—":formatBytes(row.sizeBytes??row.entry?.uncompressed_size??0)}</small></button>)}
+    {rows.map(row=><button type="button" className={`native-archive-row ${visibleSelected?.path===row.path?"selected":""}`} key={row.path} onFocus={()=>setSelected(row.path)} onClick={e=>{e.currentTarget.focus({preventScroll:true});setSelected(row.path);}} onDoubleClick={()=>activate(row)} onKeyDown={e=>rowKey(e,row)} aria-pressed={visibleSelected?.path===row.path}><Icon name={row.isDir?"folder":"file"} size={21}/><span>{row.name}</span><small>{row.isDir?"—":formatBytes(row.sizeBytes??row.entry?.uncompressed_size??0)}{row.encrypted&&" 🔒"}</small></button>)}
   </div>}
-  <footer className="native-footer"><span>{rows.length} {sv?"objekt":"items"}</span>{selected&&<button className="native-footer-action" onClick={()=>activate(selected)}><Icon name={selected.isDir?"folder":"file"} size={17}/>{selected.isDir?(sv?"Öppna mapp":"Open folder"):(sv?"Förhandsvisa":"Preview")}</button>}<button className="native-footer-action" onClick={onDetails}><Icon name="archive"/>{sv?"Arkivåtgärder / packa upp":"Archive actions / extract"}</button></footer>
-  {preview&&<QuickLook sv={sv} path={path} entry={preview.entry?.path??preview.path} name={preview.name} password={password} onClose={()=>setPreview(null)} onNavigate={direction=>{const files=rows.filter(r=>!r.isDir);const index=files.findIndex(r=>r.path===preview.path);if(files[index+direction])setPreview(files[index+direction]);}}/>}
+  <footer className="native-footer"><span>{rows.length} {sv?"objekt":"items"}</span>{visibleSelected&&<button className="native-footer-action" onClick={()=>activate(visibleSelected)}><Icon name={visibleSelected.isDir?"folder":"file"} size={17}/>{visibleSelected.isDir?(sv?"Öppna mapp":"Open folder"):(sv?"Förhandsvisa":"Preview")}</button>}<button className="native-footer-action" onClick={onDetails}><Icon name="archive"/>{sv?"Arkivåtgärder / packa upp":"Archive actions / extract"}</button></footer>
+  {ready&&preview&&rows.some(row=>row.path===preview.path)&&<QuickLook key={JSON.stringify([path,preview.path])} sv={sv} path={path} entry={preview.entry?.path??preview.path} name={preview.name} password={password} onClose={()=>setPreview(null)} onNavigate={direction=>{const files=rows.filter(r=>!r.isDir);const index=files.findIndex(r=>r.path===preview.path);if(files[index+direction]){const next=files[index+direction];if(next.encrypted&&!password){setPreview(null);activate(next)}else{setSelected(next.path);setPreview(next)}}}}/>}
  </dialog>;
 }

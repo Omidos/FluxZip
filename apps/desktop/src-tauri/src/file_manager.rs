@@ -87,16 +87,23 @@ fn non_root(path: &Path) -> Result<()> {
     Ok(())
 }
 
+// Win32 treats these basenames as device aliases even with an extension;
+// ISO-8859-1 superscript 1, 2 and 3 are also reserved COM/LPT digits.
+#[cfg(any(windows, test))]
+fn windows_reserved_alias(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "NUL" | "PRN" | "AUX" | "CONIN$" | "CONOUT$")
+        || stem.strip_prefix("COM").or_else(||stem.strip_prefix("LPT"))
+            .is_some_and(|digit| matches!(digit, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+}
+
 fn local_name(name: &str) -> Result<&str> {
     leaf(name)?;
     #[cfg(windows)]
     {
-        let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
         if name.contains(['<', '>', '"', '|', '?', '*'])
             || name.chars().any(|c| c < ' ')
-            || matches!(stem.as_str(), "CON" | "NUL" | "PRN" | "AUX")
-            || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))
-                && stem.as_bytes()[3].is_ascii_digit())
+            || windows_reserved_alias(name)
         {
             return Err(invalid("Choose a valid Windows file name"));
         }
@@ -1237,6 +1244,20 @@ pub fn batch_rename(changes: &[(PathBuf, String)], cancel: &CancelToken) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_reserved_device_aliases_are_case_insensitive_and_extension_independent() {
+        for alias in ["COM¹.txt","Com².zip","com³","LPT¹","lpt².tar.gz","lPt³.pdf","CONIN$.txt","conout$.zip","CON .txt","COM0.txt"] {
+            assert!(windows_reserved_alias(alias),"{alias}");
+            #[cfg(windows)]
+            assert!(local_name(alias).is_err(),"{alias}");
+        }
+        for ordinary in ["COM10.txt","LPT10.txt","COM⁴.txt","CONIN$-copy.txt","CONOUT$backup.txt","COM1-study.txt"] {
+            assert!(!windows_reserved_alias(ordinary),"{ordinary}");
+            #[cfg(windows)]
+            assert!(local_name(ordinary).is_ok(),"{ordinary}");
+        }
+    }
+
     fn fixture() -> (TempDir, PathBuf) {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
