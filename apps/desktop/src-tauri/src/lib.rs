@@ -20,6 +20,9 @@ mod clean_web_commands;
 mod duplicate_consent;
 mod quick_location_core;
 mod quick_locations;
+#[cfg(target_os="linux")]
+mod virtual_folders;
+mod virtual_folder_commands;
 mod file_manager;
 mod archive_vfs;
 mod disk_image_commands;
@@ -316,23 +319,27 @@ async fn start_compress(
     let res = tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
         let inputs: Vec<PathBuf> = request.inputs.into_iter().map(PathBuf::from).collect();
-        #[cfg(not(target_os = "android"))]
-        let output = {
-            let path = desktop_destination(&app, &request.output, false)?;
-            if request.keep_both {
-                PathBuf::from(archive_files::check(&path, &path.to_string_lossy())?.suggested_output)
-            } else { path }
-        };
         let settings = CompressionSettings {
             format: request.format,
             level: request.level.min(9),
             threads: request.threads,
             block_size: request.block_size,
             volume_size: request.volume_size,
-            password: request.password.filter(|p| !p.is_empty()),
+            // Preserve explicit Some("") so validation rejects it instead of
+            // silently creating an unencrypted archive.
+            password: request.password,
             encrypt_headers: request.encrypt_headers,
             overwrite: if request.keep_both { OverwritePolicy::Error } else { request.overwrite },
             excluded_input: None,
+        };
+
+        settings.validate_format_options()?;
+        #[cfg(not(target_os = "android"))]
+        let output = {
+            let path = desktop_destination(&app, &request.output, false)?;
+            if request.keep_both {
+                PathBuf::from(archive_files::check(&path, &path.to_string_lossy())?.suggested_output)
+            } else { path }
         };
 
         let cb = |ev: ProgressEvent| {
@@ -612,6 +619,7 @@ pub fn run() {
     let builder=builder.manage(webdav_jobs_ipc::WebDavState::default());
     builder
         .manage(image_resize_commands::ImageResizeState::default())
+        .manage(virtual_folder_commands::VirtualFolderState::default())
         .manage(image_pdf_commands::ImagePdfState::default())
         .manage(duplicate_commands::DuplicateScanControl::default())
         .manage(advanced_search_commands::AdvancedSearchControl::default())
@@ -657,6 +665,13 @@ pub fn run() {
             clean_disk_commands::cancel_clean_disk_scan,
             clean_web_commands::clean_web_detect,
             list_quick_locations,
+            virtual_folder_commands::virtual_folder_list,
+            virtual_folder_commands::virtual_folder_attach,
+            virtual_folder_commands::virtual_folder_reconnect,
+            virtual_folder_commands::virtual_folder_detach,
+            virtual_folder_commands::virtual_folder_root,
+            virtual_folder_commands::virtual_folder_child,
+            virtual_folder_commands::virtual_folder_up,
             share_file,
             iso_action,
             manage_file,

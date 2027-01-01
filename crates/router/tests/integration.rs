@@ -538,3 +538,60 @@ fn router_7z_folder_roundtrip_counts_and_merges_empty_directories() {
     assert_eq!(summary.output_bytes,11);
     assert_eq!(fs::read(out.join("folder/hello à 😊.txt")).unwrap(),b"nordic");
 }
+
+#[test]
+fn tar_zst_unsupported_encryption_and_split_never_publish() {
+    let router = FluxZipRouter::new();
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("synthetic.txt");
+    fs::write(&source, b"synthetic confidential fixture").unwrap();
+    for (name, password, encrypt_headers, volume_size) in [
+        ("password", Some("fixture-password".to_owned()), false, None),
+        ("empty-password", Some(String::new()), false, None),
+        ("blank-password", Some("  ".to_owned()), false, None),
+        ("headers", None, true, None),
+        ("split", None, false, Some(100 * 1024 * 1024)),
+    ] {
+        let destination = dir.path().join(name).join("new.tar.zst");
+        let settings = CompressionSettings {
+            format: ArchiveFormat::TarZst, password, encrypt_headers, volume_size,
+            ..Default::default()
+        };
+        let result = router.compress(std::slice::from_ref(&source), &destination, &settings, &CancelToken::new(), None);
+        assert!(matches!(result, Err(ArchiveError::Unsupported(_))), "{name}: {result:?}");
+        assert!(!destination.parent().unwrap().exists(), "{name} created a staging directory");
+        assert_eq!(fs::read(&source).unwrap(), b"synthetic confidential fixture");
+    }
+}
+
+#[test]
+fn invalid_explicit_compression_options_preserve_existing_output() {
+    let router = FluxZipRouter::new();
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("source.txt");
+    fs::write(&source, b"synthetic source").unwrap();
+    let invalid = [
+        (ArchiveFormat::Zip, Some(String::new()), false, None),
+        (ArchiveFormat::SevenZip, Some("  ".into()), false, None),
+        (ArchiveFormat::Zip, Some("fixture-pass".into()), true, None),
+        (ArchiveFormat::SevenZip, None, true, None),
+        (ArchiveFormat::Tar, Some("fixture-pass".into()), false, None),
+        (ArchiveFormat::TarGz, Some("fixture-pass".into()), false, None),
+        (ArchiveFormat::TarXz, None, false, Some(100*1024*1024)),
+        (ArchiveFormat::TarBz2, None, false, Some(100*1024*1024)),
+    ];
+    for (i,(format,password,encrypt_headers,volume_size)) in invalid.into_iter().enumerate() {
+        let parent=dir.path().join(format!("new-{i}"));
+        let target=parent.join(format!("result{}",format.default_extension()));
+        let settings=CompressionSettings{format,password,encrypt_headers,volume_size,overwrite:OverwritePolicy::Overwrite,..Default::default()};
+        let err=router.compress(std::slice::from_ref(&source), &target, &settings, &CancelToken::new(), None);
+        assert!(matches!(err,Err(ArchiveError::Unsupported(_)|ArchiveError::PasswordRequired)), "{i}: {err:?}");
+        assert!(!parent.exists());
+        fs::create_dir(&parent).unwrap();fs::write(&target,b"previous archive sentinel").unwrap();
+        let err=router.compress(std::slice::from_ref(&source), &target, &settings, &CancelToken::new(), None);
+        assert!(matches!(err,Err(ArchiveError::Unsupported(_)|ArchiveError::PasswordRequired)), "{i}: {err:?}");
+        assert_eq!(fs::read(&target).unwrap(),b"previous archive sentinel");
+        assert_eq!(fs::read_dir(&parent).unwrap().count(),1);
+        assert_eq!(fs::read(&source).unwrap(),b"synthetic source");
+    }
+}

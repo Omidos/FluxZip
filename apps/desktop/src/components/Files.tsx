@@ -19,6 +19,7 @@ import { ArchiveFileActionDialog,type ArchiveFileAction } from "./ArchiveFileAct
 
 import { menuSelection, quickTarget } from "./fileActions";
 import { QuickAccess } from "./QuickAccess";
+import { VirtualFolderAccess } from "./VirtualFolderAccess";
 import { validQuickLocations, withPinned, type QuickLocation } from "./quickLocations";
 import { startCompress, startExtract, cancelOperation } from "../api";
 import { FILE_LAYOUT_KEY, MAX_LAYOUT_TABS, readLayout, initialTabs, defaultPanePath, snapshotLayout, type StartPreference } from "../startPreferences";
@@ -621,6 +622,7 @@ export function Files({ sv, mode, downloadReviewAvailable=false, webdavReviewAva
     {mode==="browse"&&isTauri()&&!android&&linux&&<DiskImageInspectorLauncher sv={sv}/>}
     <div className="desktop-browser-frame native-frame">
       <nav className="desktop-places native-places" aria-label={sv?"Enheter och utseende":"Devices and appearance"}>
+        {mode==="browse"&&isTauri()&&!android&&/Linux|X11/i.test(navigator.userAgent)&&<VirtualFolderAccess sv={sv}/>}
         {isTauri()&&activeDir?.access&&activeDir.path&&<button className="native-place" onClick={()=>{
           const path=activeDir.path;
           const next=pinned.includes(path)?pinned.filter(p=>p!==path):[...pinned,path];

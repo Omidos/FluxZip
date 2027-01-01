@@ -142,6 +142,26 @@ mod tests {
     }
 
     #[test]
+    fn direct_zip_invalid_explicit_password_or_headers_preserve_output() {
+        let engine=ParallelZipEngine::new();let dir=tempdir().unwrap();
+        let source=dir.path().join("source.txt");fs::write(&source,b"source").unwrap();
+        let output=dir.path().join("existing.zip");fs::write(&output,b"existing sentinel").unwrap();
+        for settings in [
+            CompressionSettings{password:Some(String::new()),overwrite:OverwritePolicy::Overwrite,..Default::default()},
+            CompressionSettings{password:Some("  ".into()),overwrite:OverwritePolicy::Overwrite,..Default::default()},
+            CompressionSettings{password:Some("fixture-pass".into()),encrypt_headers:true,overwrite:OverwritePolicy::Overwrite,..Default::default()},
+            CompressionSettings{format:fluxzip_core::ArchiveFormat::SevenZip,password:Some("fixture-pass".into()),encrypt_headers:true,overwrite:OverwritePolicy::Overwrite,..Default::default()},
+            CompressionSettings{format:fluxzip_core::ArchiveFormat::TarZst,overwrite:OverwritePolicy::Overwrite,..Default::default()},
+        ] {
+            let result=engine.compress(std::slice::from_ref(&source),&output,&settings,&CancelToken::new(),None);
+            assert!(matches!(result,Err(ArchiveError::Unsupported(_)|ArchiveError::PasswordRequired)),"{result:?}");
+            assert_eq!(fs::read(&output).unwrap(),b"existing sentinel");
+            assert_eq!(fs::read(&source).unwrap(),b"source");
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(),2);
+        }
+    }
+
+    #[test]
     fn aes256_encrypted_roundtrip_and_wrong_password() {
         let dir = tempdir().unwrap();
         let src = dir.path().join("hemligt.txt");

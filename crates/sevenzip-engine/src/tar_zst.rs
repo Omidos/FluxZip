@@ -17,6 +17,7 @@ pub fn compress_tar_zst(
     cancel: &CancelToken,
     on_progress: Option<ProgressCallback<'_>>,
 ) -> Result<OperationSummary> {
+    settings.validate_format_options()?;
     if inputs.is_empty() {
         return Err(ArchiveError::InvalidInput("No input files specified".into()));
     }

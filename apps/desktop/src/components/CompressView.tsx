@@ -1,4 +1,4 @@
-import { android, chooseAndroidDestination } from "../api";
+import { android, chooseAndroidDestination, isTauri } from "../api";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { PROFILE_FORMAT,PROFILE_EXT,PROFILE_LEVEL,validLeaf,nameWithExtension,type CompressDraft } from "../compressDraft";
 import { formatBytes } from "../format";
@@ -9,6 +9,8 @@ import type {
   InputSummary,
 } from "../types";
 import { Icon } from "./Icon";
+import {CompressionRecipePanel,compressionIssueText} from "./CompressionRecipePanel";
+import {compressionBlockSize,draftIssue} from "../compressionRecipes";
 
 interface CompressViewProps {
   t: Messages;
@@ -39,7 +41,7 @@ export function CompressView({
   draft,
   setDraft,
 }: CompressViewProps) {
-  const {destination,profile,level,threads,blockSize,volumeSize,password,encryptHeaders,showAdvanced}=draft;
+  const {destination,profile,level,threads,blockSize,volumeSize,password,requirePassword,encryptHeaders,showAdvanced}=draft;
   const update=<K extends keyof CompressDraft>(key:K,value:CompressDraft[K])=>setDraft(prev=>({...prev,[key]:value}));
   const setDestination=(v:string)=>update("destination",v),setLevel=(v:number)=>update("level",v),setThreads=(v:number)=>update("threads",v),setBlockSize=(v:number)=>update("blockSize",v),setVolumeSize=(v:number|null)=>update("volumeSize",v),setPassword=(v:string)=>update("password",v),setEncryptHeaders=(v:boolean)=>update("encryptHeaders",v);
   const setShowAdvanced=(fn:(v:boolean)=>boolean)=>setDraft(prev=>({...prev,showAdvanced:fn(prev.showAdvanced)}));
@@ -58,6 +60,7 @@ export function CompressView({
   const absoluteOutput=/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(outputPath) && !/[\\/]$/.test(outputPath) && !/^(?:\.|\.\.)$/.test(outputPath.split(/[\\/]/).pop()||"");
   const totalBytes = inputs.reduce((s, i) => s + i.sizeBytes, 0);
   const totalFiles = inputs.reduce((s, i) => s + i.fileCount, 0);
+  const optionIssue=draftIssue(draft,android,cpuCores,true);
 
   const selectProfile = (next: CompressionProfile) => {
     if(next===profile)return;
@@ -83,6 +86,7 @@ export function CompressView({
   const handleSubmit = async () => {
     if (!inputs.length || busy) return;
     setError("");
+    if(optionIssue){setError(compressionIssueText(optionIssue,sv));return;}
     if (!android && !absoluteOutput && !validLeaf(outputPath)) {setError(sv?"Ange ett filnamn eller en fullständig sökväg.":"Enter a file name or an absolute path.");return;}
     const name = outputPath.trim() || defaultBase;
     if (android && !validLeaf(name)) {
@@ -101,10 +105,10 @@ export function CompressView({
       format,
       level,
       threads,
-      blockSize,
+      blockSize:compressionBlockSize(draft),
       volumeSize,
       password: password.trim() ? password : null,
-      encryptHeaders: profile === "smallest_7z" && encryptHeaders,
+      encryptHeaders: profile === "smallest_7z" && Boolean(password.trim()) && encryptHeaders,
       overwrite:"error",
     }); } finally {setBusy(false);}
   };
@@ -173,7 +177,8 @@ export function CompressView({
               <label htmlFor="comp-pw">{t.passwordLabel}</label>
               <input id="comp-pw" type="password" className="text-input" placeholder={t.passwordPlaceholder} value={password} onChange={e=>setPassword(e.target.value)}/>
             </div>
-            {profile === "smallest_7z" && password.length > 0 && (
+            {(profile!=="ultra_fast_zst"||requirePassword)&&<label className="checkbox-row"><input id="comp-require-password" type="checkbox" checked={requirePassword} disabled={busy} onChange={e=>update("requirePassword",e.target.checked)}/><span>{sv?"Kräv lösenord innan komprimering":"Require a password before compression"}</span></label>}
+            {profile === "smallest_7z" && (password.length > 0 || requirePassword) && (
               <label className="checkbox-row">
                 <input
                   type="checkbox"
@@ -185,6 +190,8 @@ export function CompressView({
             )}
           </div>
       ) : null;
+  const recipePanel=isTauri()?<CompressionRecipePanel {...{draft,setDraft,sv,android,cpuCores,busy}}/>:null;
+  const issueNotice=optionIssue?<p className="error-text" role="alert">{compressionIssueText(optionIssue,sv)}</p>:null;
   if(android)return <section className="panel-view wizard md-quick-compress">
     <header className="md-screen-bar"><button className="icon-btn" aria-label={t.backBtn} disabled={busy} onClick={onBack}><Icon name="arrowLeft" size={24}/></button><div className="md-screen-heading"><h2>{t.compressHeading}</h2><p>{sv?"Kontrollera och komprimera":"Review and compress"}</p></div></header>
     <div className="wizard-content md-quick-content">
@@ -193,11 +200,13 @@ export function CompressView({
       <div className="field"><label htmlFor="archive-format" className="field-label">{sv?"Format":"Format"}</label><select className="select-input" id="archive-format" value={profile} onChange={e=>selectProfile(e.target.value as CompressionProfile)} disabled={busy}><option value="fast_zip">ZIP · {sv?"Bäst kompatibilitet":"Best compatibility"}</option><option value="smallest_7z">7z · {sv?"Minsta filstorlek":"Smallest size"}</option><option value="ultra_fast_zst">TAR.ZST · {sv?"Snabbast":"Fastest"}</option></select></div>
       <button type="button" className="md-setting-row md-dest-choice" disabled={busy} onClick={handleBrowse}><Icon name="folder" size={24}/><span className="md-list-copy"><strong>{sv?"Spara i":"Save to"}</strong><small>{destination==="downloads"?(sv?"Hämtade filer":"Downloads"):destination.startsWith("tree/")?(sv?"Vald systemmapp":"Selected system folder"):destination}</small></span><Icon name="chevronRight" size={24}/></button>
       {destination!=="downloads"&&<button className="btn ghost md-default-dest" onClick={()=>setDestination("downloads")}>{sv?"Använd Hämtade filer":"Use Downloads"}</button>}
+      {recipePanel}
       <button type="button" className="disclosure-toggle" aria-expanded={showAdvanced} onClick={()=>setShowAdvanced(v=>!v)}><Icon name={showAdvanced?"chevronDown":"chevronRight"}/><span>{t.advancedTitle}</span></button>
       {showAdvanced&&levelControl}{advancedFields}
+      {issueNotice}
       {error&&<p role="alert" className="error-text">{error}</p>}
     </div>
-    <footer className="action-bar wizard-footer"><span className="muted-sm">{inputs.length?formatBytes(totalBytes):""}</span><button className="btn primary" disabled={!inputs.length||busy} onClick={handleSubmit}><Icon name="archive" size={18}/>{busy?(sv?"Kontrollerar…":"Checking…"):t.startCompressBtn}</button></footer>
+    <footer className="action-bar wizard-footer"><span className="muted-sm">{inputs.length?formatBytes(totalBytes):""}</span><button className="btn primary" disabled={!inputs.length||busy||!!optionIssue} onClick={handleSubmit}><Icon name="archive" size={18}/>{busy?(sv?"Kontrollerar…":"Checking…"):t.startCompressBtn}</button></footer>
   </section>;
 
   return <section className="panel-view wizard desktop-quick-compress">
@@ -215,10 +224,12 @@ export function CompressView({
       </section>
       <div className="field desktop-output"><label htmlFor="output-path">{t.outputLabel}</label><div className="input-with-btn"><input id="output-path" className="text-input" value={outputPath} onChange={e=>setOutputPath(e.target.value)} disabled={busy}/><button className="btn secondary" onClick={handleBrowse} disabled={busy}><Icon name="folder" size={16}/>{t.browse}</button></div><small className="muted-sm">{absoluteOutput?(sv?"Vald destination":"Selected destination"):(sv?"Hämtade filer (eller hem om mappen saknas). Skriv ett namn eller välj en annan plats.":"Downloads (or Home if unavailable). Type a name or select a different location.")}</small></div>
       <div className="field"><label htmlFor="archive-format">{sv?"Format":"Format"}</label><select id="archive-format" className="select-input" value={profile} onChange={e=>selectProfile(e.target.value as CompressionProfile)} disabled={busy}><option value="fast_zip">ZIP · {sv?"Bäst kompatibilitet":"Best compatibility"}</option><option value="smallest_7z">7z · {sv?"Minsta filstorlek":"Smallest size"}</option><option value="ultra_fast_zst">TAR.ZST · {sv?"Snabbast":"Fastest"}</option></select></div>
+      {recipePanel}
       <button type="button" className="disclosure-toggle" aria-expanded={showAdvanced} onClick={()=>setShowAdvanced(v=>!v)}><Icon name={showAdvanced?"chevronDown":"chevronRight"} size={16}/>{t.advancedTitle}</button>
       {showAdvanced&&levelControl}{advancedFields}
+      {issueNotice}
       {error&&<p role="alert" className="error-text">{error}</p>}
     </div>
-    <footer className="action-bar wizard-footer"><span className="muted-sm">{inputs.length?formatBytes(totalBytes):""}</span><button className="btn primary" disabled={!inputs.length||busy||(!absoluteOutput&&!validLeaf(outputPath))} onClick={handleSubmit}><Icon name="archive" size={16}/>{busy?(sv?"Kontrollerar…":"Checking…"):t.startCompressBtn}</button></footer>
+    <footer className="action-bar wizard-footer"><span className="muted-sm">{inputs.length?formatBytes(totalBytes):""}</span><button className="btn primary" disabled={!inputs.length||busy||!!optionIssue||(!absoluteOutput&&!validLeaf(outputPath))} onClick={handleSubmit}><Icon name="archive" size={16}/>{busy?(sv?"Kontrollerar…":"Checking…"):t.startCompressBtn}</button></footer>
   </section>;
 }

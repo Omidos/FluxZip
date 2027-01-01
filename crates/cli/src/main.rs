@@ -216,7 +216,11 @@ fn run(cli: Cli, router: &FluxZipRouter, cancel: &CancelToken) -> fluxzip_core::
                 None => None,
             };
             let password = if password_stdin {
-                Some(read_password_stdin()?)
+                let password = read_password_stdin()?;
+                if password.trim().is_empty() {
+                    return Err(ArchiveError::PasswordRequired);
+                }
+                Some(password)
             } else if encrypt {
                 return Err(ArchiveError::InvalidInput(
                     "Use --password-stdin to supply encryption password safely".into(),

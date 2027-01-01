@@ -147,6 +147,39 @@ impl Default for CompressionSettings {
 }
 
 impl CompressionSettings {
+    /// Validate requested options before allocating output or staging. A
+    /// supplied empty password is not permission to create plaintext, and an
+    /// unsupported encryption/splitting request must not be silently ignored.
+    pub fn validate_format_options(&self) -> crate::Result<()> {
+        use crate::ArchiveError;
+        if !self.format.can_create() {
+            return Err(ArchiveError::Unsupported(format!("Cannot create archive of format {}", self.format.display_name())));
+        }
+        if !matches!(self.format, ArchiveFormat::Zip | ArchiveFormat::SevenZip)
+            && (self.password.is_some() || self.encrypt_headers)
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "{} does not support password encryption or encrypted headers. Choose ZIP or 7z.", self.format.display_name(),
+            )));
+        }
+        if matches!(self.format, ArchiveFormat::TarZst | ArchiveFormat::TarGz | ArchiveFormat::TarXz | ArchiveFormat::TarBz2)
+            && self.volume_size.is_some()
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "{} does not support split volumes. Choose ZIP or 7z.", self.format.display_name(),
+            )));
+        }
+        if self.encrypt_headers && self.format != ArchiveFormat::SevenZip {
+            return Err(ArchiveError::Unsupported("Encrypted headers are supported only by 7z".into()));
+        }
+        if self.password.as_ref().is_some_and(|p| p.trim().is_empty())
+            || (self.encrypt_headers && self.password.is_none())
+        {
+            return Err(ArchiveError::PasswordRequired);
+        }
+        Ok(())
+    }
+
     /// Match only the designated file, never other archives or directories.
     pub fn excludes_input(&self, path: &Path) -> bool {
         self.excluded_input.as_ref().is_some_and(|excluded| {

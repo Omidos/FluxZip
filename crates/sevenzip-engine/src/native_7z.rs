@@ -37,6 +37,10 @@ pub fn compress_7z_native(
     cancel: &CancelToken,
     on_progress: Option<ProgressCallback<'_>>,
 ) -> Result<OperationSummary> {
+    settings.validate_format_options()?;
+    if settings.format != ArchiveFormat::SevenZip {
+        return Err(ArchiveError::Unsupported("7z writer requires 7z format".into()));
+    }
     if inputs.is_empty() {
         return Err(ArchiveError::InvalidInput("No input files specified".into()));
     }

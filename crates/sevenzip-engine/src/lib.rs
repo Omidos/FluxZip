@@ -110,6 +110,7 @@ impl ArchiveEngine for SevenZipEngine {
         cancel: &CancelToken,
         on_progress: Option<ProgressCallback<'_>>,
     ) -> Result<OperationSummary> {
+        settings.validate_format_options()?;
         if settings.format == ArchiveFormat::TarZst {
             return tar_zst::compress_tar_zst(inputs, output, settings, cancel, on_progress);
         }
@@ -828,6 +829,51 @@ mod tests {
             .unwrap();
 
         assert_eq!(fs::read_to_string(out_dir.join("rapport_åäö.txt")).unwrap(), text);
+    }
+
+    #[test]
+    fn tar_zst_unsupported_options_do_not_create_output() {
+        let engine = SevenZipEngine::new();
+        let dir = tempdir().unwrap();
+        let source = dir.path().join("source.txt");
+        fs::write(&source, b"synthetic content").unwrap();
+        for (name, password, encrypt_headers, volume_size) in [
+            ("password", Some("fixture-password".to_owned()), false, None),
+            ("empty-password", Some(String::new()), false, None),
+            ("blank-password", Some("  ".to_owned()), false, None),
+            ("headers", None, true, None),
+            ("split", None, false, Some(100 * 1024 * 1024)),
+        ] {
+            let dest = dir.path().join(name).join("invalid.tar.zst");
+            let settings = CompressionSettings { format: ArchiveFormat::TarZst,
+                password, encrypt_headers, volume_size, ..Default::default() };
+            assert!(matches!(engine.compress(std::slice::from_ref(&source), &dest, &settings, &CancelToken::new(), None), Err(ArchiveError::Unsupported(_))));
+            assert!(!dest.parent().unwrap().exists());
+            assert_eq!(fs::read(&source).unwrap(), b"synthetic content");
+        }
+    }
+
+    #[test]
+    fn rejected_sevenzip_options_do_not_replace_output() {
+        let engine=SevenZipEngine::new();
+        let dir=tempdir().unwrap();let source=dir.path().join("source.txt");
+        fs::write(&source,b"source").unwrap();
+        for (i,(format,password,encrypt_headers,volume_size)) in [
+            (ArchiveFormat::SevenZip,Some(String::new()),false,None),
+            (ArchiveFormat::SevenZip,None,true,None),
+            (ArchiveFormat::TarGz,Some("synthetic".into()),false,None),
+            (ArchiveFormat::TarGz,None,false,Some(100*1024*1024)),
+            (ArchiveFormat::Rar,None,false,None),
+            (ArchiveFormat::Iso,None,false,None),
+        ].into_iter().enumerate() {
+            let dest=dir.path().join(format!("{i}{}",format.default_extension()));
+            fs::write(&dest,b"existing sentinel").unwrap();
+            let settings=CompressionSettings{format,password,encrypt_headers,volume_size,overwrite:OverwritePolicy::Overwrite,..Default::default()};
+            let result=engine.compress(std::slice::from_ref(&source),&dest,&settings,&CancelToken::new(),None);
+            assert!(matches!(result,Err(ArchiveError::Unsupported(_)|ArchiveError::PasswordRequired)), "{i}: {result:?}");
+            assert_eq!(fs::read(&dest).unwrap(),b"existing sentinel");
+        }
+        assert_eq!(fs::read(&source).unwrap(),b"source");
     }
 
     #[test]

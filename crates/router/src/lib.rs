@@ -104,6 +104,7 @@ impl ArchiveEngine for FluxZipRouter {
         cancel: &CancelToken,
         on_progress: Option<ProgressCallback<'_>>,
     ) -> Result<OperationSummary> {
+        settings.validate_format_options()?;
         let start = Instant::now();
         let mut summary = staging::compress(inputs, output, settings, cancel, |staged, config| {
             match config.format {
