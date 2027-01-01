@@ -21,5 +21,4 @@ subtle.workspace = true
 walkdir.workspace = true
 chrono.workspace = true
 
-[dev-dependencies]
 tempfile.workspace = true

@@ -35,7 +35,7 @@ class StorageAccessPlugin(private val activity: Activity) : Plugin(activity) {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = activity.contentResolver.getType(uri) ?: "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = android.content.ClipData.newRawUri("FluxZip", uri)
+                clipData = android.content.ClipData.newRawUri("FluxFiles", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             activity.runOnUiThread {

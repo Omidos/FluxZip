@@ -18,6 +18,20 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 use walkdir::WalkDir;
 
+/// Target raw payload bytes per large-file batch, not a total-memory limit.
+/// Preserve up to four parallel blocks even at the 16 MiB maximum block size:
+/// at most 64 MiB raw payload per batch. In-flight batches, lookahead, compressed
+/// output, allocator capacity and worker scratch memory are additional.
+const BATCH_BYTE_TARGET: usize = 32 * 1024 * 1024;
+
+fn large_batch_blocks(threads: usize, block_size: usize) -> usize {
+    let wanted = threads.saturating_mul(2).clamp(4, 16);
+    // Preserve up to four simultaneous blocks even when the target is exceeded.
+    debug_assert!((64 * 1024..=16 * 1024 * 1024).contains(&block_size));
+    let floor = threads.clamp(1, 4);
+    wanted.min((BATCH_BYTE_TARGET / block_size).max(floor))
+}
+
 const SMALL_FILE_THRESHOLD: u64 = 2 * 1024 * 1024; // 2 MiB — whole-file parallel SIMD libdeflater
 
 struct InputItem {
@@ -108,7 +122,7 @@ pub fn compress_zip(
     let mut last_emit = Instant::now();
 
     let small_batch_count = (threads * 8).clamp(16, 128);
-    let large_batch_blocks = (threads * 2).clamp(4, 16);
+    let large_batch_blocks = large_batch_blocks(threads, block_size);
 
     let mut idx = 0usize;
     while idx < items.len() {
@@ -301,7 +315,7 @@ pub fn compress_zip(
         }
 
         // Fast Path B: Large file (> 2 MiB) — 3-stage bounded overlapping pipeline with thread-local reused Compress!
-        // Keeps peak RSS strictly bounded (< 48 MiB even on 50+ GiB files) while overlapping read, SIMD compress, and write.
+        // Raw payload per batch targets 32 MiB (up to 64 MiB for large blocks).
         let local_header_offset = writer.position();
         let name_bytes = item.archive_name.as_bytes().to_vec();
         let (dos_time, dos_date) = datetime_to_dos(item.modified);
@@ -505,6 +519,10 @@ pub fn compress_zip(
                     }
                 };
                 for (mut chunk, is_final) in chunks {
+                    if cancel.is_cancelled() {
+                        write_err = Some(ArchiveError::Cancelled);
+                        break;
+                    }
                     if is_final {
                         *saw_final_ref = true;
                     }
@@ -662,7 +680,7 @@ pub fn compress_zip(
     writer.write_all(&0u16.to_le_bytes())?;
 
     let final_output_bytes = writer.position();
-    let output_paths = writer.commit()?;
+    let output_paths = writer.commit(cancel)?;
 
     if let Some(cb) = on_progress {
         emit_progress(
@@ -1206,4 +1224,33 @@ fn emit_progress(
         blocks_completed,
         blocks_total,
     });
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn batch_targets_32_mib_and_caps_raw_payload_at_64_mib() {
+        for threads in [1, 2, 8, 64, usize::MAX] {
+            for block in [64 * 1024, 2 << 20, 3 << 20, 16 << 20] {
+                let blocks = large_batch_blocks(threads, block);
+                assert!((1..=16).contains(&blocks));
+                assert!(blocks * block <= BATCH_BYTE_TARGET.max(threads.clamp(1, 4) * block));
+                assert!(blocks * block <= 64 * 1024 * 1024);
+            }
+        }
+        // The default 2 MiB block keeps its previous batch size.
+        assert_eq!(large_batch_blocks(8, 2 << 20), 16);
+        assert_eq!(large_batch_blocks(16, 16 << 20), 4);
+        assert_eq!(large_batch_blocks(1, 16 << 20), 2);
+        for block in (64 * 1024..=16 * 1024 * 1024).step_by(1023) {
+            for threads in [1, 3, 8, 64, usize::MAX] {
+                let blocks = large_batch_blocks(threads, block);
+                assert!((1..=16).contains(&blocks));
+                assert!(blocks * block <= BATCH_BYTE_TARGET.max(threads.clamp(1, 4) * block));
+                assert!(blocks * block <= 64 * 1024 * 1024);
+            }
+        }
+    }
 }

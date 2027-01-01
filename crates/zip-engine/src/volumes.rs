@@ -1,17 +1,19 @@
-use fluxzip_core::{ArchiveError, OverwritePolicy, Result};
+use fluxzip_core::{ArchiveError, CancelToken, OverwritePolicy, Result};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc,Mutex};
 
 /// Atomic output writer supporting both single-file output and split volumes (`.zip.001`, `.002`, ...).
-/// Writes to temporary `.fluxzip.tmp` files and renames them on `commit()`. Dropping without `commit()`
-/// automatically cleans up all temporary files.
+/// Single-file output uses a uniquely created same-volume temporary file, with
+/// atomic no-replace publication unless explicitly overwritten. Split output
+/// retains the existing staged multi-path contract, not atomic group publication.
 pub struct VolumeWriter {
     base_path: PathBuf,
     volume_size: Option<u64>,
     overwrite: OverwritePolicy,
-    parts: Vec<(PathBuf, PathBuf)>, // (temp_path, final_path)
+    parts: Vec<(PathBuf, PathBuf)>, // split volumes only (temp_path, final_path)
+    single_temp: Option<tempfile::TempPath>,
     current: Option<BufWriter<File>>,
     current_written: u64,
     total_written: u64,
@@ -53,6 +55,7 @@ impl VolumeWriter {
             volume_size: volume_size.map(|s| s.max(64 * 1024)),
             overwrite,
             parts: Vec::new(),
+            single_temp: None,
             current: None,
             current_written: 0,
             total_written: 0,
@@ -69,6 +72,17 @@ impl VolumeWriter {
     fn open_next_part(&mut self) -> Result<()> {
         if let Some(mut cur) = self.current.take() {
             cur.flush()?;
+        }
+
+        if self.volume_size.is_none() {
+            let parent = self.base_path.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            let (file, path) = tempfile::Builder::new().prefix(".fluxzip-").tempfile_in(parent)?.into_parts();
+            self.single_temp = Some(path);
+            self.current = Some(BufWriter::with_capacity(2 * 1024 * 1024, file));
+            self.current_written = 0;
+            return Ok(());
         }
 
         let idx = self.parts.len() + 1;
@@ -93,11 +107,36 @@ impl VolumeWriter {
         Ok(())
     }
 
-    pub fn commit(mut self) -> Result<Vec<PathBuf>> {
+    pub fn commit(mut self, cancel: &CancelToken) -> Result<Vec<PathBuf>> {
         if let Some(mut cur) = self.current.take() {
             cur.flush()?;
         }
 
+        // A cancellation arriving while queued blocks or the final buffer were
+        // being written must still prevent publication. Once publication starts
+        // it cannot be withdrawn without racing another filesystem writer.
+        if cancel.is_cancelled() {
+            return Err(ArchiveError::Cancelled);
+        }
+
+        if let Some(tmp) = self.single_temp.take() {
+            let published = match self.overwrite {
+                OverwritePolicy::Overwrite => tmp.persist(&self.base_path),
+                OverwritePolicy::Error | OverwritePolicy::Skip => tmp.persist_noclobber(&self.base_path),
+            };
+            published.map_err(|e| {
+                if e.error.kind() == io::ErrorKind::AlreadyExists {
+                    ArchiveError::AlreadyExists(self.base_path.display().to_string())
+                } else {
+                    ArchiveError::Io(e.error)
+                }
+            })?;
+            self.committed = true;
+            return Ok(vec![self.base_path.clone()]);
+        }
+
+        // Existing split-volume contract: separate paths cannot be published
+        // atomically as a group. User-facing router stages privately first.
         let mut outputs = Vec::with_capacity(self.parts.len());
         for (tmp, final_path) in &self.parts {
             if final_path.exists() && self.overwrite == OverwritePolicy::Overwrite {
@@ -322,4 +361,64 @@ fn discover_volumes(path: &Path) -> Vec<PathBuf> {
         }
     }
     vec![path.to_path_buf()]
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+
+    #[test]
+    fn single_commit_refuses_late_file_for_error_and_skip() {
+        for policy in [OverwritePolicy::Error, OverwritePolicy::Skip] {
+            let dir = tempfile::tempdir().unwrap();
+            let target = dir.path().join("archive.zip");
+            let mut writer = VolumeWriter::new(&target, None, policy).unwrap();
+            writer.write_all(b"synthetic new archive").unwrap();
+            fs::write(&target, b"competing writer").unwrap();
+            assert!(matches!(writer.commit(&CancelToken::new()), Err(ArchiveError::AlreadyExists(_))));
+            assert_eq!(fs::read(&target).unwrap(), b"competing writer");
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn single_cancel_before_publish_preserves_confirmed_old_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("archive.zip");
+        fs::write(&target, b"previous archive").unwrap();
+        let mut writer = VolumeWriter::new(&target, None, OverwritePolicy::Overwrite).unwrap();
+        writer.write_all(b"cancelled new archive").unwrap();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        assert!(matches!(writer.commit(&cancel), Err(ArchiveError::Cancelled)));
+        assert_eq!(fs::read(&target).unwrap(), b"previous archive");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn single_cancel_before_publish_does_not_create_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("archive.zip");
+        let mut writer = VolumeWriter::new(&target, None, OverwritePolicy::Error).unwrap();
+        writer.write_all(b"cancelled archive").unwrap();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        assert!(matches!(writer.commit(&cancel), Err(ArchiveError::Cancelled)));
+        assert!(!target.exists());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn single_unique_temp_files_and_atomic_no_clobber() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("archive.zip");
+        let mut first = VolumeWriter::new(&target, None, OverwritePolicy::Error).unwrap();
+        let mut second = VolumeWriter::new(&target, None, OverwritePolicy::Error).unwrap();
+        first.write_all(b"winner").unwrap();
+        second.write_all(b"loser").unwrap();
+        assert_eq!(first.commit(&CancelToken::new()).unwrap(), vec![target.clone()]);
+        assert!(matches!(second.commit(&CancelToken::new()), Err(ArchiveError::AlreadyExists(_))));
+        assert_eq!(fs::read(&target).unwrap(), b"winner");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 }
