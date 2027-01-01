@@ -1,6 +1,7 @@
 import { createElement, Fragment, useMemo, useState, type ReactNode } from "react";
 import MarkdownIt, { type Token } from "markdown-it";
 import "./markdown-preview.css";
+import {TextSource} from "./TextSource";
 
 // Parse offline with raw HTML disabled. React renders the small allowlist below;
 // we never insert parser HTML, forward arbitrary attributes, or create href/src.
@@ -110,6 +111,6 @@ export function MarkdownPreview({ source, sv }: { source: string; sv: boolean })
       <button type="button" className="btn small secondary" aria-pressed={raw || rendered === null} onClick={() => setRaw(true)}>{sv ? "Källtext" : "Source"}</button>
       <span>{rendered === null ? (sv ? "Kan inte formateras säkert. Visar källtext." : "Cannot format safely. Showing source.") : (sv ? "Länkar och bilder öppnas inte automatiskt." : "Links and images are not opened automatically.")}</span>
     </div>
-    {raw || rendered === null ? <pre className="markdown-source" tabIndex={0}>{source}</pre> : <article className="md-document" tabIndex={0}>{rendered}</article>}
+    {raw || rendered === null ? <TextSource source={source} sv={sv} className="markdown-source"/> : <article className="md-document" tabIndex={0}>{rendered}</article>}
   </section>;
 }

@@ -47,6 +47,10 @@ xml.mkdir(parents=True, exist_ok=True)
 (xml / "fluxzip_share_paths.xml").write_text('<paths><cache-path name="outgoing" path="outgoing/" /></paths>', encoding="utf-8")
 
 # Keep package ID and signing continuity while updating the launcher label.
+# Older generated manifests may contain a literal label rather than a resource.
+if 'android:label="FluxZip"' in source:
+    source = source.replace('android:label="FluxZip"', 'android:label="FluxFiles"')
+    manifest.write_text(source, encoding="utf-8")
 values = main / "res/values/strings.xml"
 if values.is_file():
     values.write_text(values.read_text(encoding="utf-8").replace(">FluxZip<", ">FluxFiles<"), encoding="utf-8")

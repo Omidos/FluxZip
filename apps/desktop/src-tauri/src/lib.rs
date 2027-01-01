@@ -3,6 +3,12 @@ mod android;
 #[cfg(not(target_os = "android"))]
 mod desktop_paths;
 mod archive_files;
+mod duplicate_scan;
+mod duplicate_commands;
+mod clean_disk;
+mod clean_disk_commands;
+#[cfg(target_os = "linux")]
+mod duplicate_consent;
 mod quick_location_core;
 mod quick_locations;
 mod file_manager;
@@ -531,6 +537,8 @@ pub fn run() {
     });
     builder
         .manage(image_resize_commands::ImageResizeState::default())
+        .manage(duplicate_commands::DuplicateScanControl::default())
+        .manage(clean_disk_commands::CleanDiskControl::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -542,6 +550,19 @@ pub fn run() {
             request_storage_access,
             clear_staged_inputs,
             browse_files,
+            duplicate_commands::begin_duplicate_selection,
+            duplicate_commands::pick_duplicate_folder,
+            duplicate_commands::clear_duplicate_selection,
+            duplicate_commands::revoke_duplicate_selection,
+            duplicate_commands::scan_duplicates,
+            duplicate_commands::cancel_duplicate_scan,
+            clean_disk_commands::clean_disk_roots,
+            clean_disk_commands::begin_clean_disk_selection,
+            clean_disk_commands::pick_clean_disk_folder,
+            clean_disk_commands::clear_clean_disk_selection,
+            clean_disk_commands::revoke_clean_disk_selection,
+            clean_disk_commands::scan_clean_disk,
+            clean_disk_commands::cancel_clean_disk_scan,
             list_file_locations,
             list_quick_locations,
             share_file,
