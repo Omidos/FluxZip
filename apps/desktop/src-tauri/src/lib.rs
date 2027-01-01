@@ -5,6 +5,8 @@ mod desktop_paths;
 mod archive_files;
 mod file_manager;
 mod archive_vfs;
+mod jobs;
+use jobs::{JobRegistry, Resource};
 #[cfg(not(mobile))]
 mod iso_actions;
 
@@ -33,16 +35,28 @@ use fluxzip_router::FluxZipRouter;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, Mutex, atomic::Ordering};
 use tauri::{AppHandle, Emitter, State};
 use walkdir::WalkDir;
 
 struct AppState {
     router: FluxZipRouter,
-    active_cancel: Arc<Mutex<Option<CancelToken>>>,
+    jobs: JobRegistry,
     preview_cancel: Arc<Mutex<Option<(String,CancelToken)>>>,
     startup_archive: Mutex<Option<String>>,
-    file_paused: Arc<AtomicBool>,
+}
+
+fn busy() -> CommandError {
+    CommandError { code: "busy".into(), message: "Another operation is running.".into() }
+}
+
+/// Progress payload that names its job, so a listener can ignore other jobs.
+#[derive(Clone, Serialize)]
+struct JobProgress<'a> {
+    #[serde(rename = "jobId")]
+    job_id: Option<&'a str>,
+    #[serde(flatten)]
+    event: &'a ProgressEvent,
 }
 
 #[derive(Debug, Serialize)]
@@ -208,12 +222,9 @@ async fn check_compress_destination(app: AppHandle, output: String, downloads: O
 
 #[tauri::command]
 async fn rename_archive(app: AppHandle, state: State<'_, AppState>, path: String, new_name: String) -> Result<String, CommandError> {
-    let slot = state.active_cancel.clone();
+    let jobs = state.jobs.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let guard = slot.lock().unwrap();
-        if guard.is_some() {
-            return Err(CommandError { code: "busy".into(), message: "Another operation is running.".into() });
-        }
+        let _job = jobs.begin(None, Vec::new()).map_err(|_| busy())?;
         let path = PathBuf::from(path);
         #[cfg(target_os = "android")]
         let result = android::rename_archive(&app, &path, &new_name);
@@ -225,12 +236,9 @@ async fn rename_archive(app: AppHandle, state: State<'_, AppState>, path: String
 
 #[tauri::command]
 async fn delete_archive(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<(), CommandError> {
-    let slot = state.active_cancel.clone();
+    let jobs = state.jobs.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let guard = slot.lock().unwrap();
-        if guard.is_some() {
-            return Err(CommandError { code: "busy".into(), message: "Another operation is running.".into() });
-        }
+        let _job = jobs.begin(None, Vec::new()).map_err(|_| busy())?;
         let path = PathBuf::from(path);
         #[cfg(target_os = "android")]
         return android::delete_archive(&app, &path).map_err(map_err);
@@ -244,18 +252,11 @@ async fn start_compress(
     app: AppHandle,
     state: State<'_, AppState>,
     request: CompressRequest,
+    job_id: Option<String>,
 ) -> Result<OperationSummary, CommandError> {
-    let token = CancelToken::new();
-    {
-        let mut guard = state.active_cancel.lock().unwrap();
-        if guard.is_some() {
-            return Err(CommandError { code: "busy".into(), message: "Another operation is running.".into() });
-        }
-        *guard = Some(token.clone());
-    }
 
     let router = state.router.clone();
-    let cancel_slot = state.active_cancel.clone();
+    let jobs = state.jobs.clone();
 
     let res = tauri::async_runtime::spawn_blocking(move || {
         let inputs: Vec<PathBuf> = request.inputs.into_iter().map(PathBuf::from).collect();
@@ -277,9 +278,19 @@ async fn start_compress(
             overwrite: if request.keep_both { OverwritePolicy::Error } else { request.overwrite },
             excluded_input: None,
         };
+        #[cfg(not(target_os = "android"))]
+        let target = output.as_path();
+        #[cfg(target_os = "android")]
+        let target = Path::new(&request.output);
+        // Split volumes are written as siblings of the output, so claim the folder.
+        let target = if settings.volume_size.is_some() { target.parent().unwrap_or(target) } else { target };
+        let mut resources: Vec<Resource> = inputs.iter().map(Resource::read).collect();
+        resources.push(Resource::write(target));
+        let job = jobs.begin(job_id.clone(), resources).map_err(|_| fluxzip_core::ArchiveError::Busy)?;
+        let token = &job.cancel;
 
         let cb = |ev: ProgressEvent| {
-            let _ = app.emit("fluxzip:progress", &ev);
+            let _ = app.emit("fluxzip:progress", JobProgress { job_id: job_id.as_deref(), event: &ev });
         };
         #[cfg(target_os = "android")]
         return android::compress(
@@ -291,17 +302,13 @@ async fn start_compress(
             request.destination.as_deref(),
             request.keep_both,
             &settings,
-            &token,
+            token,
             &cb,
         );
         #[cfg(not(target_os = "android"))]
-        archive_files::compress_desktop(&router, &inputs, &output, &settings, &token, Some(&cb))
+        archive_files::compress_desktop(&router, &inputs, &output, &settings, token, Some(&cb))
     })
     .await;
-
-    if let Ok(mut guard) = cancel_slot.lock() {
-        *guard = None;
-    }
 
     res.map_err(|e| CommandError { code: "error".into(), message: e.to_string() })?.map_err(map_err)
 }
@@ -311,18 +318,11 @@ async fn start_extract(
     app: AppHandle,
     state: State<'_, AppState>,
     request: ExtractRequest,
+    job_id: Option<String>,
 ) -> Result<OperationSummary, CommandError> {
-    let token = CancelToken::new();
-    {
-        let mut guard = state.active_cancel.lock().unwrap();
-        if guard.is_some() {
-            return Err(CommandError { code: "busy".into(), message: "Another operation is running.".into() });
-        }
-        *guard = Some(token.clone());
-    }
 
     let router = state.router.clone();
-    let cancel_slot = state.active_cancel.clone();
+    let jobs = state.jobs.clone();
 
     let res = tauri::async_runtime::spawn_blocking(move || {
         let archive = PathBuf::from(&request.archive);
@@ -336,19 +336,18 @@ async fn start_extract(
             password: request.password.filter(|p| !p.is_empty()),
             overwrite: request.overwrite,
         };
+        let resources = vec![Resource::read(&archive), Resource::write(&options.output_dir)];
+        let job = jobs.begin(job_id.clone(), resources).map_err(|_| fluxzip_core::ArchiveError::Busy)?;
+        let token = &job.cancel;
         let cb = |ev: ProgressEvent| {
-            let _ = app.emit("fluxzip:progress", &ev);
+            let _ = app.emit("fluxzip:progress", JobProgress { job_id: job_id.as_deref(), event: &ev });
         };
         #[cfg(target_os = "android")]
-        return android::extract(&app, &router, &archive, options, &token, &cb);
+        return android::extract(&app, &router, &archive, options, token, &cb);
         #[cfg(not(target_os = "android"))]
-        router.extract(&archive, &options, &token, Some(&cb))
+        router.extract(&archive, &options, token, Some(&cb))
     })
     .await;
-
-    if let Ok(mut guard) = cancel_slot.lock() {
-        *guard = None;
-    }
 
     res.map_err(|e| CommandError { code: "error".into(), message: e.to_string() })?.map_err(map_err)
 }
@@ -389,46 +388,34 @@ async fn test_archive(
     state: State<'_, AppState>,
     path: String,
     password: Option<String>,
+    job_id: Option<String>,
 ) -> Result<OperationSummary, CommandError> {
-    let token = CancelToken::new();
-    {
-        let mut guard = state.active_cancel.lock().unwrap();
-        if guard.is_some() {
-            return Err(CommandError { code: "busy".into(), message: "Another operation is running.".into() });
-        }
-        *guard = Some(token.clone());
-    }
     let router = state.router.clone();
-    let cancel_slot = state.active_cancel.clone();
+    let jobs = state.jobs.clone();
 
     let res = tauri::async_runtime::spawn_blocking(move || {
         let cb = |ev: ProgressEvent| {
-            let _ = app.emit("fluxzip:progress", &ev);
+            let _ = app.emit("fluxzip:progress", JobProgress { job_id: job_id.as_deref(), event: &ev });
         };
+        let job = jobs
+            .begin(job_id.clone(), vec![Resource::read(&path)])
+            .map_err(|_| fluxzip_core::ArchiveError::Busy)?;
         router.test(
             Path::new(&path),
             password.as_deref().filter(|p| !p.is_empty()),
             0,
-            &token,
+            &job.cancel,
             Some(&cb),
         )
     })
     .await;
 
-    if let Ok(mut guard) = cancel_slot.lock() {
-        *guard = None;
-    }
-
     res.map_err(|e| CommandError { code: "error".into(), message: e.to_string() })?.map_err(map_err)
 }
 
 #[tauri::command]
-fn cancel_operation(state: State<'_, AppState>) {
-    if let Ok(guard) = state.active_cancel.lock()
-        && let Some(token) = guard.as_ref()
-    {
-        token.cancel();
-    }
+fn cancel_operation(state: State<'_, AppState>, job_id: Option<String>) {
+    state.jobs.cancel(job_id.as_deref());
 }
 
 #[cfg(not(target_os = "android"))]
@@ -501,10 +488,9 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let state = AppState {
         router: FluxZipRouter::new(),
-        active_cancel: Arc::new(Mutex::new(None)),
+        jobs: JobRegistry::default(),
         preview_cancel: Arc::new(Mutex::new(None)),
         startup_archive: Mutex::new(None),
-        file_paused: Arc::new(AtomicBool::new(false)),
     };
 
     let builder = tauri::Builder::default();
@@ -526,7 +512,7 @@ pub fn run() {
             p.join("7zip").join(if cfg!(windows) { "7z.exe" } else { "7zz" })
         }).filter(|p| p.is_file());
         let router = bundled.map(FluxZipRouter::with_sevenzip_binary).unwrap_or_default();
-        app.manage(AppState { router, active_cancel: Arc::new(Mutex::new(None)),preview_cancel: Arc::new(Mutex::new(None)),startup_archive: Mutex::new(startup_archive()),file_paused: Arc::new(AtomicBool::new(false)) });
+        app.manage(AppState { router, jobs: JobRegistry::default(),preview_cancel: Arc::new(Mutex::new(None)),startup_archive: Mutex::new(startup_archive()) });
         Ok(())
     });
     builder
@@ -609,8 +595,7 @@ async fn request_storage_access(app: AppHandle) -> Result<(), String> {
 fn clear_staged_inputs(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
-        let guard = state.active_cancel.lock().map_err(|e| e.to_string())?;
-        if guard.is_some() { return Err("An archive operation is active".into()); }
+        if !state.jobs.is_idle() { return Err("An archive operation is active".into()); }
         android::clean(&app);
     }
     #[cfg(not(target_os = "android"))]
@@ -619,44 +604,44 @@ fn clear_staged_inputs(app: AppHandle, state: State<'_, AppState>) -> Result<(),
 }
 
 #[tauri::command]
-async fn batch_rename_files(app:AppHandle,state:State<'_,AppState>,changes:Vec<(String,String)>)->Result<Vec<String>,CommandError>{
-    let token=CancelToken::new();let slot=state.active_cancel.clone();
-    {
-        let mut guard=slot.lock().map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?;
-        if guard.is_some(){return Err(CommandError{code:"busy".into(),message:"Another operation is running".into()});}
-        *guard=Some(token.clone());
-    }
+async fn batch_rename_files(app:AppHandle,state:State<'_,AppState>,changes:Vec<(String,String)>,job_id:Option<String>)->Result<Vec<String>,CommandError>{
+    let jobs=state.jobs.clone();
     let result=tauri::async_runtime::spawn_blocking(move||{
         let mapped:Vec<(PathBuf,String)>=changes.into_iter().map(|(p,n)|(PathBuf::from(p),n)).collect();
+        let resources=mapped.iter().flat_map(|(p,n)|[Resource::write(p),Resource::write(p.with_file_name(n))]).collect();
+        let job=jobs.begin(job_id,resources).map_err(|_|fluxzip_core::ArchiveError::Busy)?;
         #[cfg(target_os = "android")]
         for (path,_) in &mapped { android::validate_direct_mutation(&app,path)?; }
         #[cfg(not(target_os = "android"))] let _=app;
-        file_manager::batch_rename(&mapped,&token).map(|paths|paths.into_iter().map(|p|p.to_string_lossy().into_owned()).collect())
+        file_manager::batch_rename(&mapped,&job.cancel).map(|paths|paths.into_iter().map(|p|p.to_string_lossy().into_owned()).collect())
     }).await;
-    if let Ok(mut guard)=slot.lock(){*guard=None;}
     result.map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?.map_err(map_err)
 }
 #[tauri::command]
-fn pause_file_operation(state:State<'_,AppState>,paused:bool){state.file_paused.store(paused,Ordering::Relaxed);}
+fn pause_file_operation(state:State<'_,AppState>,paused:bool,job_id:Option<String>){state.jobs.pause(job_id.as_deref(),paused);}
 
 #[tauri::command]
-async fn manage_file(app: AppHandle, state: State<'_,AppState>, action: String, path: String, destination: Option<String>, name: Option<String>, policy: Option<String>) -> Result<Option<String>, CommandError> {
-    let token=CancelToken::new();
-    let slot=state.active_cancel.clone();
-    {
-        let mut guard=slot.lock().map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?;
-        if guard.is_some(){return Err(CommandError{code:"busy".into(),message:"Another operation is running".into()});}
-        *guard=Some(token.clone());
-    }
-    let paused=state.file_paused.clone();
-    paused.store(false,Ordering::Relaxed);
-    let worker_pause=paused.clone();
+async fn manage_file(app: AppHandle, state: State<'_,AppState>, action: String, path: String, destination: Option<String>, name: Option<String>, policy: Option<String>, job_id: Option<String>) -> Result<Option<String>, CommandError> {
+    let jobs=state.jobs.clone();
     let result=tauri::async_runtime::spawn_blocking(move || {
+        let source=Path::new(&path);
+        let child=name.as_deref().unwrap_or("");
+        let dest=destination.as_deref().map(Path::new);
+        let mut resources=match action.as_str() {
+            "create_file"|"create_folder" => vec![Resource::write(source.join(child))],
+            "copy" => vec![Resource::read(source)],
+            "rename" => vec![Resource::write(source),Resource::write(source.with_file_name(child))],
+            _ => vec![Resource::write(source)],
+        };
+        // "Keep both" may choose another file name, so claim the whole destination folder.
+        if matches!(action.as_str(),"copy"|"move") { resources.extend(dest.map(Resource::write)); }
+        let job=jobs.begin(job_id.clone(),resources).map_err(|_|busy())?;
+        let token=&job.cancel;
         let start=std::time::Instant::now();
         let cb=|done:u64,total:u64|{
-            while worker_pause.load(Ordering::Relaxed)&&!token.is_cancelled(){std::thread::sleep(std::time::Duration::from_millis(50));}
+            while job.paused.load(Ordering::Relaxed)&&!token.is_cancelled(){std::thread::sleep(std::time::Duration::from_millis(50));}
             let speed=done as f64/start.elapsed().as_secs_f64().max(0.001);
-            let _=app.emit("fluxzip:file-progress",serde_json::json!({"done":done,"total":total,"speed":speed}));
+            let _=app.emit("fluxzip:file-progress",serde_json::json!({"jobId":job_id,"done":done,"total":total,"speed":speed}));
         };
         let result = (|| -> fluxzip_core::Result<Option<PathBuf>> {
             let path=Path::new(&path);
@@ -666,7 +651,7 @@ async fn manage_file(app: AppHandle, state: State<'_,AppState>, action: String, 
                 let target=destination.as_deref().map(Path::new);
                 if path.starts_with("tree") {
                     if target.is_some_and(|p|!p.starts_with("tree")){return Err(fluxzip_core::ArchiveError::Unsupported("Choose a destination in the system file picker".into()));}
-                    return android::manage_saf(&app,&action,path,target,name,policy.as_deref().unwrap_or("error"),&token,Some(&cb));
+                    return android::manage_saf(&app,&action,path,target,name,policy.as_deref().unwrap_or("error"),token,Some(&cb));
                 }
                 if action.starts_with("create_"){android::validate_direct_file_path(&app,path)?;}else{android::validate_direct_mutation(&app,path)?;}
                 if let Some(target)=target{android::validate_direct_file_path(&app,target)?;}
@@ -677,16 +662,14 @@ async fn manage_file(app: AppHandle, state: State<'_,AppState>, action: String, 
                 "delete_confirmed" => file_manager::delete_confirmed(path).map(|_|None),
                 "rename" => {
                     let parent=path.parent().ok_or_else(||fluxzip_core::ArchiveError::InvalidInput("Choose a file".into()))?;
-                    file_manager::transfer_with_progress(path,parent,Some(name),true,"error",&token,Some(&cb))
+                    file_manager::transfer_with_progress(path,parent,Some(name),true,"error",token,Some(&cb))
                 },
-                "copy" | "move" => file_manager::transfer_with_progress(path,Path::new(destination.as_deref().unwrap_or("")),None,action=="move",policy.as_deref().unwrap_or("error"),&token,Some(&cb)),
+                "copy" | "move" => file_manager::transfer_with_progress(path,Path::new(destination.as_deref().unwrap_or("")),None,action=="move",policy.as_deref().unwrap_or("error"),token,Some(&cb)),
                 _=>Err(fluxzip_core::ArchiveError::InvalidInput("Unknown file action".into())),
             }
         })().map_err(map_err)?;
         Ok(result.map(|p|p.to_string_lossy().into_owned()))
     }).await;
-    paused.store(false,Ordering::Relaxed);
-    if let Ok(mut guard)=slot.lock(){*guard=None;}
     result.map_err(|e|CommandError{code:"error".into(), message:e.to_string()})?
 }
 
