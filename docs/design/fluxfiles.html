@@ -1,0 +1,2481 @@
+<!doctype html>
+<html lang="sv" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>FluxFiles — Kompakt filhantering</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  --bg:#e3f0fb; --bg2:#d4e8f8; --surface:#ffffff; --surface2:#f2f8fd; --surface3:#e6f2fb;
+  --ink:#081d2b; --ink2:#29485d; --ink3:#3e5a70; --line:#c9dfef; --line2:#dcebf7;
+  --primary:#0369a1; --primary2:#075985; --primary-soft:#dbeffd; --on-primary:#fff;
+  --accent:#0891b2; --good:#15803d; --good-soft:#dcfce7; --warn:#b45309; --warn-soft:#fef3c7;
+  --bad:#dc2626; --bad-soft:#fee2e2; --sel:#cdeafe; --sel-line:#38bdf8; --hover:#eef6fd;
+  --shadow:0 18px 50px rgba(2,80,130,.22),0 4px 14px rgba(2,80,130,.12);
+  --shadow-sm:0 2px 10px rgba(2,80,130,.10);
+  --r:14px; --r-sm:10px;
+}
+[data-theme="dark"]{
+  --bg:#081826; --bg2:#0a2033; --surface:#102a3f; --surface2:#0d2336; --surface3:#16344c;
+  --ink:#f4f9fd; --ink2:#d5e7f2; --ink3:#b5ccde; --line:#1f425c; --line2:#18364e;
+  --primary:#38bdf8; --primary2:#7dd3fc; --primary-soft:#123c57; --on-primary:#04263c;
+  --accent:#22d3ee; --good:#4ade80; --good-soft:#12351f; --warn:#fbbf24; --warn-soft:#3a2c07;
+  --bad:#f87171; --bad-soft:#3d1414; --sel:#14486b; --sel-line:#38bdf8; --hover:#143049;
+  --shadow:0 18px 50px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.4);
+  --shadow-sm:0 2px 10px rgba(0,0,0,.35);
+}
+html,body{height:100%}
+body{margin:0;font-family:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);font-size:15px;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:36px}
+input,select,textarea{font:inherit;color:var(--ink)}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+#app{height:100dvh;display:grid;grid-template-rows:auto auto 1fr auto;background:linear-gradient(180deg,var(--bg2),var(--bg) 180px)}
+/* ---------- top bar ---------- */
+.topbar{display:flex;align-items:center;gap:10px;padding:10px 14px 6px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:19px;letter-spacing:-.02em;padding-right:2px}
+.brand .mark{width:34px;height:34px;border-radius:10px;background:var(--primary);display:grid;place-items:center;box-shadow:var(--shadow-sm)}
+.brand small{display:block;font-size:10.5px;font-weight:700;color:var(--ink2);letter-spacing:.04em;text-transform:uppercase}
+.honest{font-size:12px;font-weight:600;color:var(--primary2);background:var(--primary-soft);border:1px solid var(--line);padding:5px 10px;border-radius:999px;white-space:nowrap}
+.searchbox{flex:1;min-width:170px;max-width:460px;margin-left:auto;display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:0 6px 0 14px;box-shadow:var(--shadow-sm)}
+.searchbox input{flex:1;border:0;background:none;outline:none;height:38px;min-width:0}
+.searchbox input::placeholder{color:var(--ink3)}
+.iconbtn{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--ink2);flex:none;position:relative}
+.iconbtn:hover{background:var(--hover);color:var(--ink)}
+.iconbtn.on{background:var(--primary-soft);color:var(--primary2)}
+.iconbtn .badge{position:absolute;top:2px;right:2px;background:var(--bad);color:#fff;font-size:10px;font-weight:800;min-width:16px;height:16px;border-radius:8px;display:grid;place-items:center;padding:0 4px}
+svg.ic{width:20px;height:20px;flex:none}
+svg.ic.sm{width:16px;height:16px}
+/* ---------- toolbar ---------- */
+.toolbar{display:flex;align-items:center;gap:4px;padding:4px 14px 10px;flex-wrap:wrap}
+.tbtn{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;font-weight:600;font-size:13.5px;color:var(--ink2);border:1px solid transparent}
+.tbtn:hover{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.tbtn.primary{background:var(--primary);color:var(--on-primary)}
+.tbtn.primary:hover{background:var(--primary2);color:var(--on-primary)}
+.tbtn:disabled{opacity:.38;cursor:default;background:none;border-color:transparent;color:var(--ink2)}
+.tbtn kbd{font-family:"JetBrains Mono",monospace;font-size:10px;background:var(--surface3);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;color:var(--ink2)}
+.tbtn.primary kbd{background:rgba(255,255,255,.22);border-color:transparent;color:inherit}
+.tsep{width:1px;height:24px;background:var(--line);margin:0 5px;flex:none}
+/* ---------- layout ---------- */
+main{display:grid;grid-template-columns:196px 1fr;min-height:0;padding:0 14px;gap:12px}
+main.with-insp{grid-template-columns:196px 1fr 248px}
+aside.sidebar{background:var(--surface);border:1px solid var(--line2);border-radius:var(--r);padding:12px 10px;overflow-y:auto;box-shadow:var(--shadow-sm)}
+.side-h{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin:10px 8px 6px}
+.side-h:first-child{margin-top:2px}
+.qitem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:var(--r-sm);font-weight:600;font-size:14px;color:var(--ink)}
+.qitem:hover{background:var(--hover)}
+.qitem.on{background:var(--primary-soft);color:var(--primary2)}
+.qitem .n{margin-left:auto;font-size:12px;color:var(--ink3);font-weight:700}
+.qitem.drop-ok{background:var(--good-soft);outline:2px dashed var(--good)}
+.disk{margin:8px;padding:12px;background:var(--surface2);border:1px solid var(--line2);border-radius:var(--r-sm)}
+.disk b{font-size:13.5px}
+.meter{height:8px;border-radius:6px;background:var(--surface3);overflow:hidden;margin:8px 0 6px}
+.meter i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--accent),var(--primary))}
+.disk span{font-size:12px;color:var(--ink2)}
+/* panes */
+.panes{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-height:0;min-width:0}
+.pane{background:var(--surface);border:1px solid var(--line2);border-radius:var(--r);display:flex;flex-direction:column;min-height:0;min-width:0;box-shadow:var(--shadow-sm);overflow:hidden}
+.pane.active{border-color:var(--sel-line);box-shadow:0 0 0 2px var(--sel),var(--shadow-sm)}
+.pane.drop-ok{outline:3px dashed var(--good);outline-offset:-6px}
+.tabs{display:flex;align-items:flex-end;gap:4px;padding:8px 10px 0;background:var(--surface2);border-bottom:1px solid var(--line2);overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{display:inline-flex;align-items:center;gap:7px;padding:7px 8px 7px 12px;border-radius:10px 10px 0 0;font-size:13.5px;font-weight:600;color:var(--ink2);background:transparent;border:1px solid transparent;border-bottom:0;white-space:nowrap;min-height:36px}
+.tab.on{background:var(--surface);color:var(--ink);border-color:var(--line2)}
+.tab .x{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:var(--ink3);min-height:22px}
+.tab .x:hover{background:var(--bad-soft);color:var(--bad)}
+.tab-add{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--ink2);flex:none}
+.tab-add:hover{background:var(--primary-soft);color:var(--primary2)}
+.pane-label{margin-left:auto;font-size:11px;font-weight:800;letter-spacing:.07em;color:var(--ink3);padding:0 4px 8px;white-space:nowrap}
+.pane.active .pane-label{color:var(--primary)}
+.pathbar{display:flex;align-items:center;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line2);flex-wrap:wrap}
+.navbtn{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--ink2);flex:none}
+.navbtn:hover:not(:disabled){background:var(--hover);color:var(--ink)}
+.navbtn:disabled{opacity:.3;cursor:default}
+.crumbs{display:flex;align-items:center;gap:1px;flex:1 1 150px;min-width:0;flex-wrap:wrap;background:var(--surface2);border:1px solid var(--line2);border-radius:16px;padding:3px 6px}
+.crumb{padding:4px 9px;border-radius:999px;font-weight:600;font-size:13.5px;white-space:nowrap;min-height:30px;color:var(--ink2)}
+.crumb:hover{background:var(--surface3);color:var(--ink)}
+.crumb.last{color:var(--ink);background:var(--surface);box-shadow:var(--shadow-sm)}
+.crumb-sep{color:var(--ink3);font-size:12px}
+.filter{display:flex;align-items:center;gap:6px;background:var(--surface2);border:1px solid var(--line2);border-radius:999px;padding:0 12px}
+.filter input{border:0;background:none;outline:none;height:34px;width:104px}
+.seg{display:flex;background:var(--surface3);border-radius:999px;padding:3px;flex:none}
+.seg button{padding:5px 12px;border-radius:999px;font-size:13px;font-weight:700;color:var(--ink2);min-height:30px;display:inline-flex;gap:6px;align-items:center}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-sm)}
+.archive-banner{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--warn-soft);color:var(--warn);font-size:13px;font-weight:600;border-bottom:1px solid var(--line2);flex-wrap:wrap}
+.archive-banner button{margin-left:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:5px 14px;font-weight:700;font-size:13px}
+.cols{display:grid;grid-template-columns:1fr 72px 96px 34px;gap:8px;padding:7px 14px;font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--ink3);border-bottom:1px solid var(--line2)}
+.cols button{text-align:left;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;min-height:24px;padding:2px 0}
+.cols button:hover{color:var(--primary)}
+.files{flex:1;overflow-y:auto;min-height:0;padding:6px}
+.files.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;align-content:start;padding:12px}
+.row{display:grid;grid-template-columns:1fr 72px 96px 34px;gap:8px;align-items:center;padding:7px 8px;border-radius:var(--r-sm);cursor:pointer;border:1px solid transparent;user-select:none}
+.row:hover{background:var(--hover)}
+.row.sel{background:var(--sel);border-color:var(--sel-line)}
+.row.drop-ok{background:var(--good-soft);outline:2px dashed var(--good)}
+.row .fname{display:flex;align-items:center;gap:11px;min-width:0;overflow:hidden;font-weight:600}
+.row .fname>span:last-child{flex:1;min-width:0}
+.row .fname .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .meta{color:var(--ink2);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .sub{display:block;font-size:12px;color:var(--ink3);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menubtn{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--ink3);opacity:.45}
+.row:hover .menubtn,.card:hover .menubtn,.menubtn:focus-visible{opacity:1}
+.menubtn:hover{background:var(--surface3);color:var(--ink)}
+@media(hover:none){.menubtn{opacity:.75}}
+.card{position:relative;border:1px solid var(--line2);border-radius:var(--r);padding:10px 8px 9px;text-align:center;cursor:pointer;background:var(--surface2);user-select:none}
+.card:hover{border-color:var(--line);background:var(--hover)}
+.card.sel{background:var(--sel);border-color:var(--sel-line)}
+.card.drop-ok{background:var(--good-soft);outline:2px dashed var(--good)}
+.card .thumb{height:74px;display:grid;place-items:center;margin-bottom:7px}
+.card .thumb svg{max-height:74px;border-radius:8px}
+.card .nm{font-weight:600;font-size:13px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.card .meta{font-size:11.5px;color:var(--ink3);margin-top:3px}
+.card .menubtn{position:absolute;top:4px;right:4px;background:var(--surface)}
+.badge-diff{position:absolute;top:6px;left:6px;background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn);font-size:10px;font-weight:800;border-radius:6px;padding:2px 6px}
+.row .badge-diff{position:static}
+.empty{padding:44px 20px;text-align:center;color:var(--ink3)}
+.empty b{display:block;color:var(--ink2);font-size:16px;margin-bottom:5px}
+.pane-foot{display:flex;gap:14px;align-items:center;padding:8px 14px;border-top:1px solid var(--line2);font-size:12.5px;color:var(--ink2);background:var(--surface2);flex-wrap:wrap}
+.pane-foot b{color:var(--ink)}
+.rename-inp{width:100%;border:2px solid var(--primary);border-radius:8px;padding:4px 8px;outline:none;background:var(--surface);font-weight:600}
+/* inspector */
+aside.insp{background:var(--surface);border:1px solid var(--line2);border-radius:var(--r);padding:16px;overflow-y:auto;box-shadow:var(--shadow-sm);min-height:0}
+.insp .bigthumb{height:168px;border-radius:var(--r);background:var(--surface2);border:1px solid var(--line2);display:grid;place-items:center;overflow:hidden;margin-bottom:13px}
+.insp .bigthumb svg{width:100%;height:100%}
+.insp h3{margin:0 0 3px;font-size:17px;word-break:break-word;line-height:1.3}
+.insp .kind{color:var(--ink2);font-size:13px;margin-bottom:13px}
+.kv{display:grid;grid-template-columns:92px 1fr;gap:7px 10px;font-size:13.5px;margin-bottom:15px}
+.kv dt{color:var(--ink3);font-weight:600}.kv dd{margin:0;font-weight:600;word-break:break-word}
+.insp-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.insp-actions .btn{padding:9px 6px;font-size:13px;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 16px;border-radius:999px;font-weight:700;font-size:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.btn.primary:hover{background:var(--primary2)}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.small{padding:6px 13px;font-size:13px;min-height:34px}
+/* status bar */
+.statusbar{display:flex;align-items:center;gap:16px;padding:8px 16px calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));font-size:12.5px;color:var(--ink2);flex-wrap:wrap}
+.statusbar b{color:var(--ink)}
+.statusbar .sp{flex:1}
+.statusbar button{color:var(--primary2);font-weight:700;min-height:30px;padding:2px 6px}
+.pane-switch{display:none}
+/* context menu */
+.ctx{position:fixed;z-index:90;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:6px;min-width:236px;max-width:min(92vw,300px)}
+.ctx button{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:8px 11px;border-radius:8px;font-weight:600;font-size:14px}
+.ctx button:hover:not(:disabled){background:var(--hover)}
+.ctx button:disabled{opacity:.38;cursor:default}
+.ctx button.danger{color:var(--bad)}
+.ctx button kbd{margin-left:auto;font-family:"JetBrains Mono",monospace;font-size:10.5px;color:var(--ink3)}
+.ctx hr{border:0;border-top:1px solid var(--line2);margin:5px 4px}
+/* modal */
+.scrim{position:fixed;inset:0;background:rgba(4,32,52,.48);backdrop-filter:blur(3px);z-index:80;display:grid;place-items:center;padding:16px}
+.modal{background:var(--surface);border-radius:20px;box-shadow:var(--shadow);width:min(680px,100%);max-height:min(88dvh,860px);display:flex;flex-direction:column;overflow:hidden}
+.modal.wide{width:min(880px,100%)}
+.modal-h{display:flex;align-items:center;gap:12px;padding:18px 22px 6px}
+.modal-h h2{margin:0;font-size:20px;letter-spacing:-.01em}
+.modal-h p{margin:3px 0 0;color:var(--ink2);font-size:13.5px}
+.modal-b{padding:14px 22px;overflow-y:auto;min-height:0}
+.modal-f{display:flex;gap:9px;justify-content:flex-end;padding:14px 22px 18px;border-top:1px solid var(--line2);flex-wrap:wrap;align-items:center}
+.modal-f .left{margin-right:auto;font-size:13px;color:var(--ink2)}
+.field{margin-bottom:13px}
+.field label{display:block;font-size:12.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--ink3);margin-bottom:6px}
+.field input[type=text],.field select,.field textarea{width:100%;border:1.5px solid var(--line);border-radius:var(--r-sm);padding:10px 13px;background:var(--surface2);outline:none}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--primary);background:var(--surface)}
+.frow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.frow3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.picklist{border:1px solid var(--line2);border-radius:var(--r);overflow:hidden}
+.pick{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:10px 13px;border-bottom:1px solid var(--line2);font-weight:600;background:var(--surface)}
+.pick:last-child{border-bottom:0}
+.pick:hover{background:var(--hover)}
+.pick .tick{width:24px;height:24px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;color:transparent;flex:none}
+.pick[aria-pressed="true"] .tick{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.pick .meta{margin-left:auto;color:var(--ink2);font-size:13px;white-space:nowrap}
+.pick .sub{display:block;font-size:12px;color:var(--ink3);font-weight:500}
+table.preview{width:100%;border-collapse:collapse;font-size:13.5px}
+table.preview th{text-align:left;color:var(--ink3);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;padding:6px 8px;border-bottom:1px solid var(--line)}
+table.preview td{padding:7px 8px;border-bottom:1px solid var(--line2);word-break:break-all}
+table.preview td.new{font-weight:700;color:var(--primary2)}
+table.preview tr.conflict td.new{color:var(--bad)}
+.tag{display:inline-block;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--good-soft);color:var(--good)}
+.tag.warn{background:var(--warn-soft);color:var(--warn)}
+.tag.info{background:var(--primary-soft);color:var(--primary2)}
+/* jobs */
+.jobs{position:fixed;right:16px;bottom:calc(52px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:70;width:min(420px,calc(100vw - 24px));background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+.jobs-h{display:flex;align-items:center;gap:10px;padding:13px 16px;background:var(--surface2);border-bottom:1px solid var(--line2)}
+.jobs-h b{font-size:15px}
+.job{padding:13px 16px;border-bottom:1px solid var(--line2)}
+.job:last-child{border-bottom:0}
+.job-top{display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px}
+.job-top .st{margin-left:auto;font-size:12px;font-weight:800}
+.job .cur{font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:3px 0 8px}
+.bar{height:9px;border-radius:6px;background:var(--surface3);overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--primary));border-radius:6px;transition:width .12s linear}
+.bar.verify i{background:repeating-linear-gradient(45deg,var(--good) 0 10px,#22c55e 10px 20px)}
+.job-stats{display:flex;gap:14px;font-size:12.5px;color:var(--ink2);margin-top:8px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.job-stats b{color:var(--primary2);font-size:14px}
+.job-btns{display:flex;gap:7px;margin-top:10px}
+/* toast */
+.toasts{position:fixed;left:16px;bottom:calc(52px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:95;display:flex;flex-direction:column;gap:8px;max-width:min(92vw,430px)}
+.toast{background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 16px;font-weight:600;font-size:14px;box-shadow:var(--shadow);display:flex;gap:12px;align-items:center;animation:tin .22s ease}
+[data-theme="dark"] .toast{background:#e6f3fc;color:#0d2b3e}
+.toast button{color:var(--sel-line);font-weight:800;min-height:30px;padding:2px 4px}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.toast{animation:none}.bar i{transition:none}}
+/* storage */
+.donut-wrap{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.legend{display:grid;gap:7px;font-size:14px;font-weight:600;flex:1;min-width:190px}
+.legend .li{display:flex;align-items:center;gap:9px}
+.legend .dot{width:12px;height:12px;border-radius:4px;flex:none}
+.legend .v{margin-left:auto;color:var(--ink2);font-variant-numeric:tabular-nums}
+.hbar{display:grid;grid-template-columns:150px 1fr 84px;gap:10px;align-items:center;padding:6px 0;font-size:13.5px;font-weight:600;width:100%;text-align:left;border-radius:8px}
+.hbar:hover{background:var(--hover)}
+.hbar .track{height:10px;background:var(--surface3);border-radius:6px;overflow:hidden}
+.hbar .track i{display:block;height:100%;background:var(--primary);border-radius:6px}
+.hbar .v{text-align:right;color:var(--ink2);font-variant-numeric:tabular-nums}
+.sec-h{font-size:13px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--ink3);margin:20px 0 9px}
+.sec-h:first-child{margin-top:0}
+/* pdf pages */
+.pages{display:flex;flex-wrap:wrap;gap:9px}
+.page-tile{width:74px;border:1.5px solid var(--line);border-radius:9px;background:var(--surface2);padding:8px 7px;text-align:center;font-size:11.5px;font-weight:700;color:var(--ink2);min-height:92px}
+.page-tile .lines{height:52px;border-radius:5px;background:var(--surface);border:1px solid var(--line2);margin-bottom:6px;position:relative;overflow:hidden}
+.page-tile .lines::before{content:"";position:absolute;left:8px;right:8px;top:9px;height:34px;background:repeating-linear-gradient(180deg,var(--line) 0 3px,transparent 3px 9px);border-radius:3px}
+.page-tile[aria-pressed="true"]{border-color:var(--primary);background:var(--primary-soft);color:var(--primary2)}
+/* preview */
+.preview-img{border-radius:var(--r);overflow:hidden;border:1px solid var(--line2);background:#000}
+.preview-img svg{display:block;width:100%;height:auto;transition:transform .25s ease}
+.preview-img.zoomed svg{transform:scale(1.7)}
+pre.code{background:#0b2233;color:#cdeafe;border-radius:var(--r);padding:16px;overflow:auto;font-family:"JetBrains Mono",monospace;font-size:13px;line-height:1.55;max-height:46dvh;margin:0;white-space:pre-wrap;word-break:break-word}
+.txtdoc{background:var(--surface2);border:1px solid var(--line2);border-radius:var(--r);padding:20px;line-height:1.65;white-space:pre-wrap;max-height:46dvh;overflow:auto}
+.hist-item{display:flex;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line2);align-items:flex-start}
+.hist-item .when{margin-left:auto;color:var(--ink3);font-size:12.5px;white-space:nowrap}
+.keys{display:grid;grid-template-columns:1fr auto;gap:9px 18px;font-size:14px;font-weight:600}
+.keys kbd{font-family:"JetBrains Mono",monospace;font-size:12px;background:var(--surface3);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:2px 8px;white-space:nowrap}
+/* responsive */
+@media(max-width:1240px){main.with-insp{grid-template-columns:190px 1fr}aside.insp{position:fixed;top:0;right:0;bottom:0;width:min(330px,92vw);z-index:75;border-radius:0;box-shadow:var(--shadow)}}
+@media(max-width:1500px){.tbtn kbd{display:none}.tbtn{padding:7px 9px}.tbtn.hide-mid{display:none}}
+@media(max-width:900px){
+  #app{height:auto;min-height:100dvh;grid-template-rows:auto auto auto auto}
+  .topbar{padding:8px 10px 2px;gap:6px}
+  #btn-redo,#btn-history,#btn-keys{display:none}
+  .toolbar{padding:2px 10px 8px;gap:2px}
+  .toolbar .tsep,.tbtn.hide-m{display:none}
+  main,main.with-insp{grid-template-columns:1fr;grid-template-rows:auto auto;padding:0 10px;gap:10px}
+  aside.sidebar{display:flex;flex-wrap:wrap;gap:4px;padding:8px;overflow:visible;align-items:center}
+  .side-h,.disk{display:none}
+  .qitem{width:auto;padding:6px 10px;font-size:13px;min-height:36px}
+  .qitem .n{display:none}
+  .panes{grid-template-columns:1fr;min-height:0}
+  .pane{display:none}
+  .pane.mobile-on{display:flex;height:620px}
+  .tabs{flex-wrap:wrap;overflow:visible}
+  .pane-label{display:none}
+  .filter input{width:72px}
+  .files.grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
+  .pane-switch{display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px}
+  .pane-switch button{padding:6px 16px;border-radius:999px;font-weight:800;font-size:13px;color:var(--ink2);min-height:34px}
+  .pane-switch button.on{background:var(--primary);color:var(--on-primary)}
+  .cols,.row{grid-template-columns:1fr 82px 34px}
+  .cols .c-date,.row .c-date{display:none}
+  .honest{display:none}
+  .tbtn{padding:7px 9px;font-size:13px}
+  .tbtn kbd{display:none}
+  .frow,.frow3{grid-template-columns:1fr}
+  .hbar{grid-template-columns:110px 1fr 74px}
+  .statusbar{gap:9px}
+  .statusbar .hide-m{display:none}
+}
+
+/* Kontrastrik filhantering, samma himmelsblå design. */
+.file-nav,.tools-nav{min-width:0}
+.tools-nav{border-top:1px solid var(--line);margin-top:14px;padding-top:8px}
+.qitem .n,.row .sub,.card .meta,.side-h,.cols,.kv dt,.ctx button kbd,.field label,.sec-h{color:var(--ink3)}
+.row .sub,.card .meta{font-weight:550}
+.searchbox input::placeholder,.filter input::placeholder{color:var(--ink3);opacity:1}
+.ctx{max-height:calc(100dvh - 16px);overflow-y:auto}
+@media (hover:hover) and (pointer:fine){
+  .menubtn{display:none}
+  .cols,.row{grid-template-columns:minmax(0,1fr) 76px 100px}
+  .cols>span:last-child{display:none}
+}
+@media(max-width:900px){
+  main,main.with-insp{grid-template-columns:1fr;grid-template-rows:auto auto auto}
+  aside.sidebar{display:contents}
+  .file-nav,.tools-nav{background:var(--surface);border:1px solid var(--line2);border-radius:var(--r);padding:8px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+  .file-nav{order:0}
+  .panes{order:1}
+  .tools-nav{order:2;margin:0;padding:10px 8px}
+  .file-nav .side-h:first-child,.tools-nav .side-h{display:block;width:100%;margin:2px 6px}
+}
+@media(max-width:900px) and (hover:hover) and (pointer:fine){.cols,.row{grid-template-columns:minmax(0,1fr) 83px}}
+
+/* Kombinerad design: Tydlig typografi och himmelsblå palett, kombinerat med en tätare arbetsyta. Kompakthet genom mellanrum, inte liten text. */
+:root{--r:10px;--r-sm:7px;--shadow:0 12px 34px rgba(2,80,130,.16),0 2px 8px rgba(2,80,130,.08)}
+body{font-size:14.5px}
+#app{background:linear-gradient(180deg,var(--bg2),var(--bg) 100px)}
+.topbar{padding:7px 12px 4px;gap:8px;min-height:48px}
+.brand{font-size:20px;gap:8px;letter-spacing:-.4px}
+.brand .mark{width:31px;height:31px;border-radius:8px}
+.brand small{font-size:9.5px;font-weight:750}
+.honest{font-size:11px;padding:3px 8px}
+.searchbox{max-width:440px;border-radius:8px;padding:0 5px 0 11px;gap:5px}
+.searchbox input{height:34px;font-size:13.5px}
+.iconbtn{width:34px;height:34px;border-radius:7px;min-height:34px}
+.toolbar{padding:4px 12px 7px;gap:4px}
+.tbtn{min-height:32px;padding:5px 9px;border-radius:7px;font-size:13.5px;font-weight:650}
+.tbtn.primary{border-radius:7px}
+.tsep{height:20px;margin:0 4px}
+main{grid-template-columns:186px minmax(0,1fr);padding:0 12px;gap:8px}
+main.with-insp{grid-template-columns:186px minmax(0,1fr) 238px}
+aside.sidebar{padding:9px 7px}
+.side-h{margin:8px 7px 4px;font-size:11px;font-weight:800}
+.qitem{padding:5px 8px;gap:8px;min-height:33px;font-size:13.7px;font-weight:650}
+.qitem .n{font-weight:600}
+.qitem svg.ic{width:18px;height:18px}
+.disk{margin:6px;padding:8px 9px;border-radius:7px}
+.disk b{font-size:13px;font-weight:700}
+.meter{height:6px;margin:6px 0 4px}
+.tools-nav{margin-top:10px;padding-top:5px}
+.panes{gap:8px}
+.pane{border-radius:10px}
+.tabs{gap:3px;padding:5px 7px 0}
+.tab{padding:5px 7px 5px 10px;min-height:31px;border-radius:7px 7px 0 0;font-size:13.5px}
+.tab-add{width:29px;height:29px;min-height:29px}
+.pane-label{padding-bottom:6px;font-size:10px;letter-spacing:.04em}
+.pathbar{padding:6px 7px;gap:3px}
+.navbtn{width:29px;height:29px;min-height:29px;border-radius:6px}
+.crumbs{font-size:13px}
+.crumb{min-height:29px;padding:4px 6px}
+.filter{padding:0 6px;border-radius:6px}
+.filter input{height:28px;font-size:13px;width:86px}
+.seg{padding:2px;border-radius:7px}
+.seg button{font-size:12.5px;padding:4px 7px;min-height:27px;border-radius:5px}
+.cols{padding:4px 10px;font-size:11px;font-weight:800}
+.files{padding:4px}
+.row{padding:4px 7px;gap:6px;border-radius:6px;min-height:42px}
+.row .fname{gap:8px;font-size:14px;font-weight:650}
+.row .fname .nm{line-height:1.24}
+.row .sub{font-size:12px;line-height:1.25;font-weight:550}
+.row .meta{font-size:12.5px;font-weight:550}
+.row .fname>span:first-child{width:29px!important;height:29px!important}
+.files.grid{grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:6px;padding:8px}
+.card{padding:8px 6px;border-radius:8px}
+.card .thumb{height:62px;margin-bottom:5px}
+.card .thumb svg{max-height:62px}
+.card .nm{font-size:13.2px;font-weight:650}
+.card .meta{font-size:11.5px;font-weight:550}
+.pane-foot{padding:6px 10px;gap:9px;font-size:12px}
+aside.insp{padding:12px}
+.insp .bigthumb{height:142px;margin-bottom:10px}
+.insp h3{font-size:16px;line-height:1.25}
+.insp .kind{font-weight:550;font-size:12.5px;margin-bottom:10px}
+.kv{grid-template-columns:74px 1fr;gap:6px 8px;font-size:12.8px}
+.insp-actions{gap:6px}
+.insp-actions .btn{padding:6px;font-size:12.5px;min-height:31px;border-radius:7px}
+.statusbar{padding:5px 12px calc(5px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));gap:11px;min-height:29px;font-size:11.8px}
+.statusbar button{min-height:25px}
+.ctx{padding:5px;min-width:215px;border-radius:9px}
+.ctx button{font-size:14px;padding:6px 10px;min-height:33px;gap:8px;font-weight:650}
+.ctx hr{margin:4px}
+.modal{border-radius:14px}
+.modal-h{padding:14px 18px 5px}
+.modal-b{padding:10px 18px}
+.modal-f{padding:10px 18px 14px}
+.btn{border-radius:7px}
+@media(min-width:1450px){main{grid-template-columns:198px minmax(0,1fr)}main.with-insp{grid-template-columns:198px minmax(0,1fr) 250px}}
+@media(max-width:1240px){main.with-insp{grid-template-columns:186px minmax(0,1fr)}aside.insp{width:min(310px,92vw)}}
+@media(max-width:900px){
+  main,main.with-insp{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;padding:0 8px}
+  .topbar{padding:6px 8px}
+  .toolbar{padding:3px 8px 6px}
+  .file-nav,.tools-nav{padding:6px}
+  .qitem{min-height:40px;padding:5px 8px}
+  .pane.mobile-on{height:min(64dvh,620px);min-height:420px}
+  .row{min-height:44px}
+  .navbtn,.iconbtn{min-height:36px;width:36px;height:36px}
+  .tbtn{min-height:38px}
+  .ctx button{min-height:42px}
+  .brand small{font-size:9.5px}
+}
+
+.pane-swap{margin-left:auto;border:1px solid var(--line);background:var(--surface);width:32px;height:32px;min-height:32px;color:var(--primary2)}
+.pane-swap:hover{background:var(--primary-soft)}
+.pane-swap svg{width:18px;height:18px}
+.hover-preview{position:fixed;z-index:65;width:min(264px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:12px;box-shadow:0 10px 30px #173a6435;pointer-events:none;color:var(--ink)}
+.hover-preview[hidden]{display:none}
+.hover-name{font-weight:750;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:3px}
+.hover-meta{font-size:11.5px;font-weight:550;color:var(--ink2);margin:4px 0}
+.hover-image{padding:6px;max-height:154px;height:154px;overflow:hidden;border-radius:7px;background:var(--surface2);display:grid;place-items:center}
+.hover-image svg{max-width:100%;max-height:140px}
+.hover-image>div{max-height:140px}
+.hover-text{height:auto;max-height:155px;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:7px;padding:8px;margin:9px 0;background:var(--surface2);color:var(--ink);font:12px/1.5 "JetBrains Mono",monospace}
+.setting-row{display:flex;align-items:center;gap:15px;justify-content:space-between;padding:15px 3px;border-bottom:1px solid var(--line)}
+.setting-row b{display:block;font-size:15px;color:var(--ink);margin-bottom:4px}
+.setting-row small{display:block;font-size:13px;color:var(--ink2);max-width:400px}
+.setting-row input{width:42px;height:24px;flex-shrink:0;appearance:none;background:var(--line);border-radius:20px;position:relative;cursor:pointer;transition:background .16s}
+.setting-row input:checked{background:var(--primary)}
+.setting-row input:before{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 5px #0003;transition:transform .16s}
+.setting-row input:checked:before{transform:translateX(18px)}
+@media(max-width:900px){.pane-swap{margin-left:auto;width:36px;height:36px;min-height:36px}}
+
+/* Dragbara avdelare. Samma gridspår för delaren och pilknappen. */
+main{--sidebar-size:186px;--inspector-size:238px;grid-template-columns:clamp(144px,var(--sidebar-size),30vw) 8px minmax(0,1fr);gap:0}
+main.with-insp{grid-template-columns:clamp(144px,var(--sidebar-size),30vw) 8px minmax(0,1fr) 8px clamp(180px,var(--inspector-size),26vw)}
+.panel-workspace{--left-panel:1fr;display:flex;flex-direction:column;min-width:0;min-height:0}
+.panelbar,.panes{display:grid;grid-template-columns:minmax(0,var(--left-panel)) 8px minmax(0,1fr);gap:0}
+.panelbar{height:30px;flex-shrink:0;align-items:center;margin-bottom:3px}
+.panelbar .pane-swap{grid-column:2;justify-self:center;align-self:center;margin:0;width:28px;height:26px;min-height:26px;z-index:2;box-shadow:var(--shadow-sm)}
+.panelbar .pane-swap svg{width:16px;height:16px}
+.panes{flex:1;min-height:0}
+.resize-handle{display:block;position:relative;cursor:col-resize;touch-action:none;user-select:none;align-self:stretch;min-width:8px;outline-offset:-1px}
+.resize-handle::after{content:'';position:absolute;left:calc(50% - 1px);width:2px;top:7px;bottom:7px;background:var(--line);border-radius:3px;transition:background .12s}
+.resize-handle:hover::after,.resize-handle:focus-visible::after,.resize-handle.dragging::after{background:var(--primary);width:3px;left:calc(50% - 1.5px)}
+.resize-handle.dragging{background:var(--primary-soft)}
+.panel-resizing,.panel-resizing *{cursor:col-resize!important;user-select:none!important}
+.inspector-handle{display:none}
+main.with-insp>.inspector-handle{display:block}
+@media(min-width:1450px){main{--sidebar-size:198px;--inspector-size:250px}}
+@media(max-width:1240px){main.with-insp{grid-template-columns:clamp(144px,var(--sidebar-size),30vw) 8px minmax(0,1fr)}main.with-insp>.inspector-handle{display:none}}
+@media(max-width:900px){
+  main,main.with-insp{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;gap:8px}
+  .panel-workspace{order:1}
+  .panelbar,.panes{grid-template-columns:minmax(0,1fr)}
+  .panelbar{height:30px}
+  .panelbar .pane-swap{grid-column:1}
+  .resize-handle,main.with-insp>.inspector-handle{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand"><span class="mark" id="brandmark"></span><span>FluxFiles<small>Designkoncept</small></span></div>
+    <span class="honest">Designkoncept · påhittade filer · ingen GitHub-koppling</span>
+    <div class="searchbox" id="searchbox"></div>
+    <button class="iconbtn" data-act="undo" id="btn-undo" title="Ångra (Ctrl+Z)" aria-label="Ångra"></button>
+    <button class="iconbtn" data-act="redo" id="btn-redo" title="Gör om (Ctrl+Y)" aria-label="Gör om"></button>
+    <button class="iconbtn" data-act="history" title="Historik" aria-label="Historik" id="btn-history"></button>
+    <button class="iconbtn" data-act="jobs-toggle" title="Kopieringskö" aria-label="Kopieringskö" id="btn-jobs"></button>
+    <button class="iconbtn" data-act="inspector" title="Detaljpanel" aria-label="Detaljpanel" id="btn-insp"></button>
+    <button class="iconbtn" data-act="theme" title="Mörkt / ljust tema" aria-label="Byt tema" id="btn-theme"></button>
+    <button class="iconbtn" data-act="settings" title="Inställningar" aria-label="Inställningar" id="btn-settings"></button>
+    <button class="iconbtn" data-act="shortcuts" title="Tangentbordsgenvägar (?)" aria-label="Tangentbordsgenvägar" id="btn-keys"></button>
+  </header>
+  <nav class="toolbar" id="toolbar" aria-label="Filåtgärder"></nav>
+  <main id="main">
+    <aside class="sidebar" id="sidebar" aria-label="Snabbåtkomst"></aside>
+    <div class="resize-handle side-handle" data-resize="sidebar" role="separator" aria-label="Ändra bredd på sidomenyn" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" tabindex="0" title="Dra för att ändra sidomenyns bredd"></div>
+    <div id="panel-workspace" class="panel-workspace">
+      <div class="panelbar"><button class="pane-swap iconbtn" id="swap-panes" data-act="swap-panes" title="Byt vänster och höger panel" aria-label="Byt vänster och höger panel"></button></div>
+      <section class="panes" id="panes"></section>
+    </div>
+    <div class="resize-handle inspector-handle" data-resize="inspector" role="separator" aria-label="Ändra bredd på detaljpanelen" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" tabindex="0" title="Dra för att ändra detaljpanelens bredd"></div>
+    <aside class="insp" id="inspector" aria-label="Detaljer" hidden></aside>
+  </main>
+  <footer class="statusbar" id="statusbar"></footer>
+</div>
+<div id="hover-preview" class="hover-preview" role="tooltip" hidden></div>
+<div id="overlay"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script>
+"use strict";
+/* ================= ikoner (inline SVG, inga emoji) ================= */
+const P={
+ swap:'M3 7l5-5v3h13v4H8v3L3 7Zm18 10-5 5v-3H3v-4h13v-3l5 5Z',
+ gear:'M19.4 15a8.6 8.6 0 0 0 .1-1l2-1.6-1.9-3.3-2.4 1a7 7 0 0 0-1.8-1L15 6.5h-3.8l-.4 2.6a7 7 0 0 0-1.8 1l-2.4-1-1.9 3.3 2 1.6a8.6 8.6 0 0 0 .1 1l-2.1 1.5 1.9 3.3 2.4-1a7 7 0 0 0 1.8 1l.4 2.7H15l.4-2.7a7 7 0 0 0 1.8-1l2.4 1 1.9-3.3-2.1-1.5ZM13.1 17.5a3.1 3.1 0 1 1 0-6.2 3.1 3.1 0 0 1 0 6.2Z',
+ folder:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+ file:'M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z',
+ search:'M11 4a7 7 0 1 0 4.4 12.5L21 22l1.5-1.5-5.6-5.6A7 7 0 0 0 11 4zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z',
+ copy:'M8 7h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm-3-4h11v2H5v11H3V5a2 2 0 0 1 2-2z',
+ cut:'M9.6 12.6 4 7a2.5 2.5 0 1 1 1.4-1.4l4.2 4.2L17 2.4A2.5 2.5 0 1 1 18.4 3.8l-7.4 7.4 7.4 7.4A2.5 2.5 0 1 1 17 20.2l-7.4-7.4-4.2 4.2A2.5 2.5 0 1 1 4 15.6z',
+ paste:'M9 2h6v2h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3zm1 2v2h4V4zM8 11h8v2H8zm0 4h5v2H8z',
+ rename:'M3 17.2V21h3.8L17.9 9.9l-3.8-3.8zm17.7-10.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8z',
+ trash:'M6 7h12l-1 14H7zm3-4h6l1 2h4v2H4V5h4zM9 10v8h2v-8zm4 0v8h2v-8z',
+ plus:'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z',
+ undo:'M9 5 3 11l6 6v-4h5a5 5 0 0 1 0 10h-3v2h3a7 7 0 0 0 0-14H9z',
+ redo:'m15 5 6 6-6 6v-4h-5a5 5 0 0 0 0 10h3v2h-3a7 7 0 0 1 0-14h5z',
+ history:'M12 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-2-4.9V10h2V4h-2v1.2A8.96 8.96 0 0 0 12 3zm-1 5h2v5l4 2-1 1.7-5-2.7z',
+ queue:'M4 6h16v2H4zm0 5h10v2H4zm0 5h13v2H4zm14-3 5 3-5 3z',
+ moon:'M20 14.5A8.5 8.5 0 0 1 9.5 4 9 9 0 1 0 20 14.5z',
+ sun:'M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-15 1.2 3h-2.4zm0 20-1.2-3h2.4zM2 12l3-1.2v2.4zm20 0-3 1.2V10.8zM4.9 4.9l2.8 1.4-1.7 1.7zm14.2 14.2-2.8-1.4 1.7-1.7zm0-14.2-1.1 3.1-1.7-1.7zm-14.2 14.2 1.1-3.1 1.7 1.7z',
+ keys:'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm2 3v2h2V9zm4 0v2h2V9zm4 0v2h2V9zm-8 4v2h10v-2z',
+ panel:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm11 2v12h4V6z',
+ grid:'M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z',
+ list:'M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z',
+ back:'m15 5-7 7 7 7 1.5-1.5L11 12l5.5-5.5z',
+ fwd:'m9 5 7 7-7 7-1.5-1.5L13 12 7.5 6.5z',
+ up:'M12 5l7 7-1.5 1.5L13 9v10h-2V9l-4.5 4.5L5 12z',
+ dots:'M12 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4z',
+ x:'m6 6 12 12M18 6 6 18',
+ check:'m5 13 4 4L19 7',
+ archive:'M4 3h16a1 1 0 0 1 1 1v4H3V4a1 1 0 0 1 1-1zm0 7h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zm6 3v2h4v-2z',
+ pdf:'M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm2 14.5c.8-2.6 2.6-4.5 5.2-5.6l.5 1.6c-2.1 1-3.5 2.4-4.2 4.4z',
+ image:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm4 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-3 9 5-6 3 3.5L16 12l3 6z',
+ video:'M4 5h13a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm6 4v6l5-3zm9-1 3-2v12l-3-2z',
+ music:'M9 18.5A2.5 2.5 0 1 1 6.5 16c.4 0 .8.1 1.1.3V4l11-2v12.5A2.5 2.5 0 1 1 16 12c.4 0 .8.1 1.1.3V5.4L9.6 6.8z',
+ doc:'M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm2 8h8v2H8zm0 4h8v2H8zm0 4h5v2H8z',
+ sheet:'M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm2 4v3h4V7zm6 0v3h4V7zM7 12v3h4v-3zm6 0v3h4v-3z',
+ code:'m8.5 6.5-5 5.5 5 5.5L7 19l-6.5-7L7 5zm7 0L17 5l6.5 7L17 19l-1.5-1.5 5-5.5z',
+ disc:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 6a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
+ app:'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm7 4-4 8h3l-1.5 4L15 10h-3.5z',
+ home:'m12 3 9 8h-3v9h-4v-6H10v6H6v-9H3z',
+ download:'M11 3h2v10l4-4 1.5 1.5L12 17l-6.5-6.5L7 9l4 4zM5 19h14v2H5z',
+ brief:'M9 6V5a3 3 0 0 1 3-3h0a3 3 0 0 1 3 3v1h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm2 0h2V5a1 1 0 0 0-2 0z',
+ shield:'M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5zm-1.2 14.2-3.5-3.5 1.4-1.4 2.1 2.1 4.5-4.5 1.4 1.4z',
+ dup:'M8 8h12v12H8zm-4-4h12v3H7v9H4z',
+ clean:'m14 3 7 7-9.5 9.5a2.1 2.1 0 0 1-3 0L4 15a2.1 2.1 0 0 1 0-3zm-9.6 12.4 3.2 3.2L5 21H2v-3z',
+ compare:'M7 4v13H4l4.5 4.5L13 17H10V4zm10 16V7h3l-4.5-4.5L11 7h3v13z',
+ pause:'M7 5h4v14H7zm6 0h4v14h-4z',
+ play:'M7 4l13 8-13 8z',
+ bolt:'M13 2 4 14h6l-1 8 9-12h-6z',
+ eye:'M12 5c5 0 9.3 3 11 7-1.7 4-6 7-11 7S2.7 16 1 12c1.7-4 6-7 11-7zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+ restore:'m9 5-6 6 6 6v-4h5a5 5 0 0 1 0 10h-3v2h3a7 7 0 0 0 0-14H9z',
+ extract:'M12 3v10l4-4 1.5 1.5L12 16l-5.5-5.5L8 9l4 4V3zM4 19h16v2H4z',
+ merge:'M8 3h7l5 5v13H8zm-4 4h3v13h11v3H4z',
+ split:'M8 3h7l5 5v13H8zM4 8h3v10H4z',
+ filter:'M4 5h16l-6 7v6l-4 2v-8z'
+};
+function ic(name,cls){return '<svg class="ic '+(cls||'')+'" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="'+P[name]+'"/></svg>'}
+function icStroke(name,cls){return '<svg class="ic '+(cls||'')+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="'+P[name]+'"/></svg>'}
+/* ================= påhittat filsystem (allt i minnet) ================= */
+const MB=1024*1024, GB=1024*MB, DAY=864e5, NOW=Date.now();
+let nodes=new Map(), parent=new Map(), nid=1000;
+function extOf(name){const i=name.lastIndexOf('.');return i>0?name.slice(i+1).toLowerCase():''}
+function mk(name,type,o){
+  o=o||{}; const id=o.id||('n'+(++nid));
+  const node={id,name,type,ext:type==='file'?extOf(name):'',size:o.size||0,
+    modified:NOW-(o.days||0)*DAY-(o.hours||0)*36e5,
+    children:o.children||[],hash:o.hash||null,pages:o.pages||0,hue:o.hue,h:o.h||0,
+    content:o.content||null,virtual:!!o.virtual};
+  nodes.set(id,node);
+  node.children.forEach(c=>parent.set(c,id));
+  return id;
+}
+function F(name,sizeMB,days,o){o=o||{};o.size=Math.round(sizeMB*MB);o.days=days;return mk(name,'file',o)}
+function DIR(name,children,o){o=o||{};o.children=children;return mk(name,'folder',o)}
+function ARC(name,children,sizeMB,days){return mk(name,'archive',{children,size:Math.round(sizeMB*MB),days})}
+function seedFS(){
+  nodes=new Map();parent=new Map();nid=1000;
+  const txt=(t)=>t;
+  /* Dokument */
+  const dokument=DIR('Dokument',[
+    F('Rapport Q4.pdf',12.4,1,{pages:12,hash:'a91f-rapport',id:'rapport'}),
+    F('Budget 2027.xlsx',0.84,2,{hash:'b22c-budget'}),
+    F('Presentation – FluxFiles.pdf',8.1,3,{pages:24,hash:'c31d-pres'}),
+    F('Avtal – signerat.pdf',1.9,9,{pages:4,hash:'d44e-avtal'}),
+    F('Projektplan.docx',0.42,4),
+    F('Anteckningar – möte.txt',0.012,0,{hours:3,content:txt('Möte 30 dec\n\n- FluxFiles ska kännas snabb direkt: första 30 sekunderna avgör.\n- Dubbla paneler med flikar, minimala klick.\n- Kopieringskö med ärlig hastighet i MB/s och verifiering.\n- PDF: slå ihop, dela, extrahera sidor.\n- Lagringsanalys med säkra förslag – aldrig radera viktiga filer.\n\nNästa: testa på mobil och svag laptop.')}),
+    F('CV – Exempel.pdf',0.36,21,{pages:2}),
+    F('Faktura 2026-118.pdf',0.22,14,{pages:1}),
+    F('Resplan – sportlov.pdf',2.6,6,{pages:6}),
+    F('Lösenord – påminnelse.txt',0.004,40,{content:txt('Inga riktiga lösenord här – det här är en påhittad fil i designkonceptet.\nRiktiga lösenord hör hemma i en lösenordshanterare, aldrig i klartext.')}),
+  ],{id:'dokument',days:1});
+  /* Bilder */
+  const img=(name,mb,days,hue,hash)=>F(name,mb,days,{hue,hash});
+  const semester=DIR('Semester 2026',[
+    img('strand-solnedgang.jpg',6.8,150,28),img('hamnen-kvall.jpg',5.9,150,215),
+    img('berg-utsikt.jpg',7.4,149,160),img('gamla-stan.jpg',5.1,149,36),
+    img('bat-tur.jpg',6.2,148,195),img('middag-utomhus.jpg',4.7,148,18),
+  ],{days:148});
+  const bilder=DIR('Bilder',[
+    img('semester-01.jpg',7.9,152,205,'e55a-sem01'),
+    img('katt-exempel.jpg',4.3,2,42),
+    img('solnedgang-stad.jpg',8.6,12,16),
+    img('familjefoto.jpg',9.2,30,120),
+    img('elbil-laddning.jpg',5.4,5,210),
+    img('kontoret.jpg',3.8,18,190),
+    img('skarmbild-fel.png',1.1,1,260),
+    img('logotyp-utkast.png',0.64,7,200),
+    semester,
+  ],{id:'bilder',days:2});
+  /* Nedladdningar */
+  const betaArc=ARC('FluxFiles-beta.zip',[
+    F('FluxFiles.exe',48,1,{virtual:true}),
+    F('Läs mig.txt',0.01,1,{virtual:true,content:txt('FluxFiles beta\n\nSnabb filhanterare med dubbla paneler, kopieringskö och PDF-verktyg.\nDen här filen ligger inuti ett arkiv som du bläddrar i som en vanlig mapp.')}),
+    DIR('assets',[F('ikoner.svg',0.3,1,{virtual:true}),F('tema-skyblue.json',0.02,1,{virtual:true})],{virtual:true}),
+    F('CHANGELOG.md',0.05,1,{virtual:true,content:txt('# Ändringar\n\n- Kopieringskö med paus och verifiering\n- Batch-omdöpning med förhandsvisning\n- Dubblettdetektering')}),
+  ],38.5,1);
+  const drivArc=ARC('drivrutiner-2026.zip',[
+    F('nätverk.inf',0.2,200,{virtual:true}),F('grafik-setup.exe',310,200,{virtual:true}),F('ljud.inf',0.1,200,{virtual:true}),
+  ],298,200);
+  const nedladdningar=DIR('Nedladdningar',[
+    betaArc,
+    F('ubuntu-24.04-desktop.iso',5890,16),
+    F('semester-01 (1).jpg',7.9,150,{hue:205,hash:'e55a-sem01'}),
+    F('faktura-el-december.pdf',0.31,4,{pages:2}),
+    F('gammal-installerare.exe',246,243),
+    F('video-redigerare-setup.exe',812,190),
+    drivArc,
+    F('biljetter-tag.pdf',0.48,8,{pages:3}),
+  ],{id:'nedladdningar',days:1});
+  /* Projekt */
+  const river=DIR('river-glide-3d',[
+    F('index.html',0.09,2,{content:txt('<!doctype html>\n<html lang="sv">\n<head><title>River Glide 3D</title></head>\n<body>\n  <canvas id="game"></canvas>\n  <!-- Första 30 sekunderna ska fånga spelaren direkt -->\n</body>\n</html>')}),
+    F('game.js',2.4,2,{content:txt('// River Glide 3D – spelmotor\nconst SPEED = 42;\nfunction loop(t){ update(t); render(); requestAnimationFrame(loop); }\nrequestAnimationFrame(loop);')}),
+    F('README.md',0.03,5,{content:txt('# River Glide 3D\n\nFlyg genom dalgången, undvik klipporna, samla ringar.\nEngelska som standard, svenska valbart.')}),
+    DIR('assets',[F('textur-vatten.png',14.2,9,{hue:200}),F('textur-klippa.png',11.6,9,{hue:30}),F('musik-tema.mp3',6.1,12)],{days:9}),
+  ],{days:2});
+  const flux=DIR('fluxfiles',[
+    DIR('src',[
+      F('main.rs',0.18,1,{content:txt('fn main() {\n    // FluxFiles kärna: parallell kopiering, kö, verifiering\n    fluxfiles::run();\n}')}),
+      F('copy_engine.rs',0.42,1,{content:txt('// Adaptiv kopieringsmotor\n// Många filer parallellt, stora buffertar, ärlig MB/s.\npub fn copy_job(files: &[PathBuf]) -> JobId { todo!() }')}),
+      F('archive.rs',0.31,3),F('pdf_tools.rs',0.27,3),
+    ],{days:1}),
+    F('README.md',0.04,1,{content:txt('# FluxFiles\n\nKomplett filhanterare: dubbla paneler, arkiv som mappar,\nkopieringskö med verifiering, PDF-verktyg och lagringsanalys.')}),
+    F('Rapport Q4 (kopia).pdf',12.4,1,{pages:12,hash:'a91f-rapport'}),
+    F('Budget 2027 kopia.xlsx',0.84,2,{hash:'b22c-budget'}),
+  ],{days:1});
+  const backup=ARC('backup-projekt-2026.zip',[
+    DIR('river-glide-3d',[F('game.js',2.1,60,{virtual:true}),F('index.html',0.08,60,{virtual:true})],{virtual:true}),
+    DIR('fluxfiles',[F('main.rs',0.15,60,{virtual:true})],{virtual:true}),
+    F('anteckningar-2026.txt',0.06,60,{virtual:true,content:txt('Årssammanfattning 2026 – påhittad backupfil.')}),
+  ],1240,60);
+  const projekt=DIR('Projekt',[river,flux,backup,
+    F('idéer-2027.txt',0.02,0,{hours:6,content:txt('Idéer 2027\n\n- FluxFiles: visa hastigheten ärligt, i realtid.\n- Övningsprojekt: enkel filorganisation.\n- River Glide: fler banor, samma flyt.')}),
+  ],{id:'projekt',days:1});
+  /* Musik & Video */
+  const musik=DIR('Musik',[
+    F('spellista-traning.mp3',9.4,20),F('jazz-kvall.mp3',12.8,44),
+    F('podcast-avsnitt-42.mp3',38.5,6),F('klassiskt-piano.flac',96,80),
+  ],{id:'musik',days:6});
+  const video=DIR('Video',[
+    F('semesterfilm-2026.mp4',2860,148),F('skarminspelning-demo.mp4',412,3),
+    F('katt-exempel-leker.mp4',186,9),F('nyarsfyrverkeri.mp4',640,0,{hours:5}),
+  ],{id:'video',days:0});
+  /* System (cache/temp för lagringsanalys) */
+  const system=DIR('System',[
+    DIR('Cache',[
+      F('webb-cache-01.tmp',420,12),F('webb-cache-02.tmp',386,12),
+      F('miniatyrer.db',214,4),F('shader-cache.bin',512,25),
+    ],{days:4}),
+    DIR('Temp',[
+      F('install-temp-8841.tmp',640,30),F('utdrag-temp.tmp',288,18),F('logg-gammal.log',96,52),
+    ],{days:18}),
+  ],{id:'system',days:4});
+  const hem=DIR('Hem',[
+    dokument,bilder,nedladdningar,projekt,musik,video,system,
+    F('Välkommen till FluxFiles.txt',0.01,0,{hours:1,content:txt('Välkommen till FluxFiles – designkoncept!\n\nAllt här är påhittade filer. Inget lämnar webbläsaren och det finns ingen GitHub-koppling.\n\nProva:\n- Dra filer mellan panelerna (Alt = flytta i stället för kopiera)\n- F5 kopierar till andra panelen, F6 flyttar – följ hastigheten i kopieringskön\n- Dubbelklicka på FluxFiles-beta.zip och bläddra i arkivet som en mapp\n- Markera flera PDF:er och öppna PDF-verktyg för att slå ihop dem\n- Lagringsanalys hittar dubbletter, cache och gamla nedladdningar\n- Ctrl+Z ångrar allt, även rensningar\n\nTryck ? för alla tangentbordsgenvägar.')}),
+    F('Att göra.txt',0.008,0,{hours:2,content:txt('Att göra\n\n[ ] Testa FluxFiles på mobilen\n[ ] Rensa Nedladdningar\n[ ] Slå ihop rapport-PDF:erna\n[x] Fira nyår')}),
+    F('familjefoto-nyar.jpg',8.9,0,{hours:7,hue:265}),
+  ],{id:'hem',days:0});
+  const trash=DIR('Papperskorgen',[
+    F('gammal-rapport-2025.pdf',6.2,34,{pages:9}),
+    F('skarmbild-gammal.png',2.3,20,{hue:0}),
+    F('utkast-slutversion-FINAL2.docx',0.5,15),
+  ],{id:'trash',days:15});
+  DIR('Den här datorn',[hem,trash],{id:'root'});
+}
+seedFS();
+/* ================= hjälpare ================= */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const node=id=>nodes.get(id);
+const isFolderLike=n=>n&&(n.type==='folder'||n.type==='archive');
+function fmtSize(b){
+  if(b<1024)return b+' B';
+  const u=['KB','MB','GB','TB'];let v=b/1024,i=0;
+  while(v>=1024&&i<3){v/=1024;i++}
+  return v.toLocaleString('sv-SE',{maximumFractionDigits:v>=100?0:v>=10?1:2})+' '+u[i];
+}
+function fmtDate(ts){
+  const d=new Date(ts),today=new Date();today.setHours(0,0,0,0);
+  const day=new Date(d);day.setHours(0,0,0,0);
+  const diff=Math.round((today-day)/DAY);
+  const time=d.toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'});
+  if(diff===0)return 'Idag '+time;
+  if(diff===1)return 'Igår '+time;
+  if(diff<7)return d.toLocaleDateString('sv-SE',{weekday:'short'})+' '+time;
+  return d.toLocaleDateString('sv-SE',{year:'numeric',month:'short',day:'numeric'});
+}
+function totalSize(id){
+  const n=node(id);if(!n)return 0;
+  if(n.type==='file')return n.size;
+  if(n.type==='archive')return n.size;
+  return n.children.reduce((s,c)=>s+totalSize(c),0);
+}
+function countFiles(id){
+  const n=node(id);if(!n)return 0;
+  if(n.type==='file')return 1;
+  return n.children.reduce((s,c)=>s+countFiles(c),0);
+}
+function pathOf(id){const p=[];let cur=id;while(cur){p.unshift(cur);cur=parent.get(cur)}return p}
+function pathStr(id){return pathOf(id).map(i=>node(i).name).join('  ›  ')}
+function isDescendant(id,ancestor){let cur=id;while(cur){if(cur===ancestor)return true;cur=parent.get(cur)}return false}
+function inArchive(id){let cur=parent.get(id);while(cur){if(node(cur).type==='archive')return true;cur=parent.get(cur)}return false}
+function hashOf(n){
+  if(n.hash)return n.hash;
+  let h=0;const s=n.name+n.size;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;
+  return h.toString(16).padStart(8,'0').slice(0,4)+'-'+h.toString(16).slice(-4);
+}
+function kindOf(n){
+  if(n.type==='folder')return 'Mapp';
+  if(n.type==='archive')return 'Arkiv ('+(extOf(n.name)||'zip').toUpperCase()+')';
+  const m={pdf:'PDF-dokument',jpg:'Bild',jpeg:'Bild',png:'Bild',gif:'Bild',webp:'Bild',svg:'Vektorbild',
+    mp4:'Video',mov:'Video',mp3:'Ljud',flac:'Ljud',xlsx:'Kalkylark',docx:'Dokument',txt:'Textfil',
+    md:'Markdown',iso:'Diskavbildning',exe:'Program',zip:'Arkiv',js:'JavaScript',rs:'Rust-kod',
+    html:'Webbsida',json:'JSON',log:'Loggfil',tmp:'Temporär fil',db:'Databas',bin:'Binärfil',inf:'Drivrutin'};
+  return m[n.ext]||(n.ext?n.ext.toUpperCase()+'-fil':'Fil');
+}
+function catOf(n){
+  if(n.type==='archive')return 'Arkiv';
+  if(['jpg','jpeg','png','gif','webp','svg'].includes(n.ext))return 'Bilder';
+  if(['mp4','mov','mkv'].includes(n.ext))return 'Video';
+  if(['mp3','flac','wav'].includes(n.ext))return 'Musik';
+  if(['pdf','docx','xlsx','txt','md'].includes(n.ext))return 'Dokument';
+  if(['zip','7z','rar'].includes(n.ext))return 'Arkiv';
+  if(['exe','iso','msi'].includes(n.ext))return 'Program & avbildningar';
+  return 'Övrigt';
+}
+function allFiles(rootId,includeTrash){
+  const out=[];(function walk(id){
+    const n=node(id);if(!n)return;
+    if(id==='trash'&&!includeTrash)return;
+    if(n.type==='file'||n.type==='archive')out.push(n);
+    else n.children.forEach(walk);
+  })(rootId||'hem');
+  return out;
+}
+function cloneSubtree(id){
+  const n=node(id);
+  const copy={...n,id:'n'+(++nid),children:[],virtual:false};
+  nodes.set(copy.id,copy);
+  copy.children=n.children.map(c=>{const cid=cloneSubtree(c);parent.set(cid,copy.id);return cid});
+  return copy.id;
+}
+function detach(id){
+  const p=parent.get(id);
+  if(p){const pn=node(p);pn.children=pn.children.filter(c=>c!==id)}
+  parent.delete(id);
+}
+function uniqueName(destId,name){
+  const taken=new Set(node(destId).children.map(c=>node(c).name.toLowerCase()));
+  if(!taken.has(name.toLowerCase()))return name;
+  const i=name.lastIndexOf('.'),base=i>0?name.slice(0,i):name,ext=i>0?name.slice(i):'';
+  let k=2;while(taken.has((base+' ('+k+')'+ext).toLowerCase()))k++;
+  return base+' ('+k+')'+ext;
+}
+/* ================= tillstånd ================= */
+function newTab(pathId){return{path:pathOf(pathId),sel:[],back:[],fwd:[],filter:'',sort:{key:'name',dir:1},anchor:null}}
+const state={
+  panes:[
+    {tabs:[newTab('dokument'),newTab('hem')],active:0,view:'list'},
+    {tabs:[newTab('bilder'),newTab('nedladdningar')],active:0,view:'grid'},
+  ],
+  activePane:0, mobilePane:0,
+  clipboard:null, // {mode:'copy'|'cut',ids:[]}
+  undoStack:[], redoStack:[], history:[],
+  jobs:[], jobsOpen:false,
+  inspector:window.innerWidth>1240,
+  renaming:null, compareMarks:null,
+  theme:'light',
+  hoverPreview:readHoverPreference(),
+};
+state.panes[0].tabs[0].sel=['rapport'];
+const tab=(pi)=>state.panes[pi==null?state.activePane:pi].tabs[state.panes[pi==null?state.activePane:pi].active];
+const curDir=(pi)=>{const t=tab(pi);return t.path[t.path.length-1]};
+const selIds=(pi)=>tab(pi).sel.filter(id=>node(id));
+function logHist(icon,text){state.history.unshift({icon,text,when:Date.now()})}
+function snapshot(label){
+  state.undoStack.push({label,data:JSON.stringify({nodes:[...nodes.entries()],parent:[...parent.entries()],nid})});
+  if(state.undoStack.length>40)state.undoStack.shift();
+  state.redoStack=[];
+}
+function restore(data){
+  const o=JSON.parse(data);
+  nodes=new Map(o.nodes);parent=new Map(o.parent);nid=o.nid;
+  state.panes.forEach(p=>p.tabs.forEach(t=>{
+    t.path=t.path.filter(id=>node(id));
+    if(!t.path.length)t.path=['root','hem'];
+    t.sel=t.sel.filter(id=>node(id));
+  }));
+  state.renaming=null;state.compareMarks=null;
+}
+function doUndo(){
+  const u=state.undoStack.pop();if(!u){toast('Inget att ångra');return}
+  state.redoStack.push({label:u.label,data:JSON.stringify({nodes:[...nodes.entries()],parent:[...parent.entries()],nid})});
+  restore(u.data);logHist('undo','Ångrade: '+u.label);renderAll();toast('Ångrat: '+u.label);
+}
+function doRedo(){
+  const r=state.redoStack.pop();if(!r){toast('Inget att göra om');return}
+  state.undoStack.push({label:r.label,data:JSON.stringify({nodes:[...nodes.entries()],parent:[...parent.entries()],nid})});
+  restore(r.data);logHist('redo','Gjorde om: '+r.label);renderAll();toast('Gjort om: '+r.label);
+}
+/* ================= filikoner & bildscener ================= */
+const EXT_STYLE={
+  pdf:['pdf','#dc2626','#fee2e2'],jpg:['image','#0284c7','#dbeffd'],jpeg:['image','#0284c7','#dbeffd'],
+  png:['image','#0891b2','#cffafe'],svg:['image','#7c3aed','#ede9fe'],gif:['image','#0284c7','#dbeffd'],
+  mp4:['video','#7c3aed','#ede9fe'],mov:['video','#7c3aed','#ede9fe'],
+  mp3:['music','#db2777','#fce7f3'],flac:['music','#db2777','#fce7f3'],
+  xlsx:['sheet','#15803d','#dcfce7'],docx:['doc','#2563eb','#dbeafe'],
+  txt:['doc','#64748b','#e2e8f0'],md:['doc','#475569','#e2e8f0'],log:['doc','#94a3b8','#f1f5f9'],
+  iso:['disc','#b45309','#fef3c7'],exe:['app','#0369a1','#e0f2fe'],
+  js:['code','#ca8a04','#fef9c3'],rs:['code','#c2410c','#ffedd5'],html:['code','#ea580c','#ffedd5'],
+  json:['code','#0891b2','#cffafe'],zip:['archive','#b45309','#fef3c7'],
+  tmp:['file','#94a3b8','#f1f5f9'],db:['file','#0f766e','#ccfbf1'],bin:['file','#64748b','#e2e8f0'],
+};
+function sceneSVG(n,w,h){
+  const hue=n.hue==null?205:n.hue;
+  let seed=0;for(const c of n.name)seed=(seed*17+c.charCodeAt(0))%997;
+  const sunX=18+(seed%60), sunY=16+(seed%22), m1=38+(seed%18), m2=52+(seed%14);
+  const id='g'+n.id.replace(/[^a-z0-9]/gi,'')+w;
+  return '<svg viewBox="0 0 100 75" width="'+w+'" height="'+h+'" role="img" aria-label="Förhandsvisning av '+esc(n.name)+'">'
+    +'<defs><linearGradient id="'+id+'" x1="0" y1="0" x2="0" y2="1">'
+    +'<stop offset="0" stop-color="hsl('+hue+',85%,72%)"/><stop offset="1" stop-color="hsl('+((hue+40)%360)+',80%,88%)"/></linearGradient></defs>'
+    +'<rect width="100" height="75" fill="url(#'+id+')"/>'
+    +'<circle cx="'+sunX+'" cy="'+sunY+'" r="8" fill="hsl(45,100%,72%)"/>'
+    +'<polygon points="0,75 30,'+m1+' 55,75" fill="hsl('+hue+',45%,42%)"/>'
+    +'<polygon points="35,75 68,'+m2+' 100,75" fill="hsl('+hue+',50%,32%)"/>'
+    +'<rect y="66" width="100" height="9" fill="hsl('+hue+',60%,55%)" opacity=".65"/></svg>';
+}
+function fileIcon(n,size){
+  size=size||34;
+  if(n.type==='folder')return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4.2L11.4 6H19a2 2 0 0 1 2 2v1H3z" fill="#f59e0b"/><path d="M3 8h18l-1.6 10.2A2 2 0 0 1 17.4 20H6a2 2 0 0 1-2-1.8z" fill="#fbbf24"/></svg>';
+  if(n.type==='archive')return '<span style="display:inline-grid;place-items:center;width:'+size+'px;height:'+size+'px;border-radius:9px;background:#fef3c7;color:#b45309">'+ic('archive')+'</span>';
+  if(['jpg','jpeg','png','gif','webp'].includes(n.ext))return '<span style="display:inline-block;border-radius:8px;overflow:hidden;line-height:0;box-shadow:var(--shadow-sm)">'+sceneSVG(n,Math.round(size*1.35),size)+'</span>';
+  const st=EXT_STYLE[n.ext]||['file','#64748b','#e2e8f0'];
+  return '<span style="display:inline-grid;place-items:center;width:'+size+'px;height:'+size+'px;border-radius:9px;background:'+st[2]+';color:'+st[1]+'">'+ic(st[0])+'</span>';
+}
+function bigPreview(n){
+  if(['jpg','jpeg','png','gif','webp'].includes(n.ext))return sceneSVG(n,520,390);
+  if(n.type==='folder'||n.type==='archive'){
+    const kids=n.children.slice(0,6).map(c=>fileIcon(node(c),40)).join('');
+    return '<div style="text-align:center;padding:18px"><div style="display:flex;justify-content:center">'+fileIcon(n,84)+'</div>'
+      +'<div style="display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap">'+kids+'</div></div>';
+  }
+  if(n.ext==='pdf'){
+    return '<svg viewBox="0 0 200 150" role="img" aria-label="PDF-förhandsvisning"><rect x="55" y="8" width="90" height="134" rx="7" fill="#fff" stroke="#c9dfef"/>'
+      +'<rect x="55" y="8" width="90" height="26" rx="7" fill="#dc2626"/><text x="100" y="27" text-anchor="middle" fill="#fff" font-size="14" font-weight="800" font-family="Figtree,sans-serif">PDF</text>'
+      +Array.from({length:7},(_,i)=>'<rect x="68" y="'+(48+i*12)+'" width="'+(64-(i%3)*13)+'" height="5" rx="2.5" fill="#cbd5e1"/>').join('')
+      +'<text x="100" y="137" text-anchor="middle" fill="#64748b" font-size="11" font-family="Figtree,sans-serif">'+n.pages+' sidor</text></svg>';
+  }
+  if(n.ext==='mp4'||n.ext==='mov'){
+    const hue=n.hue||262;
+    return '<svg viewBox="0 0 200 150" role="img" aria-label="Videoförhandsvisning"><rect width="200" height="150" fill="hsl('+hue+',45%,16%)"/>'
+      +'<polygon points="0,150 60,70 120,150" fill="hsl('+hue+',40%,28%)"/><polygon points="80,150 145,55 200,150" fill="hsl('+hue+',45%,22%)"/>'
+      +'<circle cx="100" cy="75" r="25" fill="rgba(255,255,255,.92)"/><polygon points="92,62 114,75 92,88" fill="#7c3aed"/></svg>';
+  }
+  return '<div style="display:grid;place-items:center;height:100%">'+fileIcon(n,92)+'</div>';
+}
+function readHoverPreference(){
+  try{return localStorage.getItem('fluxfiles-design-hover')!=='off'}catch{return true}
+}
+function setHoverPreference(enabled){
+  state.hoverPreview=!!enabled;
+  try{localStorage.setItem('fluxfiles-design-hover',enabled?'on':'off')}catch{}
+  cancelHoverPreview();
+}
+let hoverTimer=null,hoverRow=null,hoverPoint=null;
+function cancelHoverPreview(){
+  if(hoverTimer!==null){clearTimeout(hoverTimer);hoverTimer=null}
+  hoverRow=null;hoverPoint=null;
+  const popup=document.getElementById('hover-preview');
+  if(popup){popup.hidden=true;popup.innerHTML=''}
+}
+function positionHoverPreview(popup,point){
+  const gap=16,margin=8,w=popup.offsetWidth,h=popup.offsetHeight;
+  const x=point.x+w+gap<=innerWidth-margin?point.x+gap:point.x-w-gap;
+  const y=point.y+h+gap<=innerHeight-margin?point.y+gap:point.y-h-gap;
+  popup.style.left=Math.max(margin,Math.min(x,innerWidth-w-margin))+'px';
+  popup.style.top=Math.max(margin,Math.min(y,innerHeight-h-margin))+'px';
+}
+function showHoverPreview(row,point){
+  if(!state.hoverPreview||hoverRow!==row||!row.isConnected||$('#overlay').innerHTML||document.querySelector('.ctx'))return;
+  const n=node(row.dataset.file);if(!n)return;
+  const popup=document.getElementById('hover-preview');
+  const snippet=n.content!=null?'<pre class="hover-text">'+esc(String(n.content).slice(0,600))+'</pre>':'<div class="hover-image">'+bigPreview(n)+'</div>';
+  popup.innerHTML='<div class="hover-name">'+esc(n.name)+'</div><div class="hover-meta">'+esc(kindOf(n))+' · '+fmtSize(totalSize(n.id))+'</div>'+snippet+'<div class="hover-meta">Förhandsvisning · fiktivt innehåll</div>';
+  popup.hidden=false;positionHoverPreview(popup,point);
+}
+function startHoverPreview(row,point){
+  if(!state.hoverPreview||hoverRow===row)return;
+  cancelHoverPreview();hoverRow=row;hoverPoint=point;
+  hoverTimer=setTimeout(()=>{hoverTimer=null;showHoverPreview(row,hoverPoint||point)},650);
+}
+function swapPanels(){
+  const scrolls=[0,1].map(pi=>{const el=document.querySelector('[data-files="'+pi+'"]');return el?el.scrollTop:0});
+  cancelHoverPreview();
+  [state.panes[0],state.panes[1]]=[state.panes[1],state.panes[0]];
+  state.activePane=1-state.activePane;state.mobilePane=1-state.mobilePane;
+  state.renaming=null;
+  renderAll();
+  [0,1].forEach(pi=>{const el=document.querySelector('[data-files="'+pi+'"]');if(el)el.scrollTop=scrolls[1-pi]});
+}
+function settingsDialog(){
+  openModal(modalHead('Inställningar','Utseende och förhandsvisning')
+    +'<div class="modal-b"><label class="setting-row"><span><b>Förhandsvisa vid hovring</b><small>Visa en förhandsvisning när muspekaren stannar på en fil en kort stund.</small></span><input id="hover-setting" type="checkbox" role="switch" '+(state.hoverPreview?'checked':'')+'></label></div>'
+    +'<div class="modal-f"><button class="btn primary" data-act="close-modal">Klart</button></div>',{label:'Inställningar'});
+  const setting=$('#hover-setting');setting.addEventListener('change',()=>setHoverPreference(setting.checked));
+}
+
+/* ================= rendering ================= */
+const QUICK=[
+  ['hem','Hem','home'],['dokument','Dokument','doc'],['bilder','Bilder','image'],
+  ['nedladdningar','Nedladdningar','download'],['projekt','Projekt','brief'],
+  ['musik','Musik','music'],['video','Video','video'],['trash','Papperskorgen','trash'],
+];
+function renderSidebar(){
+  const cur=curDir();
+  let h='<div class="file-nav"><div class="side-h">Filhantering</div>';
+  QUICK.forEach(([id,label,icon])=>{
+    if(!node(id))return;
+    const on=cur===id||isDescendant(cur,id)&&id!=='hem'&&id!=='trash';
+    h+='<button class="qitem'+(on?' on':'')+'" data-act="goto" data-arg="'+id+'" data-drop="'+id+'">'+ic(icon)+esc(label)
+      +'<span class="n">'+countFiles(id)+'</span></button>';
+  });
+  const usedGB=344,totalGB=512;
+  h+='<div class="side-h">Lagring</div><div class="disk"><b>Den här datorn (C:)</b>'
+    +'<div class="meter"><i style="width:'+Math.round(usedGB/totalGB*100)+'%"></i></div>'
+    +'<span>'+(totalGB-usedGB)+' av '+totalGB+' GB ledigt</span></div></div>';
+  h+='<div class="tools-nav"><div class="side-h">Verktyg</div>'
+    +'<button class="qitem" data-act="pdf-tools">'+ic('pdf')+'PDF-verktyg</button>'
+    +'<button class="qitem" data-act="duplicates">'+ic('dup')+'Dubbletter<span class="n" id="dup-count"></span></button>'
+    +'<button class="qitem" data-act="storage">'+ic('clean')+'Lagringsanalys</button>'
+    +'<button class="qitem" data-act="compare">'+ic('compare')+'Jämför paneler</button>'
+    +'<button class="qitem" data-act="search-open">'+ic('search')+'Avancerad sökning</button>'
+    +'<button class="qitem" data-act="history">'+ic('history')+'Historik & ångra</button></div>';
+  $('#sidebar').innerHTML=h;
+  const dc=$('#dup-count');if(dc){const g=dupGroups();dc.textContent=g.length?String(g.length):''}
+}
+function sortedChildren(pi){
+  const t=tab(pi),dir=node(curDir(pi));
+  let kids=dir.children.map(id=>node(id)).filter(Boolean);
+  if(t.filter){const q=t.filter.toLowerCase();kids=kids.filter(n=>n.name.toLowerCase().includes(q))}
+  const {key,dir:d}=t.sort;
+  kids.sort((a,b)=>{
+    const fa=isFolderLike(a)?0:1,fb=isFolderLike(b)?0:1;
+    if(fa!==fb)return fa-fb;
+    let r=0;
+    if(key==='name')r=a.name.localeCompare(b.name,'sv');
+    else if(key==='size')r=totalSize(a.id)-totalSize(b.id);
+    else if(key==='date')r=a.modified-b.modified;
+    else if(key==='type')r=kindOf(a).localeCompare(kindOf(b),'sv');
+    return r*d;
+  });
+  return kids;
+}
+function paneHTML(pi){
+  const p=state.panes[pi],t=tab(pi),dir=node(curDir(pi));
+  const kids=sortedChildren(pi);
+  const sel=t.sel;
+  let h='<div class="tabs" role="tablist">';
+  p.tabs.forEach((tb,i)=>{
+    const d=node(tb.path[tb.path.length-1]);
+    h+='<button class="tab'+(i===p.active?' on':'')+'" data-act="tab" data-pane="'+pi+'" data-arg="'+i+'" role="tab" aria-selected="'+(i===p.active)+'">'
+      +ic(d&&d.type==='archive'?'archive':'folder','sm')+esc(d?d.name:'?')
+      +(p.tabs.length>1?'<span class="x" data-act="tab-close" data-pane="'+pi+'" data-arg="'+i+'" title="Stäng flik">'+icStroke('x','sm')+'</span>':'')
+      +'</button>';
+  });
+  h+='<button class="tab-add" data-act="tab-new" data-pane="'+pi+'" title="Ny flik (Ctrl+T)" aria-label="Ny flik">'+ic('plus')+'</button>'
+    +'<span class="pane-label">PANEL '+(pi===0?'A':'B')+(state.activePane===pi?' · AKTIV':'')+'</span></div>';
+  h+='<div class="pathbar">'
+    +'<button class="navbtn" data-act="back" data-pane="'+pi+'" '+(t.back.length?'':'disabled')+' title="Bakåt" aria-label="Bakåt">'+ic('back')+'</button>'
+    +'<button class="navbtn" data-act="fwd" data-pane="'+pi+'" '+(t.fwd.length?'':'disabled')+' title="Framåt" aria-label="Framåt">'+ic('fwd')+'</button>'
+    +'<button class="navbtn" data-act="up" data-pane="'+pi+'" '+(t.path.length>1?'':'disabled')+' title="Upp en nivå (Backspace)" aria-label="Upp en nivå">'+ic('up')+'</button>'
+    +'<nav class="crumbs" aria-label="Sökväg">';
+  t.path.forEach((id,i)=>{
+    const n=node(id);if(!n||id==='root')return;
+    if(i>1)h+='<span class="crumb-sep">›</span>';
+    h+='<button class="crumb'+(i===t.path.length-1?' last':'')+'" data-act="crumb" data-pane="'+pi+'" data-arg="'+i+'" data-drop="'+id+'">'+esc(n.name)+'</button>';
+  });
+  h+='</nav>'
+    +'<label class="filter">'+ic('search','sm')+'<input type="text" placeholder="Filtrera…" value="'+esc(t.filter)+'" data-filter="'+pi+'" aria-label="Filtrera i mappen"></label>'
+    +'<div class="seg" role="group" aria-label="Visningsläge">'
+    +'<button data-act="view" data-pane="'+pi+'" data-arg="list" class="'+(p.view==='list'?'on':'')+'" title="Listvy">'+ic('list','sm')+'Lista</button>'
+    +'<button data-act="view" data-pane="'+pi+'" data-arg="grid" class="'+(p.view==='grid'?'on':'')+'" title="Rutnätsvy">'+ic('grid','sm')+'Rutnät</button>'
+    +'</div></div>';
+  if(dir.type==='archive'){
+    h+='<div class="archive-banner">'+ic('archive')+'<span>Du bläddrar i arkivet <b>'+esc(dir.name)+'</b> som en mapp. Innehållet är skrivskyddat – kopiera ut eller extrahera för att ändra.</span>'
+      +'<button data-act="extract" data-pane="'+pi+'">Extrahera allt</button></div>';
+  }
+  if(p.view==='list'){
+    const arrow=k=>t.sort.key===k?(t.sort.dir>0?' ↑':' ↓'):'';
+    h+='<div class="cols"><button data-act="sort" data-pane="'+pi+'" data-arg="name">Namn'+arrow('name')+'</button>'
+      +'<button data-act="sort" data-pane="'+pi+'" data-arg="size">Storlek'+arrow('size')+'</button>'
+      +'<button class="c-date" data-act="sort" data-pane="'+pi+'" data-arg="date">Ändrad'+arrow('date')+'</button><span></span></div>';
+  }
+  h+='<div class="files'+(p.view==='grid'?' grid':'')+'" data-files="'+pi+'">';
+  if(!kids.length){
+    h+='<div class="empty" style="grid-column:1/-1"><b>'+(t.filter?'Inga träffar för ”'+esc(t.filter)+'”':'Mappen är tom')+'</b>'
+      +(t.filter?'Rensa filtret för att se allt.':'Dra filer hit från andra panelen, eller skapa en ny mapp.')+'</div>';
+  }
+  kids.forEach(n=>{
+    const isSel=sel.includes(n.id);
+    const diff=state.compareMarks&&state.compareMarks.has(n.id);
+    const renaming=state.renaming===n.id;
+    const nameHTML=renaming
+      ?'<input class="rename-inp" data-rename="'+n.id+'" value="'+esc(n.name)+'" aria-label="Nytt namn">'
+      :esc(n.name);
+    const meta=isFolderLike(n)
+      ?(n.type==='archive'?fmtSize(n.size):n.children.length+' objekt')
+      :fmtSize(n.size);
+    const sub=n.type==='archive'?'Arkiv · '+countFiles(n.id)+' filer'
+      :n.type==='folder'?fmtSize(totalSize(n.id))+' totalt'
+      :kindOf(n)+(n.pages?' · '+n.pages+(n.pages===1?' sida':' sidor'):'');
+    if(p.view==='list'){
+      h+='<div class="row'+(isSel?' sel':'')+'" data-file="'+n.id+'" data-pane="'+pi+'" draggable="true" tabindex="0" role="button" aria-pressed="'+isSel+'" aria-label="'+esc(n.name)+'">'
+        +'<span class="fname">'+fileIcon(n,34)+'<span style="min-width:0"><span class="nm">'+nameHTML+'</span><span class="sub">'+esc(sub)+(diff?' · <span class="badge-diff">skiljer sig</span>':'')+'</span></span></span>'
+        +'<span class="meta">'+meta+'</span><span class="meta c-date">'+fmtDate(n.modified)+'</span>'
+        +'<button class="menubtn" data-act="menu" data-pane="'+pi+'" data-arg="'+n.id+'" aria-label="Åtgärder för '+esc(n.name)+'">'+ic('dots')+'</button></div>';
+    }else{
+      const thumb=(['jpg','jpeg','png','gif','webp'].includes(n.ext))
+        ?sceneSVG(n,132,74)
+        :(n.ext==='pdf'||n.ext==='mp4'||n.ext==='mov'?'<span style="display:block;width:110px">'+bigPreview(n)+'</span>':fileIcon(n,58));
+      h+='<div class="card'+(isSel?' sel':'')+'" data-file="'+n.id+'" data-pane="'+pi+'" draggable="true" tabindex="0" role="button" aria-pressed="'+isSel+'" aria-label="'+esc(n.name)+'">'
+        +(diff?'<span class="badge-diff">skiljer sig</span>':'')
+        +'<button class="menubtn" data-act="menu" data-pane="'+pi+'" data-arg="'+n.id+'" aria-label="Åtgärder för '+esc(n.name)+'">'+ic('dots')+'</button>'
+        +'<div class="thumb">'+thumb+'</div><div class="nm">'+nameHTML+'</div>'
+        +'<div class="meta">'+esc(meta)+' · '+fmtDate(n.modified)+'</div></div>';
+    }
+  });
+  h+='</div>';
+  const selNodes=sel.map(id=>node(id)).filter(Boolean);
+  const selSize=selNodes.reduce((s,n)=>s+totalSize(n.id),0);
+  h+='<div class="pane-foot"><span><b>'+kids.length+'</b> objekt</span>'
+    +(selNodes.length?'<span><b>'+selNodes.length+'</b> '+(selNodes.length===1?'markerad':'markerade')+' · <b>'+fmtSize(selSize)+'</b></span>':'<span>Inget markerat</span>')
+    +'<span style="margin-left:auto">'+esc(pathStr(curDir(pi)))+'</span></div>';
+  return h;
+}
+function renderPanes(){
+  cancelHoverPreview();
+  const wrap=$('#panes');
+  const scrolls=[0,1].map(pi=>{const el=wrap.querySelector('[data-files="'+pi+'"]');return el?el.scrollTop:0});
+  wrap.innerHTML=[0,1].map(pi=>'<div class="pane'+(state.activePane===pi?' active':'')+(state.mobilePane===pi?' mobile-on':'')+'" data-panebox="'+pi+'">'+paneHTML(pi)+'</div>').join('<div class="resize-handle pane-handle" data-resize="panes" role="separator" aria-label="Ändra bredd på vänster och höger filpanel" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" tabindex="0" title="Dra för att ändra panelernas bredd"></div>');
+  syncResizeARIA();
+  [0,1].forEach(pi=>{const el=wrap.querySelector('[data-files="'+pi+'"]');if(el)el.scrollTop=scrolls[pi]});
+  if(state.renaming){
+    const inp=wrap.querySelector('[data-rename]');
+    if(inp){inp.focus();const v=inp.value,i=v.lastIndexOf('.');inp.setSelectionRange(0,i>0?i:v.length)}
+  }
+}
+function renderToolbar(){
+  const btn=(act,icon,label,kbd,opts)=>{
+    opts=opts||{};
+    return '<button class="tbtn'+(opts.primary?' primary':'')+(opts.hideM?' hide-m':'')+(opts.hideMid?' hide-mid':'')+'" data-act="'+act+'" '+(opts.disabled?'disabled':'')+' title="'+(opts.title||label)+'">'
+      +ic(icon,'sm')+label+(kbd?'<kbd>'+kbd+'</kbd>':'')+'</button>';
+  };
+  $('#toolbar').innerHTML=
+    '<span class="pane-switch" role="group" aria-label="Välj panel">'
+    +'<button data-act="mobile-pane" data-arg="0" class="'+(state.mobilePane===0?'on':'')+'">Panel A</button>'
+    +'<button data-act="mobile-pane" data-arg="1" class="'+(state.mobilePane===1?'on':'')+'">Panel B</button></span>'
+    +btn('new-folder','folder','Ny mapp','Ctrl+N',{primary:true})
+    +btn('new-file','doc','Ny fil','',{hideM:true});
+}
+function renderInspector(){
+  const el=$('#inspector'),main=$('#main');
+  el.hidden=!state.inspector;
+  main.classList.toggle('with-insp',state.inspector);
+  $('#btn-insp').classList.toggle('on',state.inspector);
+  if(!state.inspector)return;
+  const sel=selIds().map(id=>node(id));
+  if(sel.length===1){
+    const n=sel[0];
+    el.innerHTML='<div class="bigthumb">'+bigPreview(n)+'</div><h3>'+esc(n.name)+'</h3>'
+      +'<div class="kind">'+esc(kindOf(n))+(inArchive(n.id)?' · i arkiv (skrivskyddad)':'')+'</div>'
+      +'<dl class="kv">'
+      +'<dt>Storlek</dt><dd>'+fmtSize(totalSize(n.id))+'</dd>'
+      +(isFolderLike(n)?'<dt>Innehåll</dt><dd>'+countFiles(n.id)+' filer</dd>':'')
+      +(n.pages?'<dt>Sidor</dt><dd>'+n.pages+'</dd>':'')
+      +'<dt>Ändrad</dt><dd>'+fmtDate(n.modified)+'</dd>'
+      +'<dt>Plats</dt><dd>'+esc(pathStr(parent.get(n.id)||'hem'))+'</dd>'
+      +(n.type==='file'?'<dt>Hash</dt><dd style="font-family:JetBrains Mono,monospace;font-size:12.5px">'+hashOf(n)+'</dd>':'')
+      +'</dl><div class="insp-actions">'
+      +'<button class="btn primary" data-act="open-sel">'+ic('eye','sm')+'Öppna</button>'
+      +(n.ext==='pdf'?'<button class="btn" data-act="pdf-tools" style="grid-column:1/-1">'+ic('pdf','sm')+'Öppna i PDF-verktyg</button>':'')
+      +(n.type==='archive'?'<button class="btn" data-act="extract" style="grid-column:1/-1">'+ic('extract','sm')+'Extrahera till andra panelen</button>':'')
+      +'</div>';
+  }else if(sel.length>1){
+    const size=sel.reduce((s,n)=>s+totalSize(n.id),0);
+    el.innerHTML='<div class="bigthumb"><div style="text-align:center"><div style="font-size:44px;font-weight:800;color:var(--primary)">'+sel.length+'</div><div style="color:var(--ink2);font-weight:700">objekt markerade</div></div></div>'
+      +'<h3>'+sel.length+' objekt</h3><div class="kind">Totalt '+fmtSize(size)+'</div>'
+      +'<div class="insp-actions">'
+      +'<button class="btn" data-act="compress">'+ic('archive','sm')+'Komprimera</button>'
+      +'<p style="grid-column:1/-1;font-size:12px;color:var(--ink2);margin:2px">Högerklicka för fler filåtgärder.</p></div>';
+  }else{
+    const dir=node(curDir());
+    el.innerHTML='<div class="bigthumb">'+bigPreview(dir)+'</div><h3>'+esc(dir.name)+'</h3>'
+      +'<div class="kind">'+esc(kindOf(dir))+' · '+countFiles(dir.id)+' filer · '+fmtSize(totalSize(dir.id))+'</div>'
+      +'<dl class="kv"><dt>Plats</dt><dd>'+esc(pathStr(dir.id))+'</dd>'
+      +'<dt>Ändrad</dt><dd>'+fmtDate(dir.modified)+'</dd></dl>'
+      +'<p style="color:var(--ink2);font-size:13.5px;line-height:1.55;margin:0 0 14px">Markera en fil för detaljer. Högerklicka för att kopiera och klistra in på målpanelen. Dubbelklicka på ett arkiv för att bläddra i det.</p>'
+      +'<div class="insp-actions"><button class="btn" data-act="storage">'+ic('clean','sm')+'Lagringsanalys</button>'
+      +'<button class="btn" data-act="shortcuts">'+ic('keys','sm')+'Genvägar</button></div>';
+  }
+}
+function renderStatus(){
+  const sel=selIds();
+  const running=state.jobs.filter(j=>j.status==='running'||j.status==='verifying').length;
+  const queued=state.jobs.filter(j=>j.status==='queued').length;
+  $('#statusbar').innerHTML=
+    '<span>Panel <b>'+(state.activePane===0?'A':'B')+'</b> · '+esc(node(curDir()).name)+'</span>'
+    +'<span>'+(sel.length?'<b>'+sel.length+'</b> '+(sel.length===1?'markerad':'markerade'):'Inget markerat')+'</span>'
+    +(state.clipboard?'<span>'+(state.clipboard.mode==='cut'?'Klipp ut':'Kopierat')+': <b>'+state.clipboard.ids.length+'</b> objekt</span>':'')
+    +'<span class="sp"></span>'
+    +(running||queued?'<button data-act="jobs-toggle">'+ic('bolt','sm')+' '+(running?'Kopierar…':'')+(queued?' '+queued+' i kö':'')+'</button>':'')
+    +'<span class="hide-m">Designkoncept · påhittade filer · ingen GitHub-koppling</span>'
+    +'<button data-act="shortcuts">? Genvägar</button>';
+  const jb=$('#btn-jobs');
+  const active=running+queued;
+  jb.innerHTML=ic('queue')+(active?'<span class="badge">'+active+'</span>':'');
+  $('#btn-undo').disabled=!state.undoStack.length;
+  $('#btn-undo').style.opacity=state.undoStack.length?1:.35;
+  $('#btn-redo').style.opacity=state.redoStack.length?1:.35;
+}
+function renderAll(){renderSidebar();renderToolbar();renderPanes();renderInspector();renderStatus();renderJobs()}
+/* ================= toast & modal ================= */
+function toast(msg,actionLabel,actionFn){
+  const box=$('#toasts'),el=document.createElement('div');
+  el.className='toast';el.innerHTML='<span>'+esc(msg)+'</span>';
+  if(actionLabel){
+    const b=document.createElement('button');b.textContent=actionLabel;
+    b.onclick=()=>{actionFn();el.remove()};el.appendChild(b);
+  }
+  box.appendChild(el);
+  setTimeout(()=>{el.style.opacity='0';setTimeout(()=>el.remove(),250)},actionLabel?7000:4200);
+}
+let modalCleanup=null;
+function openModal(html,opts){
+  cancelHoverPreview();
+  opts=opts||{};
+  closeModal();
+  const ov=$('#overlay');
+  ov.innerHTML='<div class="scrim" data-scrim><div class="modal'+(opts.wide?' wide':'')+'" role="dialog" aria-modal="true" aria-label="'+esc(opts.label||'Dialog')+'">'+html+'</div></div>';
+  const scrim=ov.querySelector('[data-scrim]');
+  scrim.addEventListener('mousedown',e=>{if(e.target===scrim)closeModal()});
+  const first=ov.querySelector('input,select,textarea,button.btn.primary,button');
+  if(first&&opts.focus!==false)setTimeout(()=>first.focus(),30);
+  modalCleanup=opts.onClose||null;
+}
+function closeModal(){$('#overlay').innerHTML='';if(modalCleanup){const f=modalCleanup;modalCleanup=null;f()}}
+function modalHead(title,sub){
+  return '<div class="modal-h"><div style="flex:1"><h2>'+esc(title)+'</h2>'+(sub?'<p>'+esc(sub)+'</p>':'')+'</div>'
+    +'<button class="iconbtn" data-act="close-modal" aria-label="Stäng">'+icStroke('x')+'</button></div>';
+}
+function promptDialog(title,label,initial,okLabel,onOk){
+  openModal(modalHead(title)+'<div class="modal-b"><div class="field"><label for="prompt-inp">'+esc(label)+'</label>'
+    +'<input type="text" id="prompt-inp" value="'+esc(initial||'')+'"></div></div>'
+    +'<div class="modal-f"><button class="btn" data-act="close-modal">Avbryt</button>'
+    +'<button class="btn primary" id="prompt-ok">'+esc(okLabel||'OK')+'</button></div>',{label:title});
+  const inp=$('#prompt-inp');inp.focus();inp.select();
+  const go=()=>{const v=inp.value.trim();if(!v){inp.focus();return}closeModal();onOk(v)};
+  $('#prompt-ok').onclick=go;
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter')go()});
+}
+function confirmDialog(title,text,okLabel,onOk,danger){
+  openModal(modalHead(title)+'<div class="modal-b"><p style="margin:0;line-height:1.6;color:var(--ink2)">'+esc(text)+'</p></div>'
+    +'<div class="modal-f"><button class="btn" data-act="close-modal">Avbryt</button>'
+    +'<button class="btn '+(danger?'danger':'primary')+'" id="confirm-ok">'+esc(okLabel)+'</button></div>',{label:title});
+  $('#confirm-ok').onclick=()=>{closeModal();onOk()};
+}
+/* ================= navigation & markering ================= */
+function navigate(pi,pathIds,pushHist){
+  const t=tab(pi);
+  if(pushHist!==false){t.back.push(t.path.slice());t.fwd=[]}
+  t.path=pathIds.slice();t.sel=[];t.filter='';t.anchor=null;
+  state.activePane=pi;state.mobilePane=pi;state.compareMarks=null;
+  renderAll();
+}
+function gotoId(pi,id){navigate(pi,pathOf(id))}
+function openNode(pi,id){
+  const n=node(id);if(!n)return;
+  state.activePane=pi;state.mobilePane=pi;
+  if(isFolderLike(n)){gotoId(pi,id);return}
+  previewDialog(id);
+}
+function selectOnly(pi,id){const t=tab(pi);t.sel=[id];t.anchor=id;state.activePane=pi;renderAll()}
+function handleFileClick(e,pi,id){
+  const t=tab(pi);state.activePane=pi;state.mobilePane=pi;
+  if(state.renaming&&state.renaming!==id)commitRename();
+  if(e.ctrlKey||e.metaKey){
+    t.sel=t.sel.includes(id)?t.sel.filter(x=>x!==id):[...t.sel,id];t.anchor=id;
+  }else if(e.shiftKey&&t.anchor){
+    const kids=sortedChildren(pi).map(n=>n.id);
+    const a=kids.indexOf(t.anchor),b=kids.indexOf(id);
+    if(a>=0&&b>=0)t.sel=kids.slice(Math.min(a,b),Math.max(a,b)+1);
+    else t.sel=[id];
+  }else{t.sel=[id];t.anchor=id}
+  renderAll();
+}
+/* ================= filoperationer ================= */
+function guardArchive(ids){
+  if(ids.some(id=>inArchive(id))){toast('Innehållet i arkiv är skrivskyddat – kopiera ut filerna först.');return true}
+  return false;
+}
+function newFolder(){
+  const dest=curDir();
+  if(node(dest).type==='archive'){toast('Kan inte skapa mappar i ett arkiv.');return}
+  promptDialog('Ny mapp','Namn','Ny mapp','Skapa',name=>{
+    snapshot('Skapade mapp '+name);
+    const id=mk(uniqueName(dest,name),'folder',{});
+    parent.set(id,dest);node(dest).children.push(id);
+    logHist('folder','Skapade mappen '+node(id).name);
+    tab().sel=[id];renderAll();state.renaming=id;renderPanes();
+  });
+}
+function newFile(){
+  const dest=curDir();
+  if(node(dest).type==='archive'){toast('Kan inte skapa filer i ett arkiv.');return}
+  promptDialog('Ny fil','Filnamn (t.ex. anteckning.txt)','anteckning.txt','Skapa',name=>{
+    snapshot('Skapade fil '+name);
+    const id=mk(uniqueName(dest,name),'file',{size:0,content:name.endsWith('.txt')||name.endsWith('.md')?'':null});
+    parent.set(id,dest);node(dest).children.push(id);
+    logHist('doc','Skapade filen '+node(id).name);
+    tab().sel=[id];renderAll();toast('Filen '+node(id).name+' skapades');
+  });
+}
+function startRename(){
+  const sel=selIds();if(sel.length!==1)return;
+  if(guardArchive(sel))return;
+  state.renaming=sel[0];renderPanes();
+}
+function commitRename(){
+  const id=state.renaming;if(!id)return;
+  const inp=document.querySelector('[data-rename]');
+  state.renaming=null;
+  if(!inp){renderPanes();return}
+  const name=inp.value.trim(),n=node(id);
+  if(!name||name===n.name){renderAll();return}
+  const dest=parent.get(id);
+  snapshot('Döpte om '+n.name);
+  const old=n.name;
+  n.name=uniqueName(dest,name);n.ext=n.type==='file'?extOf(n.name):'';
+  n.modified=Date.now();
+  logHist('rename','Döpte om '+old+' → '+n.name);
+  renderAll();toast('Döpte om till '+n.name,'Ångra',doUndo);
+}
+function deleteSel(){
+  const sel=selIds();if(!sel.length)return;
+  if(guardArchive(sel))return;
+  const inTrash=sel.every(id=>parent.get(id)==='trash');
+  const names=sel.map(id=>node(id).name);
+  const doIt=()=>{
+    snapshot(inTrash?'Raderade permanent':'Flyttade till papperskorgen');
+    sel.forEach(id=>{
+      detach(id);
+      if(!inTrash){parent.set(id,'trash');node('trash').children.push(id)}
+      else{(function wipe(x){node(x).children.forEach(wipe);nodes.delete(x);parent.delete(x)})(id)}
+    });
+    tab().sel=[];
+    logHist('trash',(inTrash?'Raderade permanent: ':'Flyttade till papperskorgen: ')+names.join(', '));
+    renderAll();
+    toast(inTrash?'Raderat permanent':'Flyttat till papperskorgen ('+sel.length+')','Ångra',doUndo);
+  };
+  if(inTrash)confirmDialog('Radera permanent?','”'+names.join('”, ”')+'” raderas för alltid. Du kan ändå ångra direkt efteråt med Ctrl+Z.','Radera permanent',doIt,true);
+  else doIt();
+}
+function restoreSel(){
+  const sel=selIds();if(!sel.length)return;
+  snapshot('Återställde från papperskorgen');
+  sel.forEach(id=>{
+    detach(id);
+    const dest='hem';node(id).name=uniqueName(dest,node(id).name);
+    parent.set(id,dest);node(dest).children.push(id);
+  });
+  tab().sel=[];
+  logHist('restore','Återställde '+sel.length+' objekt till Hem');
+  renderAll();toast('Återställt till Hem','Ångra',doUndo);
+}
+function compressSel(){
+  const sel=selIds();if(!sel.length||guardArchive(sel))return;
+  const dest=curDir();
+  const base=sel.length===1?sel[0]&&node(sel[0]).name.replace(/\.[^.]+$/,''):'Arkiv';
+  promptDialog('Komprimera till ZIP','Arkivnamn',base+'.zip','Komprimera',name=>{
+    snapshot('Komprimerade till '+name);
+    const total=sel.reduce((s,id)=>s+totalSize(id),0);
+    const kids=sel.map(id=>cloneSubtree(id));
+    const arcId=mk(uniqueName(dest,name.endsWith('.zip')?name:name+'.zip'),'archive',
+      {children:kids,size:Math.round(total*0.62)});
+    kids.forEach(k=>{parent.set(k,arcId);node(k).virtual=true});
+    parent.set(arcId,dest);node(dest).children.push(arcId);
+    logHist('archive','Komprimerade '+sel.length+' objekt till '+node(arcId).name+' ('+fmtSize(total)+' → '+fmtSize(node(arcId).size)+')');
+    tab().sel=[arcId];renderAll();
+    toast('Arkiv skapat: '+node(arcId).name+' · '+fmtSize(total)+' → '+fmtSize(node(arcId).size),'Ångra',doUndo);
+  });
+}
+function extractArchive(arcId,destId){
+  const arc=node(arcId);if(!arc||arc.type!=='archive')return;
+  enqueueJob('Extraherar '+arc.name,arc.children.slice(),destId,'copy','Extraherade '+arc.name);
+}
+/* ================= kopieringskö ================= */
+let jobSeq=0;
+function enqueueJob(label,ids,destId,mode,histLabel){
+  ids=ids.filter(id=>node(id));
+  if(!ids.length){toast('Inget att kopiera');return}
+  if(!node(destId)||node(destId).type!=='folder'||inArchive(destId)){toast('Kan inte skriva in i ett arkiv eller skrivskyddad mapp.');return}
+  if(mode==='move'&&guardArchive(ids))return;
+  if(ids.some(id=>isDescendant(destId,id)&&isFolderLike(node(id)))){
+    toast('Kan inte kopiera en mapp in i sig själv.');return;
+  }
+  if(mode==='move'&&ids.every(id=>parent.get(id)===destId)){toast('Filerna ligger redan där.');return}
+  const total=Math.max(ids.reduce((s,id)=>s+totalSize(id),0),1);
+  const flat=[];
+  ids.forEach(id=>{(function walk(x){const n=node(x);if(n.type==='file'||n.type==='archive')flat.push(n);else n.children.forEach(walk)})(id)});
+  const job={id:++jobSeq,label,ids:ids.slice(),destId,mode,histLabel:histLabel||label,
+    total,done:0,speed:0,status:'queued',flat,startedAt:0,verifyUntil:0};
+  state.jobs.push(job);
+  state.jobsOpen=true;
+  logHist('queue','Köade: '+label+' ('+fmtSize(total)+')');
+  renderJobs();renderStatus();
+  pumpQueue();
+  return true;
+}
+function pumpQueue(){
+  if(state.jobs.some(j=>j.status==='running'||j.status==='verifying'||j.status==='paused'))return;
+  const next=state.jobs.find(j=>j.status==='queued');
+  if(next)startJob(next);
+}
+function startJob(job){
+  job.status='running';job.startedAt=performance.now();job.lastTick=performance.now();
+  job.rate=Math.min(Math.max(job.total/2.6,60*MB),940*MB);
+  renderJobs();renderStatus();
+}
+setInterval(()=>{
+  const job=state.jobs.find(j=>j.status==='running'||j.status==='verifying');
+  if(!job)return;
+  const now=performance.now();
+  if(job.status==='verifying'){
+    if(now>=job.verifyUntil)finishJob(job);
+    else renderJobs();
+    return;
+  }
+  const dt=(now-job.lastTick)/1000;job.lastTick=now;
+  job.rate*=0.9+Math.random()*0.2;
+  job.rate=Math.min(Math.max(job.rate,job.total/6),980*MB);
+  const inc=job.rate*dt;
+  job.done=Math.min(job.done+inc,job.total);
+  job.speed=job.speed?job.speed*0.65+(inc/Math.max(dt,0.001))*0.35:inc/Math.max(dt,0.001);
+  if(job.done>=job.total){
+    job.status='verifying';job.verifyUntil=now+650;job.speed=0;
+  }
+  renderJobs();
+},110);
+function finishJob(job){
+  job.status='done';job.done=job.total;
+  snapshot(job.histLabel);
+  const created=[];
+  job.ids.forEach(id=>{
+    const n=node(id);if(!n)return;
+    if(job.mode==='move'){
+      detach(id);
+      n.name=uniqueName(job.destId,n.name);
+      parent.set(id,job.destId);node(job.destId).children.push(id);
+      created.push(id);
+    }else{
+      const cid=cloneSubtree(id);
+      node(cid).name=uniqueName(job.destId,node(cid).name);
+      parent.set(cid,job.destId);node(job.destId).children.push(cid);
+      created.push(cid);
+    }
+  });
+  job.created=created;
+  const secs=((performance.now()-job.startedAt)/1000).toFixed(1).replace('.',',');
+  job.summary=fmtSize(job.total)+' på '+secs+' s · hash verifierad ✓';
+  logHist('check',job.histLabel+' – '+job.summary);
+  /* markera resultatet om målet syns i någon panel */
+  [0,1].forEach(pi=>{if(curDir(pi)===job.destId)tab(pi).sel=created.slice()});
+  renderAll();
+  toast(job.histLabel+' klar · '+job.summary,'Ångra',doUndo);
+  pumpQueue();
+}
+function jobAction(act,id){
+  const job=state.jobs.find(j=>j.id===id);if(!job)return;
+  if(act==='pause'&&job.status==='running'){job.status='paused';job.speed=0;logHist('pause','Pausade: '+job.label)}
+  else if(act==='resume'&&job.status==='paused'){job.status='running';job.lastTick=performance.now();logHist('play','Återupptog: '+job.label)}
+  else if(act==='cancel'){
+    if(job.status==='done')return;
+    job.status='cancelled';job.speed=0;
+    logHist('x','Avbröt: '+job.label+' vid '+Math.round(job.done/job.total*100)+' %');
+    toast('Avbrutet: '+job.label+' – inga filer ändrades');
+    pumpQueue();
+  }
+  renderJobs();renderStatus();
+}
+function renderJobs(){
+  let box=document.getElementById('jobs-panel');
+  const show=state.jobsOpen&&state.jobs.length;
+  if(!show){if(box)box.remove();return}
+  if(!box){box=document.createElement('section');box.id='jobs-panel';box.className='jobs';box.setAttribute('aria-label','Kopieringskö');document.body.appendChild(box)}
+  const active=state.jobs.filter(j=>['running','paused','queued','verifying'].includes(j.status)).length;
+  let h='<div class="jobs-h">'+ic('bolt')+'<b>Kopieringskö</b>'
+    +'<span style="color:var(--ink2);font-size:13px">'+(active?active+' aktiv'+(active>1?'a':''):'klar')+' · parallell motor · verifierar hash</span>'
+    +'<button class="iconbtn" style="margin-left:auto" data-act="jobs-close" aria-label="Dölj kön">'+icStroke('x')+'</button></div>';
+  state.jobs.slice(-4).forEach(job=>{
+    const pct=Math.min(100,Math.round(job.done/job.total*100));
+    const curFile=job.flat.length?job.flat[Math.min(job.flat.length-1,Math.floor(pct/100*job.flat.length))].name:'';
+    const eta=job.speed>0?Math.max(0,(job.total-job.done)/job.speed):0;
+    const stTxt={running:'Kopierar',paused:'Pausad',queued:'I kö',verifying:'Verifierar hash…',done:'Klar ✓',cancelled:'Avbruten'}[job.status];
+    const stCol=job.status==='done'?'var(--good)':job.status==='cancelled'?'var(--bad)':job.status==='paused'?'var(--warn)':'var(--primary2)';
+    h+='<div class="job"><div class="job-top">'+ic(job.mode==='move'?'cut':'copy','sm')+'<span>'+esc(job.label)+'</span>'
+      +'<span class="st" style="color:'+stCol+'">'+stTxt+'</span></div>'
+      +'<div class="cur">'+(job.status==='done'?esc(job.summary||''):job.status==='cancelled'?'Inga filer ändrades':esc(curFile)+' → '+esc(node(job.destId)?node(job.destId).name:''))+'</div>'
+      +'<div class="bar'+(job.status==='verifying'?' verify':'')+'"><i style="width:'+pct+'%"></i></div>'
+      +'<div class="job-stats"><span><b>'+(job.status==='running'?(job.speed/MB).toLocaleString('sv-SE',{maximumFractionDigits:0}):'0')+' MB/s</b></span>'
+      +'<span>'+fmtSize(job.done)+' av '+fmtSize(job.total)+'</span><span>'+pct+' %</span>'
+      +(job.status==='running'?'<span>~'+eta.toFixed(eta<10?1:0).replace('.',',')+' s kvar</span>':'')
+      +'<span>'+job.flat.length+' filer</span></div>';
+    if(['running','paused','queued'].includes(job.status)){
+      h+='<div class="job-btns">'
+        +(job.status==='running'?'<button class="btn small" data-act="job-pause" data-arg="'+job.id+'">'+ic('pause','sm')+'Pausa</button>':'')
+        +(job.status==='paused'?'<button class="btn small primary" data-act="job-resume" data-arg="'+job.id+'">'+ic('play','sm')+'Återuppta</button>':'')
+        +'<button class="btn small" data-act="job-cancel" data-arg="'+job.id+'">'+icStroke('x','sm')+'Avbryt</button></div>';
+    }
+    h+='</div>';
+  });
+  if(state.jobs.some(j=>j.status==='done'||j.status==='cancelled'))
+    h+='<div style="padding:10px 16px"><button class="btn small" data-act="jobs-clear">Rensa klara jobb</button></div>';
+  box.innerHTML=h;
+}
+/* ================= urklipp & paneloperationer ================= */
+function copyToOther(mode){
+  const sel=selIds();if(!sel.length){toast('Markera något först');return}
+  const dest=curDir(1-state.activePane);
+  const verb=mode==='move'?'Flyttar':'Kopierar';
+  enqueueJob(verb+' '+sel.length+' objekt till '+node(dest).name,sel,dest,mode,
+    (mode==='move'?'Flyttade ':'Kopierade ')+sel.length+' objekt till '+node(dest).name);
+}
+function setClipboard(mode){
+  const sel=selIds();if(!sel.length)return;
+  if(mode==='cut'&&guardArchive(sel))return;
+  state.clipboard={mode,ids:sel.slice()};
+  toast((mode==='cut'?'Klippte ut ':'Kopierade ')+sel.length+' objekt – högerklicka i målpanelen och välj Klistra in');
+  renderToolbar();renderStatus();
+}
+function pasteClipboard(dest=curDir()){
+  if(!state.clipboard)return;
+  if(!node(dest)||node(dest).type!=='folder'||inArchive(dest)){toast('Den platsen är skrivskyddad.');return}
+  const {mode,ids}=state.clipboard;
+  const queued=enqueueJob((mode==='cut'?'Flyttar':'Klistrar in')+' '+ids.length+' objekt i '+node(dest).name,
+    ids,dest,mode==='cut'?'move':'copy',
+    (mode==='cut'?'Flyttade ':'Klistrade in ')+ids.length+' objekt i '+node(dest).name);
+  if(queued&&mode==='cut')state.clipboard=null;
+  renderToolbar();renderStatus();
+}
+function comparePanes(){
+  const a=node(curDir(0)),b=node(curDir(1));
+  const key=n=>n.name.toLowerCase()+'|'+(n.type==='file'?hashOf(n):'mapp');
+  const bKeys=new Map(b.children.map(c=>[key(node(c)),c]));
+  const aKeys=new Map(a.children.map(c=>[key(node(c)),c]));
+  const marks=new Set();let onlyA=0,onlyB=0,same=0;
+  a.children.forEach(c=>{if(bKeys.has(key(node(c))))same++;else{marks.add(c);onlyA++}});
+  b.children.forEach(c=>{if(!aKeys.has(key(node(c)))){marks.add(c);onlyB++}});
+  state.compareMarks=marks;renderPanes();
+  openModal(modalHead('Jämför paneler',a.name+'  mot  '+b.name)
+    +'<div class="modal-b"><div class="frow3" style="text-align:center">'
+    +'<div class="disk" style="margin:0"><div style="font-size:30px;font-weight:800;color:var(--primary)">'+same+'</div><span>identiska</span></div>'
+    +'<div class="disk" style="margin:0"><div style="font-size:30px;font-weight:800;color:var(--warn)">'+onlyA+'</div><span>bara i '+esc(a.name)+'</span></div>'
+    +'<div class="disk" style="margin:0"><div style="font-size:30px;font-weight:800;color:var(--warn)">'+onlyB+'</div><span>bara i '+esc(b.name)+'</span></div></div>'
+    +'<p style="color:var(--ink2);line-height:1.6">Objekt som skiljer sig är markerade med <span class="badge-diff" style="position:static">skiljer sig</span> i panelerna. Jämförelsen bygger på namn + hash.</p></div>'
+    +'<div class="modal-f"><button class="btn" data-act="compare-clear">Ta bort markeringar</button>'
+    +'<button class="btn primary" data-act="close-modal">Klart</button></div>',{label:'Jämför paneler'});
+  logHist('compare','Jämförde '+a.name+' mot '+b.name+': '+same+' identiska, '+(onlyA+onlyB)+' skiljer sig');
+}
+/* ================= dubbletter ================= */
+function dupGroups(){
+  const byHash=new Map();
+  allFiles('hem',false).filter(n=>n.type==='file').forEach(n=>{
+    const h=hashOf(n);
+    if(!byHash.has(h))byHash.set(h,[]);
+    byHash.get(h).push(n);
+  });
+  return [...byHash.values()].filter(g=>g.length>1&&g[0].size>0)
+    .sort((a,b)=>b[0].size-a[0].size);
+}
+/* ================= förhandsvisning ================= */
+function previewDialog(id){
+  const n=node(id);if(!n)return;
+  if(isFolderLike(n)){openNode(state.activePane,id);return}
+  const siblings=node(parent.get(id)).children.map(c=>node(c)).filter(x=>x.type==='file');
+  const idx=siblings.findIndex(x=>x.id===id);
+  const isImg=['jpg','jpeg','png','gif','webp'].includes(n.ext);
+  let body='';
+  if(isImg){
+    body='<div class="preview-img" id="pv-img">'+sceneSVG(n,760,570)+'</div>'
+      +'<p style="color:var(--ink2);font-size:13px;margin:10px 0 0">Påhittad bildförhandsvisning · klicka på bilden för att zooma</p>';
+  }else if(n.ext==='pdf'){
+    body='<div style="display:grid;place-items:center;background:var(--surface2);border:1px solid var(--line2);border-radius:var(--r);padding:14px">'+bigPreview(n)+'</div>'
+      +'<div class="sec-h">Sidor ('+n.pages+')</div><div class="pages">'
+      +Array.from({length:Math.min(n.pages,24)},(_,i)=>'<div class="page-tile"><div class="lines"></div>Sida '+(i+1)+'</div>').join('')
+      +(n.pages>24?'<div class="page-tile"><div class="lines"></div>… +'+(n.pages-24)+'</div>':'')+'</div>';
+  }else if(n.content!=null||['txt','md','js','rs','html','json','log'].includes(n.ext)){
+    const code=['js','rs','html','json'].includes(n.ext);
+    body=code?'<pre class="code">'+esc(n.content||'// (tom fil)')+'</pre>'
+      :'<div class="txtdoc">'+esc(n.content||'(tom fil)')+'</div>';
+  }else if(n.ext==='mp4'||n.ext==='mov'||n.ext==='mp3'||n.ext==='flac'){
+    body='<div style="border-radius:var(--r);overflow:hidden">'+bigPreview(n)+'</div>'
+      +'<div style="display:flex;align-items:center;gap:12px;margin-top:14px">'
+      +'<button class="btn primary" id="pv-play">'+ic('play','sm')+'Spela (simulerat)</button>'
+      +'<div class="bar" style="flex:1"><i id="pv-bar" style="width:0%"></i></div>'
+      +'<span id="pv-time" style="font-variant-numeric:tabular-nums;color:var(--ink2);font-size:13px">0:00</span></div>';
+  }else{
+    body='<div style="display:grid;place-items:center;background:var(--surface2);border:1px solid var(--line2);border-radius:var(--r);padding:26px">'+bigPreview(n)+'</div>';
+  }
+  openModal(modalHead(n.name,kindOf(n)+' · '+fmtSize(n.size)+' · ändrad '+fmtDate(n.modified)+' · '+pathStr(parent.get(id)))
+    +'<div class="modal-b">'+body
+    +'<dl class="kv" style="margin-top:16px"><dt>Hash</dt><dd style="font-family:JetBrains Mono,monospace;font-size:12.5px">'+hashOf(n)+'</dd>'
+    +(n.pages?'<dt>Sidor</dt><dd>'+n.pages+'</dd>':'')+'</dl></div>'
+    +'<div class="modal-f"><span class="left">'+(idx+1)+' av '+siblings.length+' filer i mappen</span>'
+    +'<button class="btn" id="pv-prev" '+(idx<=0?'disabled':'')+'>'+ic('back','sm')+'Föregående</button>'
+    +'<button class="btn" id="pv-next" '+(idx>=siblings.length-1?'disabled':'')+'>Nästa'+ic('fwd','sm')+'</button>'
+    +(n.ext==='pdf'?'<button class="btn" data-act="pdf-tools">PDF-verktyg</button>':'')
+    +'<button class="btn primary" data-act="close-modal">Stäng</button></div>',
+    {label:'Förhandsvisning av '+n.name,wide:isImg});
+  const prev=$('#pv-prev'),next=$('#pv-next');
+  if(prev)prev.onclick=()=>previewDialog(siblings[idx-1].id);
+  if(next)next.onclick=()=>previewDialog(siblings[idx+1].id);
+  const img=$('#pv-img');if(img)img.onclick=()=>img.classList.toggle('zoomed');
+  const play=$('#pv-play');
+  if(play){
+    let playing=false,t=0,timer=null;
+    play.onclick=()=>{
+      playing=!playing;
+      play.innerHTML=ic(playing?'pause':'play','sm')+(playing?'Pausa':'Spela (simulerat)');
+      if(playing){timer=setInterval(()=>{t+=0.25;const bar=$('#pv-bar'),tm=$('#pv-time');
+        if(!bar){clearInterval(timer);return}
+        bar.style.width=Math.min(100,t*4)+'%';
+        tm.textContent=Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+        if(t>=25){clearInterval(timer);playing=false;play.innerHTML=ic('play','sm')+'Spela igen';t=0}
+      },250)}
+      else clearInterval(timer);
+    };
+  }
+}
+function propertiesDialog(id){
+  const n=node(id);if(!n)return;
+  openModal(modalHead('Egenskaper',n.name)
+    +'<div class="modal-b"><div style="display:flex;gap:16px;align-items:center;margin-bottom:16px">'+fileIcon(n,56)
+    +'<div><b style="font-size:17px">'+esc(n.name)+'</b><div style="color:var(--ink2)">'+esc(kindOf(n))+'</div></div></div>'
+    +'<dl class="kv"><dt>Storlek</dt><dd>'+fmtSize(totalSize(id))+(isFolderLike(n)?' ('+countFiles(id)+' filer)':'')+'</dd>'
+    +'<dt>Plats</dt><dd>'+esc(pathStr(id))+'</dd>'
+    +'<dt>Ändrad</dt><dd>'+fmtDate(n.modified)+'</dd>'
+    +(n.pages?'<dt>Sidor</dt><dd>'+n.pages+'</dd>':'')
+    +(n.type==='file'?'<dt>Hash</dt><dd style="font-family:JetBrains Mono,monospace;font-size:12.5px">'+hashOf(n)+'</dd>':'')
+    +'<dt>Åtkomst</dt><dd>'+(inArchive(id)?'Skrivskyddad (i arkiv)':'Läs & skriv')+'</dd></dl></div>'
+    +'<div class="modal-f"><button class="btn primary" data-act="close-modal">Stäng</button></div>',{label:'Egenskaper'});
+}
+/* ================= kontextmeny ================= */
+function closeCtx(){const c=document.querySelector('.ctx');if(c)c.remove()}
+function inArcFolder(id){return !node(id)||node(id).type!=='folder'||inArchive(id)}
+function contextMenu(x,y,pi,id){
+  cancelHoverPreview();
+  closeCtx();
+  state.activePane=pi;state.mobilePane=pi;
+  const t=tab(pi);
+  if(id&&!t.sel.includes(id)){t.sel=[id];t.anchor=id;renderAll()}
+  const sel=selIds(pi);
+  const n=id?node(id):null;
+  const inArch=sel.some(s=>inArchive(s));
+  const inTrash=sel.length&&sel.every(s=>parent.get(s)==='trash');
+  const item=(act,icon,label,kbd,opts)=>{
+    opts=opts||{};
+    return '<button data-ctx="'+act+'" '+(opts.disabled?'disabled':'')+' class="'+(opts.danger?'danger':'')+'">'
+      +ic(icon,'sm')+label+(kbd?'<kbd>'+kbd+'</kbd>':'')+'</button>';
+  };
+  let h='';
+  if(n){
+    h+=item('open','eye',isFolderLike(n)?'Öppna':'Förhandsvisa','Enter')
+      +'<hr>'
+      +item('clip-copy','copy','Kopiera','Ctrl+C')
+      +item('clip-cut','cut','Klipp ut','Ctrl+X',{disabled:inArch})
+      +(n.type==='folder'&&!inArcFolder(n.id)?item('paste-folder','paste','Klistra in i mappen','',{disabled:!state.clipboard}):'')
+      +'<hr>'
+      +item('rename','rename','Döp om','F2',{disabled:sel.length!==1||inArch})
+      +(sel.length>1?item('batch-rename','rename','Batch-omdöp ('+sel.length+')','',{disabled:inArch}):'')
+      +item('compress','archive','Komprimera till ZIP','',{disabled:inArch})
+      +(n.type==='archive'?item('extract','extract','Extrahera till andra panelen',''):'')
+      +(n.ext==='pdf'?item('pdf-tools','pdf','PDF-verktyg',''):'')
+      +'<hr>'
+      +(inTrash?item('restore','restore','Återställ till Hem',''):'')
+      +item('delete','trash',inTrash?'Radera permanent':'Flytta till papperskorgen','Del',{danger:true,disabled:inArch})
+      +'<hr>'+item('props','filter','Egenskaper','');
+  }else{
+    h+=item('paste','paste','Klistra in','Ctrl+V',{disabled:!state.clipboard||inArcFolder(curDir(pi))})
+      +'<hr>'
+      +item('new-folder','folder','Ny mapp','Ctrl+N')
+      +item('new-file','doc','Ny fil','')
+      +'<hr>'
+      +item('select-all','check','Markera allt','Ctrl+A')
+      +(curDir(pi)==='trash'?'<hr>'+item('empty-trash','trash','Töm papperskorgen','',{danger:true}):'');
+  }
+  const el=document.createElement('div');
+  el.className='ctx';el.innerHTML=h;el.setAttribute('role','menu');
+  document.body.appendChild(el);
+  const r=el.getBoundingClientRect();
+  el.style.left=Math.max(8,Math.min(x,innerWidth-r.width-10))+'px';
+  el.style.top=Math.max(8,Math.min(y,innerHeight-r.height-10))+'px';
+  el.querySelectorAll('[data-ctx]').forEach(b=>b.onclick=()=>{closeCtx();runAction(b.dataset.ctx,pi,id)});
+}
+/* ================= avancerad sökning ================= */
+function searchDialog(prefill){
+  const cur=node(curDir());
+  openModal(modalHead('Avancerad sökning','Söker i alla dina påhittade filer – namn och textinnehåll.')
+    +'<div class="modal-b">'
+    +'<div class="field"><label for="s-q">Sökord</label><input type="text" id="s-q" placeholder="t.ex. rapport, semester, flux…" value="'+esc(prefill||'')+'"></div>'
+    +'<div class="frow3">'
+    +'<div class="field"><label for="s-type">Typ</label><select id="s-type"><option value="">Alla typer</option><option value="pdf">PDF</option><option value="image">Bilder</option><option value="video">Video</option><option value="doc">Dokument</option><option value="archive">Arkiv</option><option value="folder">Mappar</option></select></div>'
+    +'<div class="field"><label for="s-size">Minsta storlek</label><select id="s-size"><option value="0">Alla</option><option value="'+MB+'">1 MB</option><option value="'+(50*MB)+'">50 MB</option><option value="'+(500*MB)+'">500 MB</option><option value="'+GB+'">1 GB</option></select></div>'
+    +'<div class="field"><label for="s-when">Ändrad</label><select id="s-when"><option value="0">När som helst</option><option value="1">Senaste dygnet</option><option value="7">Senaste veckan</option><option value="30">Senaste månaden</option><option value="180">Äldre än 6 månader</option></select></div>'
+    +'</div>'
+    +'<div class="field"><label>Omfattning</label><div class="seg" id="s-scope" style="display:inline-flex">'
+    +'<button data-scope="all" class="on">Överallt</button><button data-scope="cur">Bara '+esc(cur.name)+'</button></div></div>'
+    +'<div id="s-results"></div></div>'
+    +'<div class="modal-f"><span class="left" id="s-count"></span><button class="btn primary" data-act="close-modal">Stäng</button></div>',
+    {label:'Avancerad sökning',wide:true});
+  let scope='all';
+  const run=()=>{
+    const q=$('#s-q').value.trim().toLowerCase();
+    const type=$('#s-type').value,minSize=+$('#s-size').value,when=+$('#s-when').value;
+    const rootId=scope==='cur'?curDir():'hem';
+    let pool=[];
+    (function walk(id){
+      const n=node(id);if(!n||id==='trash')return;
+      if(id!==rootId)pool.push(n);
+      if(isFolderLike(n))n.children.forEach(walk);
+    })(rootId);
+    const typeOk=n=>{
+      if(!type)return true;
+      if(type==='folder')return n.type==='folder';
+      if(type==='archive')return n.type==='archive';
+      if(type==='pdf')return n.ext==='pdf';
+      if(type==='image')return ['jpg','jpeg','png','gif','webp','svg'].includes(n.ext);
+      if(type==='video')return ['mp4','mov'].includes(n.ext);
+      if(type==='doc')return ['docx','xlsx','txt','md'].includes(n.ext);
+      return true;
+    };
+    let res=pool.filter(n=>{
+      if(!typeOk(n))return false;
+      if(totalSize(n.id)<minSize)return false;
+      const ageDays=(NOW-n.modified)/DAY;
+      if(when===180){if(ageDays<180)return false}
+      else if(when&&ageDays>when)return false;
+      if(q&&!(n.name.toLowerCase().includes(q)||(n.content&&n.content.toLowerCase().includes(q))))return false;
+      return true;
+    }).sort((a,b)=>b.modified-a.modified).slice(0,60);
+    $('#s-count').textContent=res.length+' träffar';
+    $('#s-results').innerHTML=res.length
+      ?'<div class="picklist">'+res.map(n=>'<button class="pick" data-goto-result="'+n.id+'">'+fileIcon(n,30)
+        +'<span style="min-width:0">'+esc(n.name)+'<span class="sub">'+esc(pathStr(parent.get(n.id)||'hem'))+'</span></span>'
+        +'<span class="meta">'+fmtSize(totalSize(n.id))+'<br><span style="color:var(--ink3);font-size:12px">'+fmtDate(n.modified)+'</span></span></button>').join('')+'</div>'
+      :'<div class="empty"><b>Inga träffar</b>Prova ett annat sökord eller vidga filtren.</div>';
+    document.querySelectorAll('[data-goto-result]').forEach(b=>b.onclick=()=>{
+      const id=b.dataset.gotoResult,n=node(id);
+      closeModal();
+      if(isFolderLike(n))gotoId(state.activePane,id);
+      else{gotoId(state.activePane,parent.get(id));tab().sel=[id];renderAll()}
+      toast('Visar '+n.name);
+    });
+  };
+  ['s-q','s-type','s-size','s-when'].forEach(id=>{
+    document.getElementById(id).addEventListener('input',run);
+    document.getElementById(id).addEventListener('change',run);
+  });
+  document.querySelectorAll('#s-scope button').forEach(b=>b.onclick=()=>{
+    scope=b.dataset.scope;
+    document.querySelectorAll('#s-scope button').forEach(x=>x.classList.toggle('on',x===b));
+    run();
+  });
+  run();
+  setTimeout(()=>$('#s-q').focus(),40);
+}
+/* ================= batch-omdöpning ================= */
+function batchRenameDialog(){
+  const sel=selIds();if(sel.length<2){toast('Markera minst två filer för batch-omdöpning');return}
+  if(guardArchive(sel))return;
+  openModal(modalHead('Batch-omdöpning',sel.length+' objekt · förhandsvisning uppdateras direkt')
+    +'<div class="modal-b">'
+    +'<div class="field"><label>Läge</label><div class="seg" id="b-mode" style="display:inline-flex">'
+    +'<button data-mode="pattern" class="on">Mönster</button><button data-mode="affix">Prefix / suffix</button><button data-mode="replace">Sök & ersätt</button></div></div>'
+    +'<div id="b-pattern"><div class="frow"><div class="field"><label for="b-pat">Mönster</label><input type="text" id="b-pat" value="{namn} ({n})">'
+    +'<p style="color:var(--ink3);font-size:12.5px;margin:6px 0 0">{namn} = gamla namnet · {n} = nummer · {n:02} = 01, 02… · {datum} = idag</p></div>'
+    +'<div class="field"><label for="b-start">Startnummer</label><input type="text" id="b-start" value="1" inputmode="numeric"></div></div></div>'
+    +'<div id="b-affix" hidden><div class="frow"><div class="field"><label for="b-pre">Prefix</label><input type="text" id="b-pre" placeholder="t.ex. 2027-"></div>'
+    +'<div class="field"><label for="b-suf">Suffix (före filändelsen)</label><input type="text" id="b-suf" placeholder="t.ex. -klar"></div></div></div>'
+    +'<div id="b-replace" hidden><div class="frow"><div class="field"><label for="b-find">Sök</label><input type="text" id="b-find" placeholder="text att ersätta"></div>'
+    +'<div class="field"><label for="b-rep">Ersätt med</label><input type="text" id="b-rep"></div></div></div>'
+    +'<div class="sec-h">Förhandsvisning</div><div id="b-preview"></div></div>'
+    +'<div class="modal-f"><span class="left" id="b-note"></span>'
+    +'<button class="btn" data-act="close-modal">Avbryt</button>'
+    +'<button class="btn primary" id="b-apply">Döp om '+sel.length+' objekt</button></div>',
+    {label:'Batch-omdöpning',wide:true});
+  let mode='pattern',planned=[];
+  const splitName=n=>{const i=n.lastIndexOf('.');return i>0?[n.slice(0,i),n.slice(i)]:[n,'']};
+  const compute=()=>{
+    const today=new Date().toISOString().slice(0,10);
+    planned=sel.map((id,i)=>{
+      const n=node(id),[base,ext]=splitName(n.name);
+      let nb=base;
+      if(mode==='pattern'){
+        const start=parseInt($('#b-start').value)||1,num=start+i;
+        nb=$('#b-pat').value
+          .replace(/\{n:0(\d)\}/g,(m,d)=>String(num).padStart(+d,'0'))
+          .replace(/\{n\}/g,String(num))
+          .replace(/\{namn\}/g,base)
+          .replace(/\{datum\}/g,today);
+      }else if(mode==='affix'){
+        nb=$('#b-pre').value+base+$('#b-suf').value;
+      }else{
+        const find=$('#b-find').value;
+        nb=find?base.split(find).join($('#b-rep').value):base;
+      }
+      return{id,old:n.name,newName:nb.trim()+ext};
+    });
+    const seen=new Map(),conflicts=new Set();
+    const dest=curDir();
+    const others=new Set(node(dest).children.filter(c=>!sel.includes(c)).map(c=>node(c).name.toLowerCase()));
+    planned.forEach(p=>{
+      const k=p.newName.toLowerCase();
+      if(seen.has(k)||others.has(k)||!p.newName.replace(/\.[^.]*$/,''))conflicts.add(p.id);
+      seen.set(k,p.id);
+    });
+    $('#b-preview').innerHTML='<table class="preview"><tr><th>Nuvarande</th><th>Nytt namn</th></tr>'
+      +planned.map(p=>'<tr class="'+(conflicts.has(p.id)?'conflict':'')+'"><td>'+esc(p.old)+'</td><td class="new">'+esc(p.newName)+(conflicts.has(p.id)?' ⚠ konflikt':'')+'</td></tr>').join('')+'</table>';
+    $('#b-apply').disabled=conflicts.size>0;
+    $('#b-note').textContent=conflicts.size?conflicts.size+' namnkonflikt(er) – justera mönstret':'Alla namn är unika ✓';
+  };
+  document.querySelectorAll('#b-mode button').forEach(b=>b.onclick=()=>{
+    mode=b.dataset.mode;
+    document.querySelectorAll('#b-mode button').forEach(x=>x.classList.toggle('on',x===b));
+    ['pattern','affix','replace'].forEach(m=>document.getElementById('b-'+m).hidden=m!==mode);
+    compute();
+  });
+  ['b-pat','b-start','b-pre','b-suf','b-find','b-rep'].forEach(id=>
+    document.getElementById(id).addEventListener('input',compute));
+  compute();
+  $('#b-apply').onclick=()=>{
+    snapshot('Batch-döpte om '+planned.length+' objekt');
+    planned.forEach(p=>{const n=node(p.id);n.name=p.newName;n.ext=n.type==='file'?extOf(n.name):'';n.modified=Date.now()});
+    logHist('rename','Batch-döpte om '+planned.length+' objekt');
+    closeModal();renderAll();
+    toast(planned.length+' objekt omdöpta','Ångra',doUndo);
+  };
+}
+/* ================= dubblettdetektering ================= */
+function duplicatesDialog(){
+  const groups=dupGroups();
+  const keep=new Map(groups.map(g=>[hashOf(g[0]),g[0].id]));
+  const reclaim=groups.reduce((s,g)=>s+g[0].size*(g.length-1),0);
+  const render=()=>{
+    const body=groups.length
+      ?groups.map(g=>{
+          const h=hashOf(g[0]);
+          return '<div class="sec-h">'+esc(g[0].name)+' · '+g.length+' kopior · '+fmtSize(g[0].size)+' styck · hash '+h+'</div>'
+            +'<div class="picklist">'+g.map(n=>'<button class="pick" data-keep="'+h+'" data-arg="'+n.id+'" aria-pressed="'+(keep.get(h)===n.id)+'">'
+              +'<span class="tick">'+icStroke('check','sm')+'</span>'+fileIcon(n,30)
+              +'<span style="min-width:0">'+esc(n.name)+'<span class="sub">'+esc(pathStr(parent.get(n.id)))+' · '+fmtDate(n.modified)+'</span></span>'
+              +'<span class="meta">'+(keep.get(h)===n.id?'<span class="tag">Behålls</span>':'<span class="tag warn">Tas bort</span>')+'</span></button>').join('')+'</div>';
+        }).join('')
+      :'<div class="empty"><b>Inga dubbletter 🎉</b>Alla filer har unika hashvärden.</div>';
+    openModal(modalHead('Dubblettdetektering',groups.length
+        ?groups.length+' grupper · '+fmtSize(reclaim)+' kan frigöras. Välj vilken kopia som behålls i varje grupp.'
+        :'Skannade alla filer efter identiska hashvärden.')
+      +'<div class="modal-b">'+body+'</div>'
+      +'<div class="modal-f"><span class="left">Borttagna kopior hamnar i papperskorgen.</span>'
+      +'<button class="btn" data-act="close-modal">Stäng</button>'
+      +(groups.length?'<button class="btn primary" id="dup-clean">Ta bort dubbletter · frigör '+fmtSize(reclaim)+'</button>':'')
+      +'</div>',{label:'Dubblettdetektering',wide:true});
+    document.querySelectorAll('[data-keep]').forEach(b=>b.onclick=()=>{keep.set(b.dataset.keep,b.dataset.arg);render()});
+    const clean=$('#dup-clean');
+    if(clean)clean.onclick=()=>{
+      const victims=[];
+      groups.forEach(g=>g.forEach(n=>{if(keep.get(hashOf(g[0]))!==n.id)victims.push(n.id)}));
+      snapshot('Tog bort '+victims.length+' dubbletter');
+      victims.forEach(id=>{detach(id);parent.set(id,'trash');node('trash').children.push(id)});
+      logHist('dup','Tog bort '+victims.length+' dubbletter, frigjorde '+fmtSize(reclaim));
+      closeModal();renderAll();
+      toast(victims.length+' dubbletter till papperskorgen · '+fmtSize(reclaim)+' frigjort','Ångra',doUndo);
+    };
+  };
+  render();
+}
+/* ================= PDF-verktyg ================= */
+function allPdfs(){return allFiles('hem',false).filter(n=>n.ext==='pdf')}
+function createPdf(destId,name,pages,sizeMB,note){
+  const id=mk(uniqueName(destId,name.endsWith('.pdf')?name:name+'.pdf'),'file',
+    {size:Math.round(sizeMB*MB),pages});
+  parent.set(id,destId);node(destId).children.push(id);
+  logHist('pdf',note+' → '+node(id).name+' ('+pages+' sidor)');
+  return id;
+}
+function pdfToolsDialog(startTab){
+  const pdfs=allPdfs();
+  const selPdfs=selIds().filter(id=>node(id)&&node(id).ext==='pdf');
+  let mode=startTab||'merge';
+  const mergeSel=new Set(selPdfs.length>=2?selPdfs:pdfs.slice(0,2).map(n=>n.id));
+  let mergeOrder=[...mergeSel];
+  let singleId=selPdfs[0]||(pdfs[0]&&pdfs[0].id);
+  const pageSel=new Set();
+  const destName=node(curDir()).name;
+  const render=()=>{
+    let body='';
+    if(mode==='merge'){
+      body='<p style="color:var(--ink2);margin-top:0;line-height:1.55">Välj minst två PDF:er. Ordningen nedan blir sidordningen i den nya filen, som skapas i <b>'+esc(destName)+'</b>.</p>'
+        +'<div class="picklist">'+pdfs.map(n=>'<button class="pick" data-merge-pick="'+n.id+'" aria-pressed="'+mergeSel.has(n.id)+'">'
+          +'<span class="tick">'+icStroke('check','sm')+'</span>'+fileIcon(n,30)
+          +'<span style="min-width:0">'+esc(n.name)+'<span class="sub">'+esc(pathStr(parent.get(n.id)))+'</span></span>'
+          +'<span class="meta">'+n.pages+' sidor · '+fmtSize(n.size)+'</span></button>').join('')+'</div>'
+        +(mergeOrder.length?'<div class="sec-h">Ordning i nya dokumentet</div><div class="picklist">'
+          +mergeOrder.map((id,i)=>{const n=node(id);return '<div class="pick" style="cursor:default"><b style="color:var(--primary)">'+(i+1)+'</b>'
+            +'<span style="flex:1;min-width:0">'+esc(n.name)+'</span><span class="meta">'+n.pages+' sidor</span>'
+            +'<button class="btn small" data-merge-up="'+id+'" '+(i===0?'disabled':'')+' aria-label="Flytta upp">↑</button>'
+            +'<button class="btn small" data-merge-down="'+id+'" '+(i===mergeOrder.length-1?'disabled':'')+' aria-label="Flytta ner">↓</button></div>'}).join('')+'</div>':'')
+        +'<div class="field" style="margin-top:14px"><label for="pdf-name">Namn på nya filen</label><input type="text" id="pdf-name" value="Sammanfogad.pdf"></div>';
+    }else{
+      const n=node(singleId);
+      body='<div class="field"><label for="pdf-single">Dokument</label><select id="pdf-single">'
+        +pdfs.map(p=>'<option value="'+p.id+'"'+(p.id===singleId?' selected':'')+'>'+esc(p.name)+' ('+p.pages+' sidor)</option>').join('')+'</select></div>';
+      if(mode==='split'){
+        body+='<div class="field"><label>Så här delas dokumentet</label><div class="seg" id="split-mode" style="display:inline-flex">'
+          +'<button data-sm="each" class="on">En fil per sida</button><button data-sm="ranges">Efter sidintervall</button></div></div>'
+          +'<div class="field" id="split-ranges-wrap" hidden><label for="split-ranges">Intervall (komma-separerat)</label>'
+          +'<input type="text" id="split-ranges" value="1-3, 4-'+(n?n.pages:1)+'">'
+          +'<p style="color:var(--ink3);font-size:12.5px;margin:6px 0 0">Varje intervall blir en egen PDF i '+esc(destName)+'.</p></div>'
+          +'<div class="pages">'+(n?Array.from({length:Math.min(n.pages,24)},(_,i)=>'<div class="page-tile"><div class="lines"></div>Sida '+(i+1)+'</div>').join(''):'')+'</div>';
+      }else{
+        body+='<p style="color:var(--ink2);margin-top:0;line-height:1.55">Klicka på sidorna som ska extraheras till en ny PDF i <b>'+esc(destName)+'</b>.</p>'
+          +'<div class="pages">'+(n?Array.from({length:n.pages},(_,i)=>'<button class="page-tile" data-page="'+(i+1)+'" aria-pressed="'+pageSel.has(i+1)+'"><div class="lines"></div>Sida '+(i+1)+'</button>').join(''):'')+'</div>'
+          +'<div class="field" style="margin-top:14px"><label for="pdf-name">Namn på nya filen</label><input type="text" id="pdf-name" value="Extraherade sidor.pdf"></div>';
+      }
+    }
+    const totalPages=mergeOrder.reduce((s,id)=>s+(node(id)?node(id).pages:0),0);
+    openModal(modalHead('PDF-verktyg','Simulerade dokument, riktigt flöde – nya filer skapas i '+destName+'.')
+      +'<div class="modal-b">'
+      +'<div class="seg" id="pdf-tabs" style="display:inline-flex;margin-bottom:16px">'
+      +'<button data-ptab="merge" class="'+(mode==='merge'?'on':'')+'">'+ic('merge','sm')+'Slå ihop</button>'
+      +'<button data-ptab="split" class="'+(mode==='split'?'on':'')+'">'+ic('split','sm')+'Dela</button>'
+      +'<button data-ptab="extract" class="'+(mode==='extract'?'on':'')+'">'+ic('extract','sm')+'Extrahera sidor</button></div>'
+      +body+'</div>'
+      +'<div class="modal-f"><span class="left" id="pdf-note">'
+      +(mode==='merge'?mergeOrder.length+' dokument · '+totalPages+' sidor totalt'
+        :mode==='extract'?pageSel.size+' sidor valda':'')
+      +'</span><button class="btn" data-act="close-modal">Avbryt</button>'
+      +'<button class="btn primary" id="pdf-go">'
+      +(mode==='merge'?'Slå ihop till en PDF':mode==='split'?'Dela dokumentet':'Extrahera '+pageSel.size+' sidor')
+      +'</button></div>',{label:'PDF-verktyg',wide:true});
+    document.querySelectorAll('#pdf-tabs button').forEach(b=>b.onclick=()=>{mode=b.dataset.ptab;render()});
+    document.querySelectorAll('[data-merge-pick]').forEach(b=>b.onclick=()=>{
+      const id=b.dataset.mergePick;
+      if(mergeSel.has(id)){mergeSel.delete(id);mergeOrder=mergeOrder.filter(x=>x!==id)}
+      else{mergeSel.add(id);mergeOrder.push(id)}
+      const nameEl=$('#pdf-name'),keepName=nameEl?nameEl.value:null;
+      render();if(keepName&&$('#pdf-name'))$('#pdf-name').value=keepName;
+    });
+    document.querySelectorAll('[data-merge-up]').forEach(b=>b.onclick=()=>{
+      const i=mergeOrder.indexOf(b.dataset.mergeUp);
+      [mergeOrder[i-1],mergeOrder[i]]=[mergeOrder[i],mergeOrder[i-1]];render();
+    });
+    document.querySelectorAll('[data-merge-down]').forEach(b=>b.onclick=()=>{
+      const i=mergeOrder.indexOf(b.dataset.mergeDown);
+      [mergeOrder[i+1],mergeOrder[i]]=[mergeOrder[i],mergeOrder[i+1]];render();
+    });
+    const single=$('#pdf-single');
+    if(single)single.onchange=()=>{singleId=single.value;pageSel.clear();render()};
+    document.querySelectorAll('#split-mode button').forEach(b=>b.onclick=()=>{
+      document.querySelectorAll('#split-mode button').forEach(x=>x.classList.toggle('on',x===b));
+      $('#split-ranges-wrap').hidden=b.dataset.sm!=='ranges';
+    });
+    document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{
+      const p=+b.dataset.page;
+      pageSel.has(p)?pageSel.delete(p):pageSel.add(p);
+      const nameEl=$('#pdf-name'),keepName=nameEl?nameEl.value:null;
+      render();if(keepName&&$('#pdf-name'))$('#pdf-name').value=keepName;
+    });
+    $('#pdf-go').onclick=()=>{
+      const dest=curDir();
+      if(node(dest).type==='archive'){toast('Öppna en vanlig mapp först – PDF:er kan inte skapas i arkiv.');return}
+      if(mode==='merge'){
+        if(mergeOrder.length<2){toast('Välj minst två PDF:er att slå ihop');return}
+        snapshot('Slog ihop '+mergeOrder.length+' PDF:er');
+        const pages=mergeOrder.reduce((s,id)=>s+node(id).pages,0);
+        const size=mergeOrder.reduce((s,id)=>s+node(id).size,0)/MB*0.94;
+        const id=createPdf(dest,$('#pdf-name').value.trim()||'Sammanfogad.pdf',pages,size,
+          'Slog ihop '+mergeOrder.map(x=>node(x).name).join(' + '));
+        closeModal();tab().sel=[id];renderAll();
+        toast('Ny PDF: '+node(id).name+' · '+pages+' sidor','Ångra',doUndo);
+      }else if(mode==='split'){
+        const n=node(singleId);if(!n)return;
+        const rangesMode=document.querySelector('#split-mode button.on').dataset.sm==='ranges';
+        let parts=[];
+        if(rangesMode){
+          const raw=$('#split-ranges').value;
+          for(const part of raw.split(',')){
+            const m=part.trim().match(/^(\d+)\s*-\s*(\d+)$/)||part.trim().match(/^(\d+)$/);
+            if(!m){toast('Ogiltigt intervall: ”'+part.trim()+'” – använd t.ex. 1-3, 5');return}
+            const a=+m[1],b=m[2]?+m[2]:a;
+            if(a<1||b>n.pages||a>b){toast('Intervallet '+part.trim()+' ligger utanför 1–'+n.pages);return}
+            parts.push([a,b]);
+          }
+        }else{
+          if(n.pages>30){toast('Dokumentet har '+n.pages+' sidor – använd intervall i stället för en fil per sida.');return}
+          parts=Array.from({length:n.pages},(_,i)=>[i+1,i+1]);
+        }
+        snapshot('Delade '+n.name);
+        const base=n.name.replace(/\.pdf$/i,'');
+        const created=parts.map(([a,b])=>createPdf(dest,
+          base+' – sida '+(a===b?a:a+'-'+b)+'.pdf',b-a+1,
+          n.size/MB*(b-a+1)/n.pages,'Delade '+n.name));
+        closeModal();tab().sel=created;renderAll();
+        toast('Delade '+n.name+' i '+created.length+' filer','Ångra',doUndo);
+      }else{
+        const n=node(singleId);if(!n)return;
+        if(!pageSel.size){toast('Klicka på minst en sida att extrahera');return}
+        snapshot('Extraherade sidor ur '+n.name);
+        const pages=[...pageSel].sort((a,b)=>a-b);
+        const id=createPdf(dest,$('#pdf-name').value.trim()||'Extraherade sidor.pdf',
+          pages.length,n.size/MB*pages.length/n.pages,
+          'Extraherade sida '+pages.join(', ')+' ur '+n.name);
+        closeModal();tab().sel=[id];renderAll();
+        toast('Extraherade '+pages.length+' sidor till '+node(id).name,'Ångra',doUndo);
+      }
+    };
+  };
+  render();
+}
+/* ================= lagringsanalys / CleanDisk ================= */
+function storageDialog(){
+  const files=allFiles('hem',false);
+  const cats={};let total=0;
+  files.forEach(n=>{const c=catOf(n),s=n.type==='archive'?n.size:n.size;cats[c]=(cats[c]||0)+s;total+=s});
+  const catColors={'Bilder':'#0284c7','Video':'#7c3aed','Dokument':'#2563eb','Arkiv':'#b45309','Musik':'#db2777','Program & avbildningar':'#0891b2','Övrigt':'#94a3b8'};
+  const catList=Object.entries(cats).sort((a,b)=>b[1]-a[1]);
+  /* donut */
+  const R=62,C=2*Math.PI*R;let acc=0;
+  const donut='<svg width="168" height="168" viewBox="0 0 168 168" role="img" aria-label="Lagringsfördelning">'
+    +catList.map(([c,s])=>{
+      const frac=s/total,dash=frac*C,off=-acc*C;acc+=frac;
+      return '<circle cx="84" cy="84" r="'+R+'" fill="none" stroke="'+catColors[c]+'" stroke-width="26" stroke-dasharray="'+Math.max(dash-2,0)+' '+C+'" stroke-dashoffset="'+off+'" transform="rotate(-90 84 84)"/>';
+    }).join('')
+    +'<text x="84" y="80" text-anchor="middle" font-size="21" font-weight="800" fill="var(--ink)" font-family="Figtree,sans-serif">'+fmtSize(total)+'</text>'
+    +'<text x="84" y="100" text-anchor="middle" font-size="12" fill="var(--ink2)" font-family="Figtree,sans-serif">dina filer</text></svg>';
+  const folders=['dokument','bilder','nedladdningar','projekt','musik','video','system']
+    .filter(id=>node(id)).map(id=>({id,size:totalSize(id)})).sort((a,b)=>b.size-a.size);
+  const maxF=folders[0]?folders[0].size:1;
+  const largest=files.slice().sort((a,b)=>(b.type==='archive'?b.size:b.size)-(a.type==='archive'?a.size:a.size)).slice(0,6);
+  /* CleanDisk-förslag */
+  const suggestions=[];
+  const folderKids=id=>node(id)?node(id).children.slice():[];
+  const cacheIds=[...folderKids('system')].flatMap(fid=>{
+    const f=node(fid);return f&&f.name==='Cache'?f.children.slice():[];
+  });
+  const tempIds=[...folderKids('system')].flatMap(fid=>{
+    const f=node(fid);return f&&f.name==='Temp'?f.children.slice():[];
+  });
+  if(cacheIds.length)suggestions.push({key:'cache',icon:'clean',title:'Cachefiler',desc:'Webb- och shadercache. Återskapas automatiskt vid behov.',safe:true,
+    ids:cacheIds,size:cacheIds.reduce((s,id)=>s+totalSize(id),0),action:'delete'});
+  if(tempIds.length)suggestions.push({key:'temp',icon:'clean',title:'Temporära filer',desc:'Gamla installations- och loggfiler i Temp.',safe:true,
+    ids:tempIds,size:tempIds.reduce((s,id)=>s+totalSize(id),0),action:'delete'});
+  const trashIds=folderKids('trash');
+  if(trashIds.length)suggestions.push({key:'trash',icon:'trash',title:'Papperskorgen',desc:trashIds.length+' objekt som redan tagits bort.',safe:true,
+    ids:trashIds,size:trashIds.reduce((s,id)=>s+totalSize(id),0),action:'delete'});
+  const dupG=dupGroups();
+  if(dupG.length){
+    const victims=dupG.flatMap(g=>g.slice(1).map(n=>n.id));
+    suggestions.push({key:'dup',icon:'dup',title:'Dubblettkopior',desc:dupG.length+' grupper med identisk hash. Originalen behålls.',safe:true,
+      ids:victims,size:victims.reduce((s,id)=>s+totalSize(id),0),action:'trash'});
+  }
+  const oldDl=node('nedladdningar')?node('nedladdningar').children
+    .map(id=>node(id)).filter(n=>(NOW-n.modified)/DAY>180).map(n=>n.id):[];
+  if(oldDl.length)suggestions.push({key:'olddl',icon:'download',title:'Gamla nedladdningar (> 6 månader)',
+    desc:oldDl.map(id=>node(id).name).join(', ')+'. Granska innan rensning.',safe:false,
+    ids:oldDl,size:oldDl.reduce((s,id)=>s+totalSize(id),0),action:'trash'});
+  const chosen=new Set(suggestions.filter(s=>s.safe).map(s=>s.key));
+  const render=()=>{
+    const chosenSize=suggestions.filter(s=>chosen.has(s.key)).reduce((sum,s)=>sum+s.size,0);
+    openModal(modalHead('Lagringsanalys','CleanDisk-liknande genomgång. Bara säkra förslag är förvalda – viktiga filer rörs aldrig.')
+      +'<div class="modal-b">'
+      +'<div class="donut-wrap">'+donut+'<div class="legend">'
+      +catList.map(([c,s])=>'<div class="li"><span class="dot" style="background:'+catColors[c]+'"></span>'+c
+        +'<span class="v">'+fmtSize(s)+' · '+Math.round(s/total*100)+' %</span></div>').join('')
+      +'</div></div>'
+      +'<div class="sec-h">Största mappar</div>'
+      +folders.map(f=>'<button class="hbar" data-storage-goto="'+f.id+'"><span>'+esc(node(f.id).name)+'</span>'
+        +'<span class="track"><i style="width:'+Math.round(f.size/maxF*100)+'%"></i></span><span class="v">'+fmtSize(f.size)+'</span></button>').join('')
+      +'<div class="sec-h">Största filer</div><div class="picklist">'
+      +largest.map(n=>'<button class="pick" data-storage-file="'+n.id+'">'+fileIcon(n,30)
+        +'<span style="min-width:0">'+esc(n.name)+'<span class="sub">'+esc(pathStr(parent.get(n.id)))+'</span></span>'
+        +'<span class="meta">'+fmtSize(n.type==='archive'?n.size:n.size)+'</span></button>').join('')+'</div>'
+      +'<div class="sec-h">Säkra rensningsförslag</div>'
+      +(suggestions.length?'<div class="picklist">'+suggestions.map(s=>
+        '<button class="pick" data-sugg="'+s.key+'" aria-pressed="'+chosen.has(s.key)+'">'
+        +'<span class="tick">'+icStroke('check','sm')+'</span>'+ic(s.icon)
+        +'<span style="min-width:0;flex:1">'+esc(s.title)+' '+(s.safe?'<span class="tag">Säkert</span>':'<span class="tag warn">Granska</span>')
+        +'<span class="sub">'+esc(s.desc)+'</span></span>'
+        +'<span class="meta">'+fmtSize(s.size)+'</span></button>').join('')+'</div>'
+        :'<div class="empty"><b>Allt är redan rent</b>Inga cachefiler, dubbletter eller gamla nedladdningar hittades.</div>')
+      +'</div>'
+      +'<div class="modal-f"><span class="left">Valt att rensa: <b>'+fmtSize(chosenSize)+'</b> · kan ångras med Ctrl+Z</span>'
+      +'<button class="btn" data-act="close-modal">Stäng</button>'
+      +(suggestions.length?'<button class="btn primary" id="clean-go" '+(chosenSize?'':'disabled')+'>Rensa valda · frigör '+fmtSize(chosenSize)+'</button>':'')
+      +'</div>',{label:'Lagringsanalys',wide:true});
+    document.querySelectorAll('[data-sugg]').forEach(b=>b.onclick=()=>{
+      const k=b.dataset.sugg;chosen.has(k)?chosen.delete(k):chosen.add(k);render();
+    });
+    document.querySelectorAll('[data-storage-goto]').forEach(b=>b.onclick=()=>{
+      closeModal();gotoId(state.activePane,b.dataset.storageGoto);
+    });
+    document.querySelectorAll('[data-storage-file]').forEach(b=>b.onclick=()=>{
+      const id=b.dataset.storageFile;closeModal();
+      gotoId(state.activePane,parent.get(id));tab().sel=[id];renderAll();
+    });
+    const go=$('#clean-go');
+    if(go)go.onclick=()=>{
+      const picked=suggestions.filter(s=>chosen.has(s.key));
+      snapshot('Rensade '+fmtSize(chosenSize));
+      picked.forEach(s=>s.ids.forEach(id=>{
+        if(!node(id))return;
+        detach(id);
+        if(s.action==='trash'&&parent.get(id)!=='trash'){parent.set(id,'trash');node('trash').children.push(id)}
+        else if(s.action==='delete'){(function wipe(x){if(node(x))node(x).children.forEach(wipe);nodes.delete(x);parent.delete(x)})(id)}
+      }));
+      logHist('clean','Rensade '+picked.map(s=>s.title).join(', ')+' – frigjorde '+fmtSize(chosenSize));
+      closeModal();renderAll();
+      toast('Rensat! Frigjorde '+fmtSize(chosenSize),'Ångra',doUndo);
+    };
+  };
+  render();
+}
+/* ================= historik & genvägar ================= */
+function historyDialog(){
+  const items=state.history.length
+    ?state.history.map(h=>'<div class="hist-item">'+ic(h.icon)+'<span>'+esc(h.text)+'</span>'
+      +'<span class="when">'+new Date(h.when).toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+'</span></div>').join('')
+    :'<div class="empty"><b>Ingen historik än</b>Kopiera, döp om eller rensa något så syns det här.</div>';
+  openModal(modalHead('Historik & ångra','Varje åtgärd loggas. Ångra fungerar för allt – även rensningar.')
+    +'<div class="modal-b">'+items+'</div>'
+    +'<div class="modal-f"><span class="left">'+state.undoStack.length+' steg kan ångras</span>'
+    +'<button class="btn" data-act="redo" '+(state.redoStack.length?'':'disabled')+'>'+ic('redo','sm')+'Gör om</button>'
+    +'<button class="btn" data-act="undo" '+(state.undoStack.length?'':'disabled')+'>'+ic('undo','sm')+'Ångra senaste</button>'
+    +'<button class="btn primary" data-act="close-modal">Stäng</button></div>',{label:'Historik'});
+}
+function shortcutsDialog(){
+  const rows=[
+    ['Kopiera till andra panelen','F5'],['Flytta till andra panelen','F6'],
+    ['Döp om','F2'],['Batch-omdöpning (flera markerade)','Högerklick'],
+    ['Kopiera / Klipp ut / Klistra in','Ctrl+C / X / V'],
+    ['Markera allt','Ctrl+A'],['Ångra / Gör om','Ctrl+Z / Ctrl+Y'],
+    ['Avancerad sökning','Ctrl+F'],['Ny mapp','Ctrl+N'],
+    ['Ny flik / Stäng flik','Ctrl+T / Ctrl+W'],
+    ['Byt aktiv panel','Ctrl+Tab'],['Öppna / förhandsvisa','Enter eller mellanslag'],
+    ['Upp en nivå','Backspace'],['Flytta till papperskorgen','Delete'],
+    ['Markera flera','Ctrl+klick · Shift+klick'],
+    ['Dra och släpp','Dra mellan paneler · Alt = flytta'],
+    ['Kontextmeny','Högerklick / Shift+F10 / ⋮ på touchskärm'],
+    ['Den här listan','?'],
+  ];
+  openModal(modalHead('Tangentbordsgenvägar','Minimala klick: nästan allt går att göra från tangentbordet.')
+    +'<div class="modal-b"><div class="keys">'
+    +rows.map(([a,b])=>'<span>'+esc(a)+'</span><kbd>'+esc(b)+'</kbd>').join('')
+    +'</div></div><div class="modal-f"><button class="btn primary" data-act="close-modal">Klart</button></div>',
+    {label:'Tangentbordsgenvägar'});
+}
+/* ================= åtgärdsdispatcher ================= */
+function runAction(act,pi,arg,el){
+  pi=pi==null?state.activePane:pi;
+  const t=tab(pi);
+  switch(act){
+    case 'close-modal':closeModal();break;
+    case 'settings':settingsDialog();break;
+    case 'swap-panes':swapPanels();break;
+    case 'theme':{
+      state.theme=state.theme==='light'?'dark':'light';
+      document.documentElement.dataset.theme=state.theme;
+      $('#btn-theme').innerHTML=ic(state.theme==='light'?'moon':'sun');
+      toast(state.theme==='dark'?'Mörkt tema på':'Ljust himmelblått tema på');
+      break}
+    case 'inspector':state.inspector=!state.inspector;renderInspector();syncResizeARIA();break;
+    case 'undo':case 'redo':{
+      const wasHistory=$('#overlay').innerHTML.includes('Historik &amp; ångra')||$('#overlay').innerHTML.includes('Historik & ångra');
+      act==='undo'?doUndo():doRedo();
+      if(wasHistory)historyDialog();
+      break}
+    case 'history':historyDialog();break;
+    case 'shortcuts':shortcutsDialog();break;
+    case 'jobs-toggle':
+      if(!state.jobs.length){toast('Kopieringskön är tom – markera filer och tryck F5');break}
+      state.jobsOpen=!state.jobsOpen;renderJobs();break;
+    case 'jobs-close':state.jobsOpen=false;renderJobs();break;
+    case 'jobs-clear':
+      state.jobs=state.jobs.filter(j=>!['done','cancelled'].includes(j.status));
+      if(!state.jobs.length)state.jobsOpen=false;
+      renderJobs();renderStatus();break;
+    case 'job-pause':jobAction('pause',+arg);break;
+    case 'job-resume':jobAction('resume',+arg);break;
+    case 'job-cancel':jobAction('cancel',+arg);break;
+    case 'goto':gotoId(state.activePane,arg);break;
+    case 'mobile-pane':state.mobilePane=+arg;state.activePane=+arg;renderAll();break;
+    case 'tab':state.panes[pi].active=+arg;state.activePane=pi;state.mobilePane=pi;renderAll();break;
+    case 'tab-new':{
+      const nt=newTab(curDir(pi));
+      state.panes[pi].tabs.splice(state.panes[pi].active+1,0,nt);
+      state.panes[pi].active++;
+      state.activePane=pi;state.mobilePane=pi;renderAll();
+      toast('Ny flik i panel '+(pi===0?'A':'B'));
+      break}
+    case 'tab-close':{
+      const p=state.panes[pi];
+      if(p.tabs.length>1){p.tabs.splice(+arg,1);p.active=Math.min(p.active,p.tabs.length-1)}
+      state.activePane=pi;renderAll();break}
+    case 'back':if(t.back.length){t.fwd.push(t.path.slice());t.path=t.back.pop();t.sel=[];t.filter='';state.activePane=pi;renderAll()}break;
+    case 'fwd':if(t.fwd.length){t.back.push(t.path.slice());t.path=t.fwd.pop();t.sel=[];t.filter='';state.activePane=pi;renderAll()}break;
+    case 'up':if(t.path.length>1)navigate(pi,t.path.slice(0,-1));break;
+    case 'crumb':navigate(pi,t.path.slice(0,+arg+1));break;
+    case 'view':state.panes[pi].view=arg;state.activePane=pi;renderAll();break;
+    case 'sort':
+      if(t.sort.key===arg)t.sort.dir*=-1;else t.sort={key:arg,dir:1};
+      state.activePane=pi;renderPanes();break;
+    case 'menu':{
+      const r=el.getBoundingClientRect();
+      contextMenu(r.left-190,r.bottom+4,pi,arg);break}
+    case 'open':openNode(pi,arg||selIds(pi)[0]);break;
+    case 'open-sel':{const s=selIds();if(s.length)openNode(state.activePane,s[0]);break}
+    case 'props':propertiesDialog(arg||selIds(pi)[0]);break;
+    case 'new-folder':state.activePane=pi;newFolder();break;
+    case 'new-file':state.activePane=pi;newFile();break;
+    case 'copy-other':state.activePane=pi;copyToOther('copy');break;
+    case 'move-other':state.activePane=pi;copyToOther('move');break;
+    case 'clip-copy':state.activePane=pi;setClipboard('copy');break;
+    case 'clip-cut':state.activePane=pi;setClipboard('cut');break;
+    case 'paste':state.activePane=pi;pasteClipboard();break;
+    case 'paste-folder':state.activePane=pi;pasteClipboard(arg);break;
+    case 'rename':state.activePane=pi;startRename();break;
+    case 'batch-rename':state.activePane=pi;batchRenameDialog();break;
+    case 'compress':state.activePane=pi;compressSel();break;
+    case 'delete':state.activePane=pi;deleteSel();break;
+    case 'restore':state.activePane=pi;restoreSel();break;
+    case 'extract':{
+      const sel=selIds(pi);
+      const arcId=((arg&&node(arg)&&node(arg).type==='archive')?arg:null)
+        ||sel.find(id=>node(id).type==='archive')
+        ||(node(curDir(pi)).type==='archive'?curDir(pi):null);
+      if(arcId)extractArchive(arcId,curDir(1-pi));
+      else toast('Markera ett arkiv att extrahera');
+      break}
+    case 'select-all':t.sel=sortedChildren(pi).map(n=>n.id);state.activePane=pi;renderAll();break;
+    case 'empty-trash':{
+      if(!node('trash').children.length){toast('Papperskorgen är redan tom');break}
+      confirmDialog('Töm papperskorgen?','Alla '+node('trash').children.length+' objekt raderas permanent. Du kan ångra direkt efteråt med Ctrl+Z.','Töm papperskorgen',()=>{
+        snapshot('Tömde papperskorgen');
+        node('trash').children.slice().forEach(id=>{
+          detach(id);
+          (function wipe(x){if(node(x))node(x).children.forEach(wipe);nodes.delete(x);parent.delete(x)})(id);
+        });
+        logHist('trash','Tömde papperskorgen');
+        renderAll();toast('Papperskorgen tömd','Ångra',doUndo);
+      },true);
+      break}
+    case 'search-open':searchDialog('');break;
+    case 'pdf-tools':closeModal();pdfToolsDialog();break;
+    case 'duplicates':duplicatesDialog();break;
+    case 'storage':storageDialog();break;
+    case 'compare':comparePanes();break;
+    case 'compare-clear':state.compareMarks=null;closeModal();renderPanes();toast('Jämförelsemarkeringar borttagna');break;
+  }
+}
+/* ================= händelser ================= */
+let lastFileClick={id:null,pi:-1,time:0};
+document.addEventListener('click',e=>{
+  const actEl=e.target.closest('[data-act]');
+  if(state.renaming&&!e.target.closest('[data-rename]'))commitRename();
+  if(actEl){
+    closeCtx();
+    const pane=actEl.dataset.pane!=null?+actEl.dataset.pane:null;
+    runAction(actEl.dataset.act,pane,actEl.dataset.arg,actEl);
+    return;
+  }
+  const fileEl=e.target.closest('[data-file]');
+  if(fileEl&&!e.target.closest('input')){
+    const pi=+fileEl.dataset.pane,id=fileEl.dataset.file,now=Date.now();
+    if(lastFileClick.id===id&&lastFileClick.pi===pi&&now-lastFileClick.time<500&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
+      lastFileClick={id:null,pi:-1,time:0};
+      tab(pi).sel=[id];tab(pi).anchor=id;
+      openNode(pi,id);
+      return;
+    }
+    lastFileClick={id,pi,time:now};
+    handleFileClick(e,pi,id);
+    return;
+  }
+  const filesEl=e.target.closest('[data-files]');
+  if(filesEl){
+    const pi=+filesEl.dataset.files;
+    state.activePane=pi;state.mobilePane=pi;tab(pi).sel=[];renderAll();
+    return;
+  }
+  if(!e.target.closest('.ctx'))closeCtx();
+});
+document.addEventListener('dblclick',e=>{
+  const fileEl=e.target.closest('[data-file]');
+  if(fileEl&&!e.target.closest('input,button'))openNode(+fileEl.dataset.pane,fileEl.dataset.file);
+});
+document.addEventListener('contextmenu',e=>{
+  const fileEl=e.target.closest('[data-file]');
+  const filesEl=e.target.closest('[data-files]');
+  if(fileEl){e.preventDefault();contextMenu(e.clientX,e.clientY,+fileEl.dataset.pane,fileEl.dataset.file)}
+  else if(filesEl){e.preventDefault();contextMenu(e.clientX,e.clientY,+filesEl.dataset.files,null)}
+});
+document.addEventListener('mousedown',e=>{
+  const box=e.target.closest('[data-panebox]');
+  if(box){
+    const pi=+box.dataset.panebox;
+    if(state.activePane!==pi){
+      state.activePane=pi;state.mobilePane=pi;
+      document.querySelectorAll('[data-panebox]').forEach(b=>b.classList.toggle('active',+b.dataset.panebox===pi));
+      renderSidebar();renderToolbar();renderInspector();renderStatus();
+    }
+  }
+  if(!e.target.closest('.ctx')&&e.button===0&&!e.target.closest('[data-act="menu"]'))closeCtx();
+});
+document.addEventListener('input',e=>{
+  const f=e.target.closest('[data-filter]');
+  if(f){
+    const pi=+f.dataset.filter;
+    tab(pi).filter=f.value;state.activePane=pi;
+    renderPanes();
+    const inp=document.querySelector('[data-filter="'+pi+'"]');
+    if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}
+  }
+});
+document.addEventListener('keydown',e=>{
+  const inField=e.target.closest('input,select,textarea');
+  if(e.target.closest('[data-rename]')){
+    if(e.key==='Enter'){e.preventDefault();commitRename()}
+    else if(e.key==='Escape'){state.renaming=null;renderAll()}
+    return;
+  }
+  if(e.key==='Escape'){
+    if(document.querySelector('.ctx')){closeCtx();return}
+    if($('#overlay').innerHTML){closeModal();return}
+    if(state.jobsOpen){state.jobsOpen=false;renderJobs();return}
+  }
+  if(inField)return;
+  if($('#overlay').innerHTML)return;
+  if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){
+    e.preventDefault();const p=state.activePane,id=selIds(p)[0]||null;
+    const anchor=(id&&document.querySelector('[data-file="'+id+'"][data-pane="'+p+'"]'))||document.querySelector('[data-files="'+p+'"]');
+    if(anchor){const r=anchor.getBoundingClientRect();contextMenu(r.left+12,r.top+20,p,id)}return;
+  }
+  const mod=e.ctrlKey||e.metaKey;
+  const sel=selIds();
+  if(mod&&e.key==='Tab'){e.preventDefault();state.activePane=1-state.activePane;state.mobilePane=state.activePane;renderAll();return}
+  if(e.altKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+    e.preventDefault();state.activePane=e.key==='ArrowLeft'?0:1;state.mobilePane=state.activePane;renderAll();return;
+  }
+  if(mod){
+    const k=e.key.toLowerCase();
+    if(k==='c'&&sel.length){e.preventDefault();setClipboard('copy')}
+    else if(k==='x'&&sel.length){e.preventDefault();setClipboard('cut')}
+    else if(k==='v'){e.preventDefault();pasteClipboard()}
+    else if(k==='a'){e.preventDefault();runAction('select-all',state.activePane)}
+    else if(k==='z'&&e.shiftKey){e.preventDefault();doRedo()}
+    else if(k==='z'){e.preventDefault();doUndo()}
+    else if(k==='y'){e.preventDefault();doRedo()}
+    else if(k==='f'){e.preventDefault();searchDialog('')}
+    else if(k==='n'){e.preventDefault();newFolder()}
+    else if(k==='t'){e.preventDefault();runAction('tab-new',state.activePane)}
+    else if(k==='w'){e.preventDefault();runAction('tab-close',state.activePane,String(state.panes[state.activePane].active))}
+    return;
+  }
+  switch(e.key){
+    case 'F2':e.preventDefault();startRename();break;
+    case 'F5':e.preventDefault();copyToOther('copy');break;
+    case 'F6':e.preventDefault();copyToOther('move');break;
+    case 'Delete':if(sel.length){e.preventDefault();deleteSel()}break;
+    case 'Backspace':e.preventDefault();runAction('up',state.activePane);break;
+    case '?':shortcutsDialog();break;
+    case 'Enter':
+      if(sel.length===1&&!e.target.closest('button')){e.preventDefault();openNode(state.activePane,sel[0])}
+      break;
+    case ' ':
+      if(sel.length===1&&!e.target.closest('button')){e.preventDefault();previewDialog(sel[0])}
+      break;
+    case 'ArrowDown':case 'ArrowRight':case 'ArrowUp':case 'ArrowLeft':{
+      e.preventDefault();
+      const kids=sortedChildren(state.activePane).map(n=>n.id);
+      if(!kids.length)break;
+      const cur=kids.indexOf(sel[sel.length-1]);
+      const delta=(e.key==='ArrowDown'||e.key==='ArrowRight')?1:-1;
+      const next=kids[Math.min(kids.length-1,Math.max(0,(cur<0?0:cur+delta)))];
+      tab().sel=[next];tab().anchor=next;renderAll();
+      const el=document.querySelector('[data-file="'+next+'"]');
+      if(el)el.focus();
+      break}
+  }
+});
+/* dra och släpp */
+let dragIds=[];
+document.addEventListener('dragstart',e=>{
+  const fileEl=e.target.closest('[data-file]');
+  if(!fileEl||state.renaming){if(state.renaming)e.preventDefault();return}
+  const pi=+fileEl.dataset.pane,id=fileEl.dataset.file;
+  const t=tab(pi);
+  if(!t.sel.includes(id)){t.sel=[id];t.anchor=id;fileEl.classList.add('sel')}
+  dragIds=t.sel.slice();
+  e.dataTransfer.effectAllowed='copyMove';
+  e.dataTransfer.setData('text/plain',dragIds.map(x=>node(x).name).join(', '));
+});
+function dropDest(e){
+  const fileEl=e.target.closest('[data-file]');
+  if(fileEl){
+    const n=node(fileEl.dataset.file);
+    if(n&&isFolderLike(n)&&!dragIds.includes(n.id))return{id:n.id,el:fileEl};
+  }
+  const dropEl=e.target.closest('[data-drop]');
+  if(dropEl)return{id:dropEl.dataset.drop,el:dropEl};
+  const box=e.target.closest('[data-panebox]');
+  if(box)return{id:curDir(+box.dataset.panebox),el:box};
+  return null;
+}
+document.addEventListener('dragover',e=>{
+  if(!dragIds.length)return;
+  const d=dropDest(e);
+  document.querySelectorAll('.drop-ok').forEach(el=>{if(!d||el!==d.el)el.classList.remove('drop-ok')});
+  if(d&&node(d.id)&&node(d.id).type!=='archive'){
+    e.preventDefault();
+    e.dataTransfer.dropEffect=e.altKey?'move':'copy';
+    d.el.classList.add('drop-ok');
+  }
+});
+document.addEventListener('drop',e=>{
+  if(!dragIds.length)return;
+  const d=dropDest(e);
+  document.querySelectorAll('.drop-ok').forEach(el=>el.classList.remove('drop-ok'));
+  if(d&&node(d.id)){
+    e.preventDefault();
+    const mode=e.altKey?'move':'copy';
+    enqueueJob((mode==='move'?'Flyttar':'Kopierar')+' '+dragIds.length+' objekt till '+node(d.id).name,
+      dragIds.slice(),d.id,mode,
+      (mode==='move'?'Flyttade ':'Kopierade ')+dragIds.length+' objekt till '+node(d.id).name+' (dra & släpp)');
+  }
+  dragIds=[];
+});
+document.addEventListener('dragend',()=>{
+  dragIds=[];
+  document.querySelectorAll('.drop-ok').forEach(el=>el.classList.remove('drop-ok'));
+});
+document.addEventListener('pointerover',e=>{
+  if(e.pointerType!=='mouse'||!state.hoverPreview)return;
+  const row=e.target.closest&&e.target.closest('[data-file]');
+  if(!row||e.target.closest('button,input,select,textarea')||$('#overlay').innerHTML||document.querySelector('.ctx'))return;
+  startHoverPreview(row,{x:e.clientX,y:e.clientY});
+});
+document.addEventListener('pointermove',e=>{
+  if(e.pointerType==='mouse'&&hoverRow&&hoverRow.contains(e.target))hoverPoint={x:e.clientX,y:e.clientY};
+});
+document.addEventListener('pointerout',e=>{
+  if(!hoverRow||!hoverRow.contains(e.target))return;
+  if(e.relatedTarget&&e.relatedTarget.nodeType&&hoverRow.contains(e.relatedTarget))return;
+  cancelHoverPreview();
+});
+['pointerdown','contextmenu','dragstart','keydown','scroll'].forEach(name=>document.addEventListener(name,cancelHoverPreview,true));
+window.addEventListener('blur',cancelHoverPreview);
+window.addEventListener('resize',cancelHoverPreview);
+
+/* ================= storleksändring av fönsterpaneler ================= */
+const layoutPrefs={sidebar:null,inspector:null,left:null};
+let panelDrag=null;
+function clampNumber(value,min,max){return Math.max(min,Math.min(value,max))}
+function loadLayoutPrefs(){
+  try{
+    const v=JSON.parse(localStorage.getItem('fluxfiles-design-layout')||'{}');
+    if(Number.isFinite(v.sidebar))layoutPrefs.sidebar=clampNumber(v.sidebar,144,360);
+    if(Number.isFinite(v.inspector))layoutPrefs.inspector=clampNumber(v.inspector,180,400);
+    if(Number.isFinite(v.left))layoutPrefs.left=clampNumber(v.left,0.2,0.8);
+  }catch{}
+  applyLayoutPrefs();
+}
+function applyLayoutPrefs(){
+  const m=$('#main'),p=$('#panel-workspace');
+  if(layoutPrefs.sidebar!==null)m.style.setProperty('--sidebar-size',layoutPrefs.sidebar+'px');
+  if(layoutPrefs.inspector!==null)m.style.setProperty('--inspector-size',layoutPrefs.inspector+'px');
+  if(layoutPrefs.left!==null)p.style.setProperty('--left-panel',(layoutPrefs.left*100).toFixed(3)+'%');
+}
+function storeLayoutPrefs(){try{localStorage.setItem('fluxfiles-design-layout',JSON.stringify(layoutPrefs))}catch{}}
+function syncResizeARIA(){
+  const main=$('#main'),panes=$('#panes'),left=panes&&panes.querySelector('[data-panebox="0"]');
+  if(!main||!panes||!left)return;
+  const handles=[
+    [main.querySelector('[data-resize="sidebar"]'),$('#sidebar').getBoundingClientRect().width,main.clientWidth],
+    [main.querySelector('[data-resize="inspector"]'),$('#inspector').getBoundingClientRect().width,main.clientWidth],
+    [panes.querySelector('[data-resize="panes"]'),left.getBoundingClientRect().width,panes.clientWidth]
+  ];
+  handles.forEach(([h,n,d])=>{if(h&&d>0)h.setAttribute('aria-valuenow',String(Math.round(n/d*100)))});
+}
+function panelResizeMetrics(kind,startX){
+  const m=$('#main'),panes=$('#panes'),left=panes.querySelector('[data-panebox="0"]');
+  const sidebar=$('#sidebar'),insp=$('#inspector');
+  const baseWidth=kind==='panes'?left.getBoundingClientRect().width:kind==='sidebar'?sidebar.getBoundingClientRect().width:insp.getBoundingClientRect().width;
+  const full=kind==='panes'?panes.clientWidth:m.clientWidth;
+  return {kind,startX,baseWidth,full,sideWidth:sidebar.getBoundingClientRect().width,
+    inspectorWidth:innerWidth>1240&&!insp.hidden?insp.getBoundingClientRect().width:0};
+}
+function resizePanelAt(metrics,x){
+  const {kind,startX,baseWidth,full,sideWidth,inspectorWidth}=metrics;
+  if(full<=0)return;
+  const delta=x-startX;
+  if(kind==='panes'){
+    const available=Math.max(1,full-8),min=Math.min(190,available*.38);
+    const width=clampNumber(baseWidth+delta,min,available-min);
+    layoutPrefs.left=clampNumber(width/full,0.2,0.8);
+  }else if(kind==='sidebar'){
+    const max=Math.max(144,Math.min(360,full-inspectorWidth-350-28));
+    layoutPrefs.sidebar=clampNumber(baseWidth+delta,144,max);
+  }else if(kind==='inspector'){
+    const max=Math.max(180,Math.min(400,full-sideWidth-350-28));
+    layoutPrefs.inspector=clampNumber(baseWidth-delta,180,max);
+  }
+  applyLayoutPrefs();syncResizeARIA();
+}
+document.addEventListener('pointerdown',e=>{
+  const handle=e.target.closest&&e.target.closest('[data-resize]');
+  if(!handle||e.button!==0||innerWidth<=900)return;
+  e.preventDefault();cancelHoverPreview();
+  panelDrag={...panelResizeMetrics(handle.dataset.resize,e.clientX),pointerId:e.pointerId};
+  document.body.classList.add('panel-resizing');handle.classList.add('dragging');
+  if(handle.setPointerCapture)try{handle.setPointerCapture(e.pointerId)}catch{}
+});
+document.addEventListener('pointermove',e=>{
+  if(!panelDrag||panelDrag.pointerId!==e.pointerId)return;
+  e.preventDefault();resizePanelAt(panelDrag,e.clientX);
+});
+function endPanelResize(e){
+  if(!panelDrag||(e&&panelDrag.pointerId!==e.pointerId))return;
+  panelDrag=null;document.body.classList.remove('panel-resizing');
+  document.querySelectorAll('.resize-handle.dragging').forEach(el=>el.classList.remove('dragging'));
+  storeLayoutPrefs();
+}
+document.addEventListener('pointerup',endPanelResize);
+document.addEventListener('pointercancel',endPanelResize);
+window.addEventListener('blur',()=>endPanelResize());
+window.addEventListener('resize',()=>{syncResizeARIA()});
+document.addEventListener('keydown',e=>{
+  const handle=e.target.closest&&e.target.closest('[data-resize]');
+  if(!handle||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+  e.preventDefault();e.stopImmediatePropagation();
+  resizePanelAt(panelResizeMetrics(handle.dataset.resize,0),e.key==='ArrowLeft'?-16:16);
+  storeLayoutPrefs();
+},true);
+
+/* ================= init ================= */
+loadLayoutPrefs();
+$('#swap-panes').innerHTML=ic('swap');
+$('#brandmark').innerHTML='<span style="color:#fff;display:grid;place-items:center">'+ic('bolt')+'</span>';
+$('#searchbox').innerHTML=ic('search','sm')
+  +'<input type="text" id="global-search" placeholder="Sök filer… tryck Enter" aria-label="Sök filer">'
+  +'<button class="iconbtn" data-act="search-open" title="Avancerad sökning" aria-label="Avancerad sökning">'+ic('filter','sm')+'</button>';
+$('#global-search').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){searchDialog(e.target.value.trim());e.target.value=''}
+});
+$('#btn-undo').innerHTML=ic('undo');
+$('#btn-redo').innerHTML=ic('redo');
+$('#btn-history').innerHTML=ic('history');
+$('#btn-insp').innerHTML=ic('panel');
+$('#btn-theme').innerHTML=ic('moon');
+$('#btn-settings').innerHTML=ic('gear');
+$('#btn-keys').innerHTML=ic('keys');
+logHist('bolt','FluxFiles startade – designkoncept med påhittade filer');
+renderAll();
+setTimeout(()=>toast('Välkommen! Högerklicka på en fil för att kopiera, sedan i målpanelen för att klistra in.','Visa genvägar',shortcutsDialog),600);
+</script>
+</body>
+</html>
