@@ -1,0 +1,32 @@
+# FluxFiles PDF subprocess isolation proof — private review only
+
+Standalone source/lock/fixture proof, **not wired to FluxFiles native IPC, UI, CI packaging or release**. Not a general PDF renderer or security approval. Tested x86_64 Linux only, Rust/Cargo 1.101.0; other platforms, actual Tauri native picker/sidecar packaging, physical devices, and broader compatibility unverified.
+
+## Actual bounded behavior
+
+- Existing selected snapshots are bytes only, max 8 MiB aggregate, eight inputs, 256 output pages. Fixed binary protocol; zero selection means all pages, explicit 1-based selection preserves requested order. One combined or extracted subset PDF per call, not atomic multi-output splitting.
+- Pinned MIT **lopdf 0.48.0** (crate SHA256 matches Cargo.lock: e32d92ba4102ffe82657c3a174078dac23c6ba3190357ff0dd4e8c10585a3328), default features disabled; pinned libc 0.2.192 matches existing workspace lock version. Both `LoadOptions::with_max_decompressed_size` (object/xref streams) and `Stream::decompressed_content_with_limit` (selected stream validation) cap expansion at 8 MiB per stream. Selected resource graph cap 20k referenced objects, depth 64, page tree depth 32, total expanded selected streams 32 MiB, final output 16 MiB. Fresh page tree and reachable selected resource graph preserve ordinary content, fonts and searchable text, media/crop/other page boxes, rotation and groups. Output reparsed for page-tree integrity in the same isolated process.
+- Explicitly limited to conventional unencrypted PDFs with raw or Flate-only streams without DecodeParms. All encrypted PDFs, including empty passwords (automatic decrypt is detected via retained encryption state), fail closed. No supplied password API in this proof. DCT/JPX/JBIG2/other filters, unusual inherited or indirect structures, forms/signatures/annotations/actions, outlines, metadata, alternate content and other unsupported constructs may be rejected or intentionally omitted. No PDF→image/Office conversion, OCR, compression, repair, editing, rendering, JavaScript execution, or XML/external resource handling. Resource graphs may contain shared/hidden content; **not redaction**. Result remains untrusted to downstream viewers; process isolation proof does not certify arbitrary PDF rendering.
+- Linux worker installs hard RLIMIT_AS 256 MiB, CPU 3 sec, FSIZE 16 MiB, CORE 0, NOFILE 3, closes every descriptor ≥3, PR_SET_NO_NEW_PRIVS, architecture-checked seccomp syscall **allowlist** before reading any document byte. No opening external files, network sockets/connect, process creation, executable launches, ptrace, arbitrary IPC, or external path metadata syscalls. Unsupported isolation fails closed. Tested kernel behavior: actual 512 MiB mmap returns ENOMEM, open/socket EPERM, synthetic inheritable fd100 closed, worker environment empty, CPU spin terminated by kernel signal. Probe modes are for proof only and must be omitted from production sidecar.
+- Parent launches fixed trusted absolute bundled executable with cleared environment, piped bytes, stderr discarded; concurrent bounded input/output pipes, 5-second wall timeout, cancellable kill+wait, child errors/partial/oversize output discarded. No PDF parsing in unrestricted parent. Typed VerifiedPdf only returned after successful worker exit and PDF prefix; parser/structure verification stays inside child.
+- Publication proof accepts a pre-authorized selected directory file descriptor and only a new PDF leaf name; O_TMPFILE (0600), verified bytes read back, fsync, verified procfs linkat no-clobber; cancellation and supplied native commit gate before link, no rollback after publication. Unsupported filesystem fails closed, directory fsync reported separately. Native adapter must revalidate selected destination path/identity before commit if moved; worker never sees paths. No arbitrary renderer command or private data.
+
+## Reproduce
+
+Checked-in fixtures all synthetic. `tests/generate_fixtures.py` reproduces them with local reportlab/pypdf (already available in review environment), including independent conventional multipage files, encrypted empty/nonempty files, compressed nested/content/object-stream bombs, cycle and active/external references. Build and tests use pinned Rust dependencies:
+
+```sh
+cargo test --locked --offline -- --test-threads=1
+```
+
+Actual 6/6 integration groups passed (TESTS.txt). Valid object-stream/Flate inputs, merge/extract text/order/crop/rotation, malformed/oversize/nested/object-stream bomb/cycle/encrypted/external/active rejection, no transferred source page/catalog JS actions, hard memory/CPU/wall/output caps, scoped cancellation, no inherited fd/env, no-clobber/commit-denied/cancel preservation. Native UI/picker and packaged app not tested.
+
+## Minimal integration proposal (after independent review)
+
+1. Build trusted sidecar from pinned lock into app resources; verify fixed package identity/location, no user supplied executable or arguments, remove proof modes. Run only on independently tested x86_64 Linux supported kernel/filesystem.
+2. Native picker prompts for selected PDF files and one new output filename; no raw path IPC. Bind each source descriptor and destination directory identity before explicit confirmation and use existing local descriptor-pinned snapshot mechanism (bounded aggregate 8 MiB); validate actual inputs after confirmation. No personal data in tests.
+3. Existing shared mutation lease/reservation held through native dialogs, worker, verification and commit. Register scoped cancellation before spawning, prevent stale delayed dispatch/reload, kill and wait for worker before freeing lease, no document/path/password in logs.
+4. Only after worker success, revalidate destination selection and enter shared verified commit gate, publish no-clobber into same selected directory. One output operation; multi-file split needs separately verified transactional semantics. Report unsupported formats separately from a completed operation.
+5. Native UI scope/compatibility warning, independent code and security review, actual packaged sidecar/cancellation/malicious fixture/physical Linux tests before feature exposure or release.
+
+References: [lopdf official package](https://crates.io/crates/lopdf/0.48.0), [official crate API](https://docs.rs/lopdf/0.48.0/lopdf/), [upstream MIT repository](https://github.com/J-F-Liu/lopdf). Dependency licenses in THIRD-PARTY.txt. Direct dependency license texts included. Full license review and redistribution notices required before any bundle.

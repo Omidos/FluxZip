@@ -28,7 +28,8 @@ export interface UpdateCheckResult {
 }
 
 const REPO_RELEASES_URL = "https://api.github.com/repos/Omidos/FluxZip/releases?per_page=10";
-const CACHE_KEY = "fluxzip-update-check-v3";
+// v3 could contain a CLI download incorrectly selected for the desktop app.
+const CACHE_KEY = "fluxzip-update-check-v4";
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 interface GitHubRelease {
@@ -75,12 +76,16 @@ export function compareVersions(a: string, b: string): number {
   return Math.sign(pa.prerelease.length - pb.prerelease.length);
 }
 
+const linuxPortable = /linux-x64-portable\.tar\.gz$/i;
+
 function pickAssetForOs(assets: ReleaseAsset[] | undefined, os: string): ReleaseAsset | null {
   if (!assets || !assets.length) return null;
   const matchers: Record<string, RegExp[]> = {
-    linux: [/amd64\.deb$/i, /linux-x64-portable\.tar\.gz$/i, /linux-x64$/i],
-    windows: [/x64-setup\.exe$/i, /windows-x64\.exe$/i],
-    macos: [/universal\.dmg$/i, /macos-universal$/i],
+    // Bare fluxzip-linux-x64 / windows / macos binaries are CLI artifacts,
+    // not desktop installers. Prefer a Linux portable package without admin.
+    linux: [linuxPortable, /amd64\.deb$/i],
+    windows: [/x64-setup\.exe$/i],
+    macos: [/universal\.dmg$/i],
     android: [/android-arm64\.apk$/i, /\.apk$/i],
   };
   for (const re of matchers[os] ?? []) {
@@ -150,7 +155,10 @@ export async function checkForUpdates(
     const newer = candidates.filter((r) => compareVersions(r.tag_name, currentVersion) > 0);
     // Prefer the newest release carrying a package for this platform. Preserve
     // the informational release-page fallback when no newer package matches.
-    const newest = newer.find((r) => pickAssetForOs(r.assets, os) !== null) ?? newer[0];
+    const portable = os === "linux"
+      ? newer.find((r) => r.assets?.some((asset) => linuxPortable.test(asset.name)))
+      : undefined;
+    const newest = portable ?? newer.find((r) => pickAssetForOs(r.assets, os) !== null) ?? newer[0];
     const hasNewer = newest !== undefined;
     const matchedAsset = hasNewer ? pickAssetForOs(newest.assets, os) : null;
     const checksumsAsset = hasNewer

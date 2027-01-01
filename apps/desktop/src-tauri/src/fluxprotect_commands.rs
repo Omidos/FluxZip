@@ -20,10 +20,10 @@ mod linux {
  struct Requests{active:Option<(String,LegacyCancellation)>,cancelled:VecDeque<String>}
  #[derive(Clone,Default)]
  pub struct FluxProtectControl{requests:Arc<Mutex<Requests>>}
- struct Active{control:FluxProtectControl,id:String}
+ pub(crate) struct Active{control:FluxProtectControl,id:String}
  impl Drop for Active{fn drop(&mut self){if let Ok(mut a)=self.control.requests.lock(){if a.active.as_ref().is_some_and(|(id,_)|id==&self.id){a.active=None}}}}
  impl FluxProtectControl{
-  fn start(&self,id:&str,reservation:&LegacyReservation)->Result<Active,CommandError>{
+  pub(crate) fn start(&self,id:&str,reservation:&LegacyReservation)->Result<Active,CommandError>{
    let mut a=self.requests.lock().map_err(|_|error("error","Backup unavailable"))?;
    if let Some(index)=a.cancelled.iter().position(|cancelled|cancelled==id){
     a.cancelled.remove(index);return Err(error("cancelled","Backup operation cancelled"))

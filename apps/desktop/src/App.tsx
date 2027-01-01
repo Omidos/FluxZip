@@ -1,3 +1,4 @@
+import { PdfPagesLauncher } from "./components/PdfPagesLauncher";
 import { FluxProtectLauncher } from "./components/FluxProtectLauncher";
 import { AdvancedSearchLauncher } from "./components/AdvancedSearchLauncher";
 import { DuplicateFinderLauncher } from "./components/DuplicateFinderLauncher";
@@ -706,6 +707,7 @@ export function App() {
           {!android&&<DuplicateFinderLauncher sv={sv} disabled={running} os={system.os}/>}
           {!android&&<CleanDiskLauncher sv={sv} disabled={running} os={system.os}/>}
           {!android&&<FluxProtectLauncher sv={sv} disabled={running} os={system.os}/>}
+          {!android&&<PdfPagesLauncher sv={sv} disabled={running} os={system.os}/>}
         </nav>
 
         <div className="header-controls">
@@ -762,6 +764,12 @@ export function App() {
                   ? `${updateInfo.asset.name} (${Math.max(1, Math.round(updateInfo.asset.size / 1024 / 1024))} MB)`
                   : updateInfo.name}
               </span>
+              {system.os === "linux" && updateInfo.asset && /\.deb$/i.test(updateInfo.asset.name) && (
+                <small>{sv ? "Systempaket – kan kräva administratörsrättigheter." : "System package – may require administrator privileges."}</small>
+              )}
+              {system.os === "linux" && updateInfo.asset && /linux-x64-portable\.tar\.gz$/i.test(updateInfo.asset.name) && (
+                <small>{sv ? "Portabelt paket – packa upp i din egen mapp. Befintliga systemberoenden krävs." : "Portable package – extract into your own folder. Existing system dependencies required."}</small>
+              )}
               {updateInfo.sha256 && (
                 <div className="update-sha-row">
                   <code className="mono" title={`SHA256: ${updateInfo.sha256}`}>
@@ -802,7 +810,7 @@ export function App() {
                 onClick={() => { void openExternalUrl(updateInfo.asset?.browser_download_url ?? updateInfo.url); }}
               >
                 <Icon name="download" size={14} />
-                {sv ? "Hämta" : "Download"}
+                {updateInfo.asset ? (sv ? "Hämta" : "Download") : (sv ? "Visa release" : "View release")}
               </button>
               <button
                 className="btn ghost small"

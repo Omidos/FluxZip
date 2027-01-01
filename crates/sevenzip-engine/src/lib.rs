@@ -1,4 +1,5 @@
 mod native_7z;
+mod iso9660;
 mod tar_zst;
 
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -70,6 +71,7 @@ impl SevenZipEngine {
         match format{
             ArchiveFormat::SevenZip=>native_7z::list_7z_open(archive,file,password,cancel),
             ArchiveFormat::TarZst=>tar_zst::scan_tar_zst_open(archive,file,None,cancel).map(|(listing,_)|listing),
+            ArchiveFormat::Iso if password.is_none()=>iso9660::list(archive,file,cancel),
             _=>Err(ArchiveError::Unsupported("Virtual filesystem supports ZIP, 7z and TAR.ZST".into())),
         }
     }
@@ -77,6 +79,7 @@ impl SevenZipEngine {
         match format{
             ArchiveFormat::SevenZip=>native_7z::preview_7z_open(file,canonical,password,cancel),
             ArchiveFormat::TarZst=>tar_zst::scan_tar_zst_open(archive,file,Some(canonical),cancel).map(|(_,bytes)|bytes.expect("validated preview")),
+            ArchiveFormat::Iso if password.is_none()=>iso9660::preview(file,canonical,cancel),
             _=>Err(ArchiveError::Unsupported("Preview supports ZIP, 7z and TAR.ZST".into())),
         }
     }

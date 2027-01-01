@@ -1146,6 +1146,7 @@ dependencies = [
  "fluxzip-zip-engine",
  "getrandom 0.4.4",
  "image",
+ "libc",
  "quick-xml",
  "rusqlite",
  "rustix",

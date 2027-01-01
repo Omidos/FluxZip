@@ -61,6 +61,12 @@ jobs:
           npm ci
           npm run build
           cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: Opt-in Linux PDF worker isolation and native compile tests
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --locked --manifest-path apps/desktop/pdf-worker/Cargo.toml --features proof-probes -- --test-threads=1
+          python scripts/prepare-pdf-worker.py
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --features pdf-page-worker
       - name: Existing frontend and Android preparation regression checks
         working-directory: apps/desktop
         shell: bash
@@ -92,7 +98,7 @@ jobs:
       - name: Build unsigned Linux test package
         if: runner.os == 'Linux'
         working-directory: apps/desktop
-        run: npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb -- --locked
+        run: npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb --features pdf-page-worker -- --locked
 
   android_compile:
     name: Verify Android ARM64 (no signing or publication)

@@ -27,6 +27,9 @@ mod jobs_ipc;
 #[cfg(target_os="linux")]
 mod fluxprotect;
 mod fluxprotect_commands;
+#[cfg(all(target_os="linux",target_arch="x86_64",feature="pdf-page-worker"))]
+mod pdf_page_selection;
+mod pdf_page_commands;
 mod sqlite_preview;
 mod image_resize;
 mod image_pdf;
@@ -598,10 +601,14 @@ pub fn run() {
         .manage(archive_vfs::ArchiveSessions::default())
         .manage(clean_disk_commands::CleanDiskControl::default())
         .manage(fluxprotect_commands::FluxProtectControl::default())
+        .manage(pdf_page_commands::PdfPageControl::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             fluxprotect_commands::run_fluxprotect,
+            pdf_page_commands::pdf_page_worker_available,
+            pdf_page_commands::run_pdf_pages,
+            pdf_page_commands::cancel_pdf_pages,
             fluxprotect_commands::cancel_fluxprotect,
             disk_image_commands::inspect_selected_disk_image,
             get_system_info,

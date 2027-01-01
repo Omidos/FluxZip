@@ -1,0 +1,19 @@
+[package]
+name = "fluxpdf-worker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[workspace]
+[features]
+proof-probes = []
+[dependencies]
+lopdf = { version = "=0.48.0", default-features = false }
+libc = "=0.2.192"
+sha2 = "=0.11.3"
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+strip = true
+lto = "thin"

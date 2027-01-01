@@ -7,6 +7,10 @@ description = "FluxZip — Fast parallel ZIP/Zip64 & 7-Zip archive manager"
 
 [workspace]
 
+[features]
+# CI/private opt-in only; requires source-built embedded worker bytes.
+pdf-page-worker = []
+
 [lib]
 name = "fluxzip_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -48,6 +52,7 @@ tauri-plugin-android-fs = { version = "=31.0.1", default-features = false }
 windows-sys = { version = "=0.61.2", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_Foundation", "Win32_System_Registry"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libc = "=0.2.192"
 rustix = { version = "=1.1.7", features = ["fs", "process", "std"] }
 sha2 = "=0.11.3"
 fluxzip-zip-engine = { path = "../../../crates/zip-engine" }

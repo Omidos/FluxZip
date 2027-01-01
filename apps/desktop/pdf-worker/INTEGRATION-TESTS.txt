@@ -1,0 +1,27 @@
+Actual local d477 opt-in PDF native integration proof, x86_64 Linux.
+Rust/Cargo 1.101.0, pinned lockfiles, all input files synthetic.
+- cargo test --offline --locked --features proof-probes -- --test-threads=1
+  7 passed; 0 failed. Original isolation/CPU/AS/timeout/cancel/output cap,
+  order/crop/rotation/searchable text, no-clobber, hostile PDF/active data,
+  plus wrong embedded SHA rejected and sealed worker executes unchanged
+  even after original source buffer is overwritten.
+- CARGO_NET_OFFLINE=true python scripts/prepare-pdf-worker.py
+  Actual release build source-produced ELF: 1454168 bytes.
+  SHA256 fff4f9ce4311e95eb0e736c5dd74f0fc121e211bb9361a144c8feed69678035d.
+  Release binary and embedded data matched byte for byte; direct release
+  --sandbox-probe / --hang-probe / --oversize-probe all exit 74, no stdout.
+- Isolated native harness compiled exact fluxprotect.rs, jobs.rs,
+  jobs_dispatch.rs, archive_files.rs, file_manager.rs, pdf_page_selection.rs
+  and actual embedded release worker; 65 passed, 0 failed, 1 baseline ignored.
+  Real selected PDFs, ordered ranges, new output, original byte preservation,
+  shared lease and commit gate; source swap, destination directory swap,
+  alias, existing output, cancellation all fail closed.
+- Actual React DOM check tests/check_pdf_pages_launcher_dom.mjs:
+  capability gating, ordered range-only IPC, early cancel no dispatch,
+  scoped unmount cancel, stale result suppression PASS.
+- npm run build (strict TypeScript and Vite): PASS.
+- cargo metadata --locked --no-deps --features pdf-page-worker: PASS.
+NOT VERIFIED: full native Tauri picker/IPC compile, physical native dialog,
+packaged main app execution, actual installer/platform matrix (GTK/WebKit
+system prerequisites unavailable here). Proposed Linux opt-in CI gate
+must pass; feature disabled by default; no production release.

@@ -22,3 +22,6 @@ Thumbs.db
 
 __pycache__/
 *.pyc
+
+# Source-built opt-in embedded PDF sidecar image and digest; never commit binaries.
+/apps/desktop/src-tauri/binaries/fluxpdf-worker-embedded-*

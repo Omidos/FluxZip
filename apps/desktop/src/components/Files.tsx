@@ -461,19 +461,23 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
   };
   const renderPane=(pane:PaneId)=>{
     const d=dirs[pane],entries=rows(pane),selectedHere=entries.filter(e=>selected.includes(e.path));
-    return <section className={`browser-pane native-pane ${active===pane?"focused":""}`} key={pane} tabIndex={0} aria-label={sv?"Filer":"Files"} onFocus={()=>setActive(pane)} onClick={()=>setActive(pane)} onKeyDown={event=>{
-      if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement||event.target instanceof HTMLElement&&event.target.closest(".native-context"))return;
+    return <section className={`browser-pane native-pane ${active===pane?"focused":""}`} key={pane} tabIndex={0} aria-label={dual?(pane===0?(sv?"Vänster filpanel":"Left files"):(sv?"Höger filpanel":"Right files")):(sv?"Filer":"Files")} onFocus={()=>setActive(pane)} onClick={()=>setActive(pane)} onKeyDown={event=>{
+      // Only pane background and file rows own file shortcuts. Sort, tab,
+      // close, filter and other native controls keep their own keyboard action.
+      if(event.target instanceof HTMLElement&&event.target!==event.currentTarget&&!event.target.closest(".file-entry"))return;
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="t"){event.preventDefault();createTab(pane);return;}
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="w"){event.preventDefault();closeTab(pane,activeTabs[pane]);return;}
-      if(event.key==="Tab"&&dual&&event.target===event.currentTarget){event.preventDefault();const p=pane===0?1:0;setActive(p);dialog.current?.querySelectorAll<HTMLElement>(".native-pane")[p]?.focus();return;}
+      // Let the browser traverse the complete pane and its controls with Tab.
       if((event.key==="F5"||event.key==="F6")&&mode==="browse"&&dual&&isTauri()){event.preventDefault();const other=dirs[pane===0?1:0];const destination=other?.access?other.path:null;if(d?.access&&destination&&selectedHere.length>0)setManage({kind:event.key==="F6"?"move":"copy",path:selectedHere[0].path,paths:selectedHere.map(e=>e.path),destination});else setAt(setErrors,pane,sv?"Markera objekt och öppna en tillgänglig målmapp i den andra panelen.":"Select items and open an accessible destination in the other pane.");return;}
       if(event.key==="Escape"){event.preventDefault();setAt(setSearch,pane,"");setDesktopSearch(false);setContext(null);return;}
       if(mode==="browse"&&isTauri()&&d?.access&&(event.ctrlKey||event.metaKey)&&["c","x"].includes(event.key.toLowerCase())&&selectedHere.length>0){event.preventDefault();setClipboard({paths:selectedHere.map(e=>e.path),moving:event.key.toLowerCase()==="x"});return;}
       if(mode==="browse"&&isTauri()&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="v"&&clipboard&&d?.access){event.preventDefault();setManage({kind:clipboard.moving?"move":"copy",path:clipboard.paths[0],paths:clipboard.paths,destination:d.path});return;}
       if(mode==="browse"&&isTauri()&&d?.access&&event.key==="F2"&&selectedHere.length>0){event.preventDefault();if(selectedHere.length>1)setBatch(selectedHere);else setManage({kind:"rename",path:selectedHere[0].path,name:selectedHere[0].name});return;}
       if(mode==="browse"&&isTauri()&&d?.access&&event.key==="Delete"&&selectedHere.length>0){event.preventDefault();setManage({kind:"delete",path:selectedHere[0].path,paths:selectedHere.map(e=>e.path)});return;}
-      if(event.key===" "&&selectedHere.length===1&&!selectedHere[0].isDir&&mode==="browse"){event.preventDefault();if(archiveSupported(selectedHere[0].name,fullFormats))setArchiveBrowser(selectedHere[0].path);else setQuickLook({row:selectedHere[0],pane});return;}
-      if(event.key==="Enter"&&selectedHere.length===1){event.preventDefault();activateEntry(selectedHere[0],pane);return;}
+      // Selected-row fallback belongs only to the focused pane itself.
+      const paneActivation=event.target===event.currentTarget&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey;
+      if(paneActivation&&event.key===" "&&selectedHere.length===1&&!selectedHere[0].isDir&&mode==="browse"){event.preventDefault();if(archiveSupported(selectedHere[0].name,fullFormats))setArchiveBrowser(selectedHere[0].path);else setQuickLook({row:selectedHere[0],pane});return;}
+      if(paneActivation&&event.key==="Enter"&&selectedHere.length===1){event.preventDefault();activateEntry(selectedHere[0],pane);return;}
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="a"){event.preventDefault();setSelected(entries.map(e=>e.path));return;}
       if(event.key==="F3"||((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==="d")){event.preventDefault();setDualMode();return;}
       if(event.key.length===1&&event.key!==" "&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();setDesktopSearch(true);setAt(setSearch,pane,search[pane]+event.key);}
@@ -493,7 +497,14 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
               onPointerDown={event=>{if(event.button===0)secondaryGesture.current=false;if(mode==="browse"&&event.button===2){secondaryGesture.current=true;event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY,event.currentTarget);}}}
               onMouseDown={event=>{if(event.button===0)secondaryGesture.current=false;if(mode==="browse"&&event.button===2){secondaryGesture.current=true;event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY,event.currentTarget);}}}
               onPointerUp={event=>{if(mode==="browse"&&event.button===2){secondaryGesture.current=true;event.preventDefault();event.stopPropagation();showEntryMenu(e,pane,event.clientX,event.clientY,event.currentTarget);}}}
-              onKeyDown={event=>{if(mode==="browse"&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();event.stopPropagation();const r=event.currentTarget.getBoundingClientRect();showEntryMenu(e,pane,r.left,r.bottom,event.currentTarget);}}}
+              onKeyDown={event=>{
+                if(mode==="browse"&&(event.key==="ContextMenu"||(event.shiftKey&&event.key==="F10"))){event.preventDefault();event.stopPropagation();const r=event.currentTarget.getBoundingClientRect();showEntryMenu(e,pane,r.left,r.bottom,event.currentTarget);return;}
+                if(event.ctrlKey||event.metaKey||event.altKey)return;
+                // A keyboard-focused row is the intended target, even when a
+                // different row was last selected by mouse. Never use stale selection.
+                if(event.key==="Enter"){event.preventDefault();event.stopPropagation();if(!event.repeat){if(mode==="browse"){setSelected([e.path]);selectionAnchor.current=e.path;}activateEntry(e,pane);}return;}
+                if(event.key===" "){event.stopPropagation();if(mode==="browse"&&!e.isDir){event.preventDefault();if(!event.repeat){setSelected([e.path]);selectionAnchor.current=e.path;if(archiveSupported(e.name,fullFormats))setArchiveBrowser(e.path);else setQuickLook({row:e,pane});}}}
+              }}
               onClick={event=>selectEntry(event,e,pane)} onDoubleClick={event=>{if(event.button===0&&mode==="browse")activateEntry(e,pane);}}>
               <span className="native-name" title={e.name}><DesktopFileGlyph name={glyph.name} kind={glyph.kind} size={grid?78:24}/><span>{e.name}</span></span>
               {!grid&&<><span className="native-date">{e.modified?new Date(e.modified).toLocaleDateString("sv-SE"):"—"}</span><span className="native-type-col">{e.isDir?(sv?"Mapp":"Folder"):getType(e)}</span><span className="native-size-col">{e.isDir?"—":formatBytes(e.sizeBytes)}</span></>}
