@@ -21,24 +21,25 @@ fn check(token:&CancelToken)->Result<()>{if token.is_cancelled(){Err(ArchiveErro
 fn digest(b:&[u8])->[u8;32]{Sha256::digest(b).into()}
 fn local(fd:&OwnedFd)->bool{fs::fstatfs(fd).is_ok_and(|s|matches!(s.f_type as u64&0xffff_ffff,0xef53|0x58465342|0x9123683e|0xf2f52010|0x01021994|0x794c7630|0x858458f6))}
 fn valid_path(path:&Path)->bool{let bytes=path.as_os_str().as_bytes();bytes.len()<=4096&&bytes.first()==Some(&b'/')&&!bytes[1..].split(|b|*b==b'/').any(|p|p.is_empty()||p==b"."||p==b"..")}
-fn open_dir(path:&Path)->Result<OwnedFd>{
+pub(crate) fn open_dir(path:&Path)->Result<OwnedFd>{
  if path!=Path::new("/")&&!valid_path(path){return Err(invalid("Choose an absolute local path without links or aliases"))}
  let flags=OFlags::PATH|OFlags::DIRECTORY|OFlags::NOFOLLOW|OFlags::CLOEXEC;let mut fd=fs::open("/",flags,Mode::empty()).map_err(|_|changed())?;
  if !local(&fd){return Err(changed())}
  for c in path.components(){match c{Component::RootDir=>{},Component::Normal(n)=>{fd=fs::openat(&fd,n,flags,Mode::empty()).map_err(|_|changed())?;if !local(&fd){return Err(changed())}},_=>return Err(changed())}}Ok(fd)
 }
-fn procfd()->Result<OwnedFd>{let fd=fs::open("/proc/self/fd",OFlags::PATH|OFlags::DIRECTORY|OFlags::CLOEXEC,Mode::empty()).map_err(|_|changed())?;if !fs::fstatfs(&fd).is_ok_and(|s|s.f_type==fs::PROC_SUPER_MAGIC){return Err(changed())}Ok(fd)}
-fn ids(fd:&OwnedFd)->Result<(u64,u64)>{let s=fs::fstat(fd).map_err(|_|changed())?;Ok((s.st_dev as u64,s.st_ino as u64))}
+pub(crate) fn procfd()->Result<OwnedFd>{let fd=fs::open("/proc/self/fd",OFlags::PATH|OFlags::DIRECTORY|OFlags::CLOEXEC,Mode::empty()).map_err(|_|changed())?;if !fs::fstatfs(&fd).is_ok_and(|s|s.f_type==fs::PROC_SUPER_MAGIC){return Err(changed())}Ok(fd)}
+pub(crate) fn ids(fd:&OwnedFd)->Result<(u64,u64)>{let s=fs::fstat(fd).map_err(|_|changed())?;Ok((s.st_dev as u64,s.st_ino as u64))}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct Stamp{dev:u64,ino:u64,len:u64,mode:u32,uid:u32,gid:u32,nlink:u64,mtime:(i64,i64),ctime:(i64,i64)}
 impl Stamp{fn from(s:&Stat)->Option<Self>{if FileType::from_raw_mode(s.st_mode)!=FileType::RegularFile||s.st_nlink==0{return None}Some(Self{dev:s.st_dev as u64,ino:s.st_ino as u64,len:u64::try_from(s.st_size).ok()?,mode:s.st_mode,uid:s.st_uid,gid:s.st_gid,nlink:s.st_nlink as u64,mtime:(s.st_mtime as i64,s.st_mtime_nsec as i64),ctime:(s.st_ctime as i64,s.st_ctime_nsec as i64)})}}
 fn valid_name(s:&str)->bool{!s.is_empty()&&s.len()<=255&&!matches!(s,"."|"..")&&!s.chars().any(|c|c.is_control()||matches!(c,'/'|'\\'))}
 fn open_file(path:&Path)->Result<(OwnedFd,Stamp)>{if !valid_path(path){return Err(changed())};let parent=open_dir(path.parent().ok_or_else(changed)?)?;let fd=fs::openat(&parent,path.file_name().ok_or_else(changed)?,OFlags::PATH|OFlags::NOFOLLOW|OFlags::CLOEXEC,Mode::empty()).map_err(|_|changed())?;let s=fs::fstat(&fd).map_err(|_|changed())?;if !local(&fd){return Err(changed())};let stamp=Stamp::from(&s).ok_or_else(changed)?;Ok((fd,stamp))}
-struct PinnedFile{path:PathBuf,fd:OwnedFd,stamp:Stamp,name:String}
+pub(crate) struct PinnedFile{path:PathBuf,fd:OwnedFd,stamp:Stamp,name:String}
 impl PinnedFile{
- fn pick(path:&Path,max:u64)->Result<Self>{let (fd,stamp)=open_file(path)?;if stamp.len>max{return Err(invalid("Snapshot exceeds the bounded file limit"))};let name=path.file_name().and_then(|n|n.to_str()).filter(|n|valid_name(n)).ok_or_else(||invalid("Unsupported source filename"))?.to_owned();Ok(Self{path:path.to_owned(),fd,stamp,name})}
+ pub(crate) fn pick(path:&Path,max:u64)->Result<Self>{let (fd,stamp)=open_file(path)?;if stamp.len>max{return Err(invalid("Snapshot exceeds the bounded file limit"))};let name=path.file_name().and_then(|n|n.to_str()).filter(|n|valid_name(n)).ok_or_else(||invalid("Unsupported source filename"))?.to_owned();Ok(Self{path:path.to_owned(),fd,stamp,name})}
+ pub(crate) fn verify(&self)->Result<()>{let current=open_file(&self.path)?.1;let pinned=fs::fstat(&self.fd).ok().and_then(|s|Stamp::from(&s));if current!=self.stamp||pinned!=Some(self.stamp){return Err(changed())}Ok(())}
  fn unchanged(&self,file:&File)->Result<()>{let current=open_file(&self.path)?.1;let pinned=fs::fstat(&self.fd).ok().and_then(|s|Stamp::from(&s));let open=fs::fstat(file).ok().and_then(|s|Stamp::from(&s));if current!=self.stamp||pinned!=Some(self.stamp)||open!=Some(self.stamp){return Err(changed())}Ok(())}
- fn read(&self,token:&CancelToken)->Result<Vec<u8>>{check(token)?;let proc=procfd()?;let no=self.fd.as_raw_fd().to_string();let fd=fs::openat(&proc,no.as_str(),OFlags::RDONLY|OFlags::NONBLOCK|OFlags::CLOEXEC,Mode::empty()).map_err(|_|changed())?;let mut file=File::from(fd);self.unchanged(&file)?;let mut data=Vec::with_capacity(self.stamp.len as usize);let mut buf=[0u8;CHUNK];let mut left=self.stamp.len;while left>0{check(token)?;let n=left.min(CHUNK as u64)as usize;file.read_exact(&mut buf[..n])?;data.extend_from_slice(&buf[..n]);left-=n as u64}check(token)?;self.unchanged(&file)?;Ok(data)}
+ pub(crate) fn read(&self,token:&CancelToken)->Result<Vec<u8>>{check(token)?;let proc=procfd()?;let no=self.fd.as_raw_fd().to_string();let fd=fs::openat(&proc,no.as_str(),OFlags::RDONLY|OFlags::NONBLOCK|OFlags::CLOEXEC,Mode::empty()).map_err(|_|changed())?;let mut file=File::from(fd);self.unchanged(&file)?;let mut data=Vec::with_capacity(self.stamp.len as usize);let mut buf=[0u8;CHUNK];let mut left=self.stamp.len;while left>0{check(token)?;let n=left.min(CHUNK as u64)as usize;file.read_exact(&mut buf[..n])?;data.extend_from_slice(&buf[..n]);left-=n as u64}check(token)?;self.unchanged(&file)?;Ok(data)}
 }
 struct Output{parent:PathBuf,dir:OwnedFd,identity:(u64,u64),name:OsString}
 impl Output{

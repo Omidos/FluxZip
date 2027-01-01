@@ -1140,6 +1140,7 @@ name = "fluxzip-desktop"
 version = "0.5.1"
 dependencies = [
  "chrono",
+ "flate2",
  "fluxzip-core",
  "fluxzip-router",
  "fluxzip-zip-engine",

@@ -3,17 +3,19 @@ import {useEffect,useImperativeHandle,useRef,useState,type RefObject} from "reac
 import {getDocument,GlobalWorkerOptions,AnnotationMode,type PDFDocumentProxy} from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import type {PdfNavigation} from "./LocalPresentation";
+import {RenderedPageExport} from "./RenderedPageExport";
 
 GlobalWorkerOptions.workerSrc=workerUrl;
-export function PdfPreview({bytes,sv,presenting=false,navigation}:{bytes:number[];sv:boolean;presenting?:boolean;navigation?:RefObject<PdfNavigation|null>}){
+export function PdfPreview({bytes,sv,presenting=false,navigation,allowExport=false}:{bytes:number[];sv:boolean;presenting?:boolean;navigation?:RefObject<PdfNavigation|null>;allowExport?:boolean}){
  const canvas=useRef<HTMLCanvasElement>(null);
  const [document,setDocument]=useState<PDFDocumentProxy|null>(null);
  const [page,setPage]=useState(1);
+ const [exportBusy,setExportBusy]=useState(false);
  const [error,setError]=useState("");
  const [rendered,setRendered]=useState<{doc:PDFDocumentProxy;page:number;presenting:boolean}|null>(null);
  const ready=!!document&&rendered?.doc===document&&rendered.page===page&&rendered.presenting===presenting;
- const move=(delta:number)=>{if(document)setPage(p=>Math.max(1,Math.min(document.numPages,p+delta)));};
- useImperativeHandle(navigation??null,()=>({move,edge:(end:boolean)=>{if(document)setPage(end?document.numPages:1);}}),[document]);
+ const move=(delta:number)=>{if(document&&!exportBusy)setPage(p=>Math.max(1,Math.min(document.numPages,p+delta)));};
+ useImperativeHandle(navigation??null,()=>({move,edge:(end:boolean)=>{if(document&&!exportBusy)setPage(end?document.numPages:1);}}),[document,exportBusy]);
  useEffect(()=>{
    setDocument(null);setPage(1);setError("");setRendered(null);
    const base=new URL("./pdf-assets/",window.location.href).href;
@@ -40,5 +42,5 @@ export function PdfPreview({bytes,sv,presenting=false,navigation}:{bytes:number[
    }).catch(e=>{if(!disposed)setError(String(e?.message??e));});
    return()=>{disposed=true;render?.cancel();};
  },[document,page,presenting]);
- return <div className="pdf-preview"><div className="pdf-pagination"><button className="btn small" disabled={!document||page<=1} onClick={()=>move(-1)}>{sv?"Föregående":"Previous"}</button><span role="status">{page} / {document?.numPages??"…"}</span><button className="btn small" disabled={!document||page>=document.numPages} onClick={()=>move(1)}>{sv?"Nästa":"Next"}</button></div>{error&&<p role="alert">{error}</p>}<div className="pdf-canvas-wrap"><canvas ref={canvas} aria-label={sv?"PDF-sida":"PDF page"} aria-hidden={!ready||undefined} style={{visibility:ready?"visible":"hidden"}}/>{!ready&&!error&&<progress aria-label={sv?"Läser PDF-sida":"Loading PDF page"}/>}</div></div>;
+ return <div className="pdf-preview"><div className="pdf-pagination"><button className="btn small" disabled={!document||page<=1||exportBusy} onClick={()=>move(-1)}>{sv?"Föregående":"Previous"}</button><span role="status">{page} / {document?.numPages??"…"}</span><button className="btn small" disabled={!document||page>=document.numPages||exportBusy} onClick={()=>move(1)}>{sv?"Nästa":"Next"}</button>{allowExport&&!presenting&&<RenderedPageExport canvas={canvas} ready={ready} page={page} sv={sv} onBusy={setExportBusy}/>}</div>{error&&<p role="alert">{error}</p>}<div className="pdf-canvas-wrap"><canvas ref={canvas} aria-label={sv?"PDF-sida":"PDF page"} aria-hidden={!ready||undefined} style={{visibility:ready?"visible":"hidden"}}/>{!ready&&!error&&<progress aria-label={sv?"Läser PDF-sida":"Loading PDF page"}/>}</div></div>;
 }

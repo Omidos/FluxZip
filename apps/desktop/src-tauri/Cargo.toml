@@ -29,6 +29,7 @@ tempfile = "3"
 quick-xml = { version = "=0.42.0", default-features = false }
 # Already locked OS RNG for opaque native selection/job capabilities.
 getrandom = "=0.4.4"
+flate2 = "=1.2.0"
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
 # Offline SQLite viewer; vendored SQLite, no extension-loading feature.
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "hooks", "limits", "serialize"] }

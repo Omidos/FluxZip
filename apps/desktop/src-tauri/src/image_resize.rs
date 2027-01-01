@@ -197,7 +197,7 @@ fn decoded(path: &Path) -> Result<(DynamicImage, ImageFormat, Vec<&'static str>)
     };
     Ok((pixels, format, warnings))
 }
-fn decode_with(mut decoder: impl ImageDecoder) -> Result<(DynamicImage, Vec<&'static str>)> {
+pub(crate) fn decode_with(mut decoder: impl ImageDecoder) -> Result<(DynamicImage, Vec<&'static str>)> {
     let (w, h) = decoder.dimensions();
     dimensions_ok(w, h)?;
     decoder.set_limits(decoder_limits())?;
@@ -251,7 +251,7 @@ pub fn preview(path: &Path, output_dir: &Path, options: ResizeOptions, cancel: &
     cancelled(cancel)?;
     make_plan(path, &dir, options, &pixels, format, warnings)
 }
-fn scale(pixels: DynamicImage, target: (u32, u32)) -> DynamicImage {
+pub(crate) fn scale(pixels: DynamicImage, target: (u32, u32)) -> DynamicImage {
     if (pixels.width(), pixels.height()) == target { return pixels; }
     if !pixels.has_alpha() { return pixels.resize_exact(target.0, target.1, FilterType::Lanczos3); }
     // The image crate's filter expects premultiplied alpha. Process it explicitly
@@ -270,7 +270,7 @@ fn scale(pixels: DynamicImage, target: (u32, u32)) -> DynamicImage {
     }
     DynamicImage::ImageRgba8(out)
 }
-fn contains_transparency(image: &DynamicImage) -> bool {
+pub(crate) fn contains_transparency(image: &DynamicImage) -> bool {
     if let Some(rgba) = image.as_rgba8() { rgba.pixels().any(|p| p.0[3] < 255) }
     else if let Some(la) = image.as_luma_alpha8() { la.pixels().any(|p| p.0[1] < 255) }
     else { false }

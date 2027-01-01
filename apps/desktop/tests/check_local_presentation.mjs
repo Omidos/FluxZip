@@ -18,6 +18,7 @@ for(const key of ["window","document","navigator","HTMLElement","HTMLCanvasEleme
  const value=key==="window"?win:win[key];Object.defineProperty(globalThis,key,{value:typeof value==="function"&&["requestAnimationFrame","cancelAnimationFrame","getComputedStyle"].includes(key)?value.bind(win):value,writable:true,configurable:true});
 }
 for(const key of ["DOMMatrix","ImageData","Path2D"]){if(nativeCanvas[key])Object.defineProperty(globalThis,key,{value:nativeCanvas[key],writable:true,configurable:true})}
+Object.defineProperty(win.navigator,"userAgent",{configurable:true,value:"Mozilla/5.0 (X11; Linux x86_64)"});
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const forbidden=[];globalThis.fetch=async()=>{forbidden.push("fetch");throw Error("external fetch attempted")};win.fetch=globalThis.fetch;
 if(!win.HTMLDialogElement.prototype.showModal)win.HTMLDialogElement.prototype.showModal=function(){this.setAttribute("open","")};
@@ -27,6 +28,9 @@ Object.defineProperty(win.HTMLCanvasElement.prototype,"getContext",{configurable
  if(kind!=="2d")return null;
  let canvas=canvases.get(this);if(!canvas||canvas.width!==this.width||canvas.height!==this.height){canvas=nativeCanvas.createCanvas(this.width||1,this.height||1);canvases.set(this,canvas);}
  return canvas.getContext("2d");
+}});
+Object.defineProperty(win.HTMLCanvasElement.prototype,"toBlob",{configurable:true,value:function(cb,type){
+ assert.equal(type,"image/png");const actual=canvases.get(this);assert(actual);cb(new Blob([actual.toBuffer("image/png")],{type}));
 }});
 let full=null,requests=0,exits=0,fullscreenPolicy="success",pending=null;
 Object.defineProperty(document,"fullscreenElement",{configurable:true,get:()=>full});
@@ -115,10 +119,19 @@ try{
  const first=el("canvas");assert(first.height>first.width);
  const pixel=()=>[...canvases.get(el("canvas")).getContext("2d").getImageData(Math.floor(el("canvas").width/4),Math.floor(el("canvas").height*5/6),1,1).data];
  const normalPixel=pixel();assert(normalPixel[0]>200&&normalPixel[1]<40,"normal annotation red: "+normalPixel);
+ // The explicit export must use the current visible normal canvas, including
+ // its existing annotation appearance, not an offscreen annotation-free page.
+ await click(button("Save visible page as PNG (includes displayed annotations)"));
+ await until(()=>calls.some(c=>c.cmd==="save_rendered_page_png"),"visible page exported");
+ const exportCall=calls.find(c=>c.cmd==="save_rendered_page_png");assert(exportCall.args instanceof Uint8Array);
+ const exportedImage=await nativeCanvas.loadImage(Buffer.from(exportCall.args));
+ const copied=nativeCanvas.createCanvas(exportedImage.width,exportedImage.height);copied.getContext("2d").drawImage(exportedImage,0,0);
+ const exportedPixel=[...copied.getContext("2d").getImageData(Math.floor(copied.width/4),Math.floor(copied.height*5/6),1,1).data];
+ assert.deepEqual(exportedPixel,normalPixel,"export exactly preserves visible red annotation pixels");
  fullscreenPolicy="success";await click(button("Present"));
  await until(()=>el("canvas")&&el("canvas").style.visibility==="visible","static presentation page ready");
  const staticPixel=pixel();assert(staticPixel[1]>200&&staticPixel[0]<40,"static page green, annotation hidden: "+staticPixel);
- assert(el(".flux-presenting"));await key("ArrowRight");
+ assert(el(".flux-presenting"));assert(!button("Save visible page as PNG (includes displayed annotations)"));await key("ArrowRight");
  await until(()=>el("canvas")?.style.visibility==="visible"&&el("canvas").width>el("canvas").height,"landscape second page");
  assert(document.body.textContent.includes("2 / 2"));await key("ArrowRight");assert(document.body.textContent.includes("2 / 2"));
  await key("b");assert(el(".flux-presentation-body").hidden);await key("ArrowLeft");await key("b");
@@ -130,7 +143,7 @@ try{
  // different selected file without auto-starting presentation.
  await click(button("Present"));payload={kind:"image",name:"next.png",mimeType:"image/png",bytes:image};await render("/fixture/next.png");
  assert(!el(".flux-presenting"));assert.equal(full,null);assert(button("Present"));
- assert.deepEqual(forbidden,[]);assert(calls.every(c=>["quick_look","cancel_preview"].includes(c.cmd)));
+ assert.deepEqual(forbidden,[]);assert.equal(calls.filter(c=>c.cmd==="save_rendered_page_png").length,1);assert(calls.every(c=>["quick_look","cancel_preview","save_rendered_page_png"].includes(c.cmd)));
  await act(async()=>root.unmount());
- console.log("PASS direct selected image, truthful fullscreen fallback/lifecycle, blackout, no adjacent-file navigation, real synthetic two-page PDF canvas rendering including annotation concealment, manual page controls, no network/extra IPC.");
+ console.log("PASS direct selected image, truthful fullscreen fallback/lifecycle, blackout, no adjacent-file navigation, real synthetic two-page PDF canvas rendering including normal annotation red, explicit visible-PNG export red pixel and annotation-free presentation, manual page controls, no network/extra IPC.");
 }finally{rmSync(temp,{recursive:true,force:true});await win.happyDOM.close();}

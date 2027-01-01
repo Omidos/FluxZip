@@ -29,7 +29,16 @@ mod fluxprotect;
 mod fluxprotect_commands;
 mod sqlite_preview;
 mod image_resize;
+mod image_pdf;
+mod image_pdf_commands;
+mod page_png;
+mod page_png_commands;
+#[cfg_attr(target_os="linux",path="image_resize_commands_linux.rs")]
 mod image_resize_commands;
+#[cfg(target_os="linux")]
+mod image_resize_linux;
+#[cfg(target_os="linux")]
+mod image_convert;
 #[cfg(not(mobile))]
 mod iso_actions;
 
@@ -583,6 +592,7 @@ pub fn run() {
     });
     builder
         .manage(image_resize_commands::ImageResizeState::default())
+        .manage(image_pdf_commands::ImagePdfState::default())
         .manage(duplicate_commands::DuplicateScanControl::default())
         .manage(advanced_search_commands::AdvancedSearchControl::default())
         .manage(archive_vfs::ArchiveSessions::default())
@@ -627,6 +637,9 @@ pub fn run() {
             iso_action,
             manage_file,
             batch_rename_files,
+            image_pdf_commands::images_to_pdf_native,
+            image_pdf_commands::cancel_image_pdf,
+            page_png_commands::save_rendered_page_png,
             image_resize_commands::prepare_image_resize,
             image_resize_commands::preview_image_resize,
             image_resize_commands::run_image_resize,

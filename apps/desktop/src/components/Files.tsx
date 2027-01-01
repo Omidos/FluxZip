@@ -11,6 +11,7 @@ import { ArchiveBrowser } from "./ArchiveBrowser";
 import { QuickLook } from "./QuickLook";
 import { BatchRenameDialog } from "./BatchRenameDialog";
 import { BatchResizeDialog, canResizeImage } from "./BatchResizeDialog";
+import { ImagePdfAction } from "./ImagePdfAction";
 import {ManageFileDialog,type ManageAction} from "./ManageFileDialog";
 import { ChevronLeft, ChevronRight, PanelLeftClose, FolderPlus, FilePlus } from "lucide-react";
 import { ArchiveFileActionDialog,type ArchiveFileAction } from "./ArchiveFileActionDialog";
@@ -546,6 +547,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
         {tool("file",mode==="open"?(sv?"Systemväljare":"System picker"):(sv?"Välj filer":"Select files"),()=>mode==="open"?open():system(false))}
         {mode!=="open"&&tool("folder",sv?"Välj mapp":"Select folder",()=>system(true))}
         {mode==="browse"&&tool("archive",sv?"Öppna arkiv":"Open archive",()=>open())}
+        {mode==="browse"&&isTauri()&&!android&&/Linux|X11/i.test(navigator.userAgent)&&<ImagePdfAction sv={sv}/> }
         <span className="native-divider"/>
         {mode==="browse"&&isTauri()&&activeDir?.access&&<><button className="native-tool" title={sv?"Ny mapp":"New folder"} aria-label={sv?"Ny mapp":"New folder"} onClick={()=>setManage({kind:"create_folder",path:activeDir.path})}><FolderPlus size={19}/></button><button className="native-tool" title={sv?"Ny fil":"New file"} aria-label={sv?"Ny fil":"New file"} onClick={()=>setManage({kind:"create_file",path:activeDir.path})}><FilePlus size={19}/></button>{clipboard&&<button className="native-tool" title={sv?"Klistra in":"Paste"} aria-label={sv?"Klistra in":"Paste"} onClick={()=>setManage({kind:clipboard.moving?"move":"copy",path:clipboard.paths[0],paths:clipboard.paths,destination:activeDir.path})}><Icon name="download" size={19}/></button>}</>}
       </div>

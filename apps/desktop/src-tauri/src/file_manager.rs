@@ -1724,3 +1724,214 @@ mod copy_job_tests {
         assert_eq!(fs::read(later).unwrap(), b"parallel copy");
     }
 }
+
+// #42 Linux-only guarded local export; Windows path/handle publication remains a separate review.
+// No renderer paths are accepted. Shared native-pickers bind actual selected resources.
+#[cfg(target_os="linux")]
+#[path="media_snapshot.rs"]
+mod image_pdf_media_snapshot;
+
+#[cfg(target_os="linux")]
+fn pdf_local_filesystem(file:&fs::File)->bool{
+    rustix::fs::fstatfs(file).is_ok_and(|s|matches!(s.f_type as u64&0xffff_ffff,0xef53|0x58465342|0x9123683e|0xf2f52010|0x01021994|0x794c7630|0x858458f6))
+}
+#[cfg(target_os="linux")]
+fn pdf_guard_id(file:&fs::File)->Result<(u64,u64)>{
+    use std::os::unix::fs::MetadataExt;
+    let m=file.metadata()?;Ok((m.dev(),m.ino()))
+}
+#[cfg(target_os="linux")]
+fn pdf_open_chain(parent:&Path)->Result<Vec<(PathBuf,fs::File,(u64,u64))>>{
+    use rustix::fs::{open,openat,Mode,OFlags};
+    use std::path::Component;
+    safe_absolute(parent)?;
+    let flags=OFlags::PATH|OFlags::DIRECTORY|OFlags::NOFOLLOW|OFlags::CLOEXEC;
+    let root=fs::File::from(open("/",flags,Mode::empty()).map_err(io::Error::from)?);
+    if !pdf_local_filesystem(&root){return Err(invalid("Only verified local filesystem directories are supported"))}
+    let mut current=PathBuf::from("/");
+    let id=pdf_guard_id(&root)?;
+    let mut entries=vec![(current.clone(),root,id)];
+    for item in parent.components(){
+        match item{
+            Component::RootDir=>{},
+            Component::Normal(name)=>{
+                let parent_fd=&entries.last().ok_or_else(||invalid("Missing directory root"))?.1;
+                let file=fs::File::from(openat(parent_fd,name,flags,Mode::empty()).map_err(io::Error::from)?);
+                if !pdf_local_filesystem(&file){return Err(invalid("Only verified local filesystem directories are supported"))}
+                current.push(name);
+                let id=pdf_guard_id(&file)?;
+                entries.push((current.clone(),file,id));
+            }
+            _=>return Err(invalid("Invalid local directory component")),
+        }
+    }
+    Ok(entries)
+}
+#[cfg(target_os="linux")]
+struct PdfDirectoryGuard{entries:Vec<(PathBuf,fs::File,(u64,u64))>}
+#[cfg(target_os="linux")]
+impl PdfDirectoryGuard{
+    fn open(parent:&Path)->Result<Self>{let guard=Self{entries:pdf_open_chain(parent)?};guard.verify()?;Ok(guard)}
+    fn verify(&self)->Result<()>{
+        let parent=&self.entries.last().ok_or_else(||invalid("Missing selected directory"))?.0;
+        let now=pdf_open_chain(parent)?;
+        if self.entries.len()!=now.len()||self.entries.iter().zip(now.iter()).any(|(before,after)|before.0!=after.0||before.2!=after.2){
+            return Err(invalid("Selected directory or its ancestor changed"));
+        }Ok(())
+    }
+    fn last(&self)->Result<&fs::File>{self.entries.last().map(|x|&x.1).ok_or_else(||invalid("Missing selected directory"))}
+}
+#[cfg(target_os="linux")]
+pub(crate) struct ImagePdfSource{path:PathBuf,len:u64,source:image_pdf_media_snapshot::PinnedFile}
+#[cfg(target_os="linux")]
+impl ImagePdfSource{
+    pub(crate) fn path(&self)->&Path{&self.path}
+    pub(crate) fn len(&self)->u64{self.len}
+    fn verify(&self,cancel:&CancelToken)->Result<()>{
+        self.source.verify(cancel)?;
+        if self.source.link_count()!=1{return Err(invalid("Image link count changed or hardlink is ambiguous"))}
+        Ok(())
+    }
+    pub(crate) fn snapshot(self,cancel:&CancelToken)->Result<Vec<u8>>{
+        self.verify(cancel)?;
+        let mut bytes=Vec::with_capacity(self.len as usize);
+        let mut buf=[0u8;65536];let mut remaining=self.len;
+        let shared=self.source.handle();let mut file=shared.lock().map_err(|_|invalid("Selected descriptor unavailable"))?;
+        while remaining>0{
+            check_cancel(cancel)?;
+            let n=remaining.min(buf.len() as u64) as usize;
+            file.read_exact(&mut buf[..n])?;bytes.extend_from_slice(&buf[..n]);remaining-=n as u64;
+        }
+        drop(file);self.verify(cancel)?;Ok(bytes)
+    }
+}
+#[cfg(target_os="linux")]
+pub(crate) fn prepare_image_pdf_source(path:&Path,remaining:u64,cancel:&CancelToken)->Result<ImagePdfSource>{
+    check_cancel(cancel)?;
+    let limit=crate::image_pdf::MAX_IMAGE_SOURCE_BYTES.min(remaining);
+    if !path.extension().and_then(|x|x.to_str()).is_some_and(|x|["png","jpg","jpeg"].iter().any(|e|x.eq_ignore_ascii_case(e))){return Err(invalid("Choose local JPEG or PNG images"))}
+    // Shared helper obtains O_PATH/no-follow chain and reopens solely through
+    // verified procfs descriptor. Full stamp includes inode, owner, mode,
+    // links, nanosecond mtime AND ctime; restored-mtime rewrites fail closed.
+    let source=image_pdf_media_snapshot::PinnedFile::open(path,cancel)?;
+    let len=source.handle().lock().map_err(|_|invalid("Selected descriptor unavailable"))?.metadata()?.len();
+    if len==0||len>limit||source.link_count()!=1{return Err(invalid("Image source exceeds file/batch limit or is a hardlink"))}
+    let bound=ImagePdfSource{path:path.to_owned(),len,source};
+    bound.verify(cancel)?;Ok(bound)
+}
+
+#[cfg(target_os="linux")]
+pub(crate) struct PreparedExport{destination:PathBuf,leaf:String,guard:PdfDirectoryGuard}
+#[cfg(target_os="linux")]
+fn prepare_new_export(path:&Path,extension:&str)->Result<PreparedExport>{
+    use rustix::fs::{statat,AtFlags};
+    safe_absolute(path)?;
+    let parent:PathBuf=path.parent().ok_or_else(||invalid("Choose a destination directory"))?.components().collect();
+    let leaf=local_name(path.file_name().and_then(|v|v.to_str()).ok_or_else(||invalid("Choose a valid filename"))?)?.to_owned();
+    let destination=parent.join(&leaf);
+    if !destination.extension().and_then(|v|v.to_str()).is_some_and(|e|e.eq_ignore_ascii_case(extension)){return Err(invalid("Choose the matching file extension"))}
+    let guard=PdfDirectoryGuard::open(&parent)?;
+    match statat(guard.last()?,leaf.as_str(),AtFlags::SYMLINK_NOFOLLOW){
+        Ok(_)=>return Err(ArchiveError::AlreadyExists(destination.display().to_string())),
+        Err(rustix::io::Errno::NOENT)=>{},
+        Err(e)=>return Err(io::Error::from(e).into()),
+    }
+    Ok(PreparedExport{destination,leaf,guard})
+}
+#[cfg(target_os="linux")]
+fn publish_new_export_checked(target:PreparedExport,bytes:&[u8],reservation:&mut crate::jobs_dispatch::LegacyReservation,
+    before_gate:impl FnOnce()->Result<()>,after_gate:impl FnOnce()->Result<()>)->Result<PathBuf>{
+    use rustix::fs::{open,openat,linkat,fstatfs,AtFlags,Mode,OFlags};
+    use std::{io::{Seek,SeekFrom},os::fd::AsRawFd};
+    let PreparedExport{destination,leaf,guard}=target;
+    guard.verify()?;
+    let dir=guard.last()?;
+    // Same established FluxProtect technique: anonymous O_TMPFILE on the
+    // selected filesystem gives no mutable staging filename for an attacker
+    // to replace. Unsupported filesystems fail closed; no weaker fallback.
+    let fd=openat(dir,".",OFlags::TMPFILE|OFlags::RDWR|OFlags::CLOEXEC,Mode::RUSR|Mode::WUSR)
+        .map_err(|_|invalid("Destination does not support safe anonymous publication"))?;
+    let mut file=fs::File::from(fd);
+    for chunk in bytes.chunks(64*1024){check_cancel(reservation.token())?;file.write_all(chunk)?;}
+    file.flush()?;file.seek(SeekFrom::Start(0))?;
+    let mut buf=[0u8;65536];
+    for expected in bytes.chunks(buf.len()){
+        check_cancel(reservation.token())?;
+        file.read_exact(&mut buf[..expected.len()])?;
+        if expected!=&buf[..expected.len()]{return Err(ArchiveError::CorruptArchive("Staged output bytes failed verification".into()))}
+    }
+    if file.read(&mut buf[..1])?!=0{return Err(ArchiveError::CorruptArchive("Staged output has extra bytes".into()))}
+    file.sync_all()?;
+    // Open and verify actual procfs descriptor directory. Link directly from
+    // the still-held anonymous file descriptor into the held target dir.
+    let proc=open("/proc/self/fd",OFlags::PATH|OFlags::DIRECTORY|OFlags::CLOEXEC,Mode::empty()).map_err(io::Error::from)?;
+    if !fstatfs(&proc).is_ok_and(|s|s.f_type==rustix::fs::PROC_SUPER_MAGIC){return Err(invalid("Verified procfs descriptor directory unavailable"))}
+    let number=file.as_raw_fd().to_string();
+    let reopened=fs::File::from(openat(&proc,number.as_str(),OFlags::PATH|OFlags::CLOEXEC,Mode::empty()).map_err(io::Error::from)?);
+    if pdf_guard_id(&file)?!=pdf_guard_id(&reopened)?{return Err(invalid("Staged descriptor identity changed"))}
+    before_gate()?;guard.verify()?;
+    // Registry mutex serializes accepted cancellation vs begin_commit.
+    // Once committing, scoped cancellation returns TooLate, not false success.
+    reservation.begin_verified_commit().map_err(job_archive_error)?;
+    after_gate()?;guard.verify()?;
+    linkat(&proc,number.as_str(),dir,leaf.as_str(),AtFlags::SYMLINK_FOLLOW)
+        .map_err(|e|if e==rustix::io::Errno::EXIST{ArchiveError::AlreadyExists(destination.display().to_string())}else{invalid("Could not publish verified export without overwrite")})?;
+    if let Err(e)=guard.verify(){return Err(ArchiveError::Other(format!("File saved in selected directory but original path changed. File retained. {e}")))}
+    // Dropping the anonymous file after successful link keeps only output.
+    drop(reopened);drop(file);
+    if let Err(e)=reservation.finish_verified_success(){return Err(ArchiveError::Other(format!("File saved at {:?}; job receipt failed: {e:?}",destination)))}
+    Ok(destination)
+}
+#[cfg(target_os="linux")]
+pub(crate) fn prepare_new_pdf(path:&Path)->Result<PreparedExport>{prepare_new_export(path,"pdf")}
+#[cfg(target_os="linux")]
+pub(crate) fn write_prepared_pdf(target:PreparedExport,bytes:&[u8],reservation:&mut crate::jobs_dispatch::LegacyReservation)->Result<PathBuf>{
+    if bytes.len()>64*1024*1024||!bytes.starts_with(b"%PDF-")||!bytes.ends_with(b"%%EOF\n"){return Err(invalid("Invalid or oversized generated PDF"))}
+    publish_new_export_checked(target,bytes,reservation,||Ok(()),||Ok(()))
+}
+#[cfg(target_os="linux")]
+pub(crate) fn prepare_new_page_png(path:&Path)->Result<PreparedExport>{prepare_new_export(path,"png")}
+#[cfg(target_os="linux")]
+pub(crate) fn write_prepared_page_png(target:PreparedExport,bytes:&[u8],reservation:&mut crate::jobs_dispatch::LegacyReservation)->Result<PathBuf>{
+    if bytes.is_empty()||bytes.len()>crate::page_png::MAX_OUTPUT||!bytes.starts_with(b"\x89PNG\r\n\x1a\n"){return Err(invalid("Invalid bounded PNG"))}
+    publish_new_export_checked(target,bytes,reservation,||Ok(()),||Ok(()))
+}
+#[cfg(all(test,target_os="linux"))]
+mod image_pdf_export_tests{
+    use super::*;
+    use crate::jobs_dispatch::JobDispatch;
+    const PDF:&[u8]=b"%PDF-1.4\n%%EOF\n";
+    #[test]fn registry_cancel_before_gate_never_publishes_and_after_gate_too_late(){
+        let d=tempfile::tempdir().unwrap();let root=d.path().canonicalize().unwrap();let p=root.join("page.pdf");
+        let jobs=JobDispatch::default();let mut r=jobs.reserve_legacy().unwrap();let cancel=r.cancellation();
+        let target=prepare_new_pdf(&p).unwrap();
+        assert!(jobs.reserve_legacy().is_err());
+        let res=publish_new_export_checked(target,PDF,&mut r,||{cancel.cancel().unwrap();Ok(())},||Ok(()));
+        assert!(res.is_err());assert!(!p.exists());assert_eq!(fs::read_dir(&root).unwrap().count(),0);
+        drop(r);
+        let mut r=jobs.reserve_legacy().unwrap();let cancel=r.cancellation();let target=prepare_new_pdf(&p).unwrap();
+        publish_new_export_checked(target,PDF,&mut r,||Ok(()),||{assert!(matches!(cancel.cancel(),Err(JobError::TooLate)));Ok(())}).unwrap();
+        assert_eq!(fs::read(&p).unwrap(),PDF);assert!(prepare_new_pdf(&p).is_err());
+    }
+    #[test]fn directory_swap_after_staging_never_publishes(){
+        let d=tempfile::tempdir().unwrap();let root=d.path().canonicalize().unwrap();let old=root.join("old");let moved=root.join("moved");
+        fs::create_dir(&old).unwrap();let p=old.join("new.pdf");
+        let jobs=JobDispatch::default();let mut r=jobs.reserve_legacy().unwrap();let target=prepare_new_pdf(&p).unwrap();
+        assert!(publish_new_export_checked(target,PDF,&mut r,||{fs::rename(&old,&moved).unwrap();fs::create_dir(&old).unwrap();Ok(())},||Ok(())).is_err());
+        assert!(!p.exists());assert!(!moved.join("new.pdf").exists());assert_eq!(fs::read_dir(moved).unwrap().count(),0);
+    }
+    #[test]fn same_size_restored_mtime_image_change_rejected(){
+        let d=tempfile::tempdir().unwrap();let path=d.path().canonicalize().unwrap().join("image.png");
+        fs::write(&path,b"image").unwrap();let token=CancelToken::new();let bound=prepare_image_pdf_source(&path,64,&token).unwrap();
+        let mtime=fs::metadata(&path).unwrap().modified().unwrap();std::thread::sleep(std::time::Duration::from_millis(10));
+        fs::write(&path,b"other").unwrap();fs::File::open(&path).unwrap().set_times(fs::FileTimes::new().set_modified(mtime)).unwrap();
+        assert!(bound.snapshot(&token).is_err());
+        let link=path.with_file_name("link.png");std::os::unix::fs::symlink(&path,&link).unwrap();assert!(prepare_image_pdf_source(&link,64,&token).is_err());
+    }
+    #[test]fn no_clobber_target_created_after_picker(){
+        let d=tempfile::tempdir().unwrap();let p=d.path().canonicalize().unwrap().join("new.pdf");
+        let jobs=JobDispatch::default();let mut r=jobs.reserve_legacy().unwrap();let target=prepare_new_pdf(&p).unwrap();
+        fs::write(&p,b"existing").unwrap();assert!(write_prepared_pdf(target,PDF,&mut r).is_err());
+        assert_eq!(fs::read(&p).unwrap(),b"existing");assert_eq!(fs::read_dir(d.path()).unwrap().count(),1);
+    }
+}
