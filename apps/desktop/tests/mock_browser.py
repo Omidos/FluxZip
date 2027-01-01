@@ -32,6 +32,7 @@ def init(os_name,rootpath,downloads,sep):
       if(cmd==='get_android_palette')return {};
       if(cmd==='take_startup_archive')return null;
       if(cmd==='list_file_locations')return [{name:'Extern disk',path:root+sep+'External'}];
+      if(cmd==='list_quick_locations')return [{id:'home',path:root,aliases:[]},{id:'downloads',path:downloads,aliases:[]},{id:'temp',path:root+sep+'Omdirigerad Åska',aliases:os==='windows'?['%%TEMP%%','%%TMP%%']:['$TMPDIR']}];
       if(cmd==='browse_files')return buildDir(args.path);
       if(cmd==='archive_vfs_index')return {format:'zip',encrypted:false,entries:[{path:'Documents',name:'Documents',parent:'',isDir:true,sizeBytes:0,encrypted:false},{path:'Documents/hello.txt',name:'hello.txt',parent:'Documents',isDir:false,sizeBytes:17,encrypted:false}]};
       if(cmd==='quick_look')return args.path.endsWith('manual.pdf')?{kind:'pdf',name:'manual.pdf',mimeType:'application/pdf',sizeBytes:pdf.length,bytes:pdf}:{kind:'text',name:'hello.txt',mimeType:'text/plain',sizeBytes:17,text:'Restored preview'};
@@ -101,7 +102,23 @@ with sync_playwright() as pw:
     page.keyboard.press("Escape");assert page.locator(".native-entry").count()==12
     page.get_by_role("button",name="Ny flik",exact=True).first.click();page.locator(".native-tabs [role=tab]").last.wait_for();assert page.locator(".native-tabs [role=tab]").count()==2
     page.get_by_role("button",name="Stäng flik",exact=True).last.click();page.locator(".native-tabs").wait_for(state="detached")
+    # Navigate in the focused right-hand pane, not in the left pane.
     page.get_by_role("button",name="Dubbelpanel",exact=True).click();assert page.locator(".native-pane").count()==2
+    page.locator(".native-pane").nth(1).focus()
+    page.get_by_role("button",name="Snabbåtkomst",exact=True).click()
+    page.locator(".quick-location-action").filter(has_text="Omdirigerad Åska").click()
+    page.locator(".native-pane").nth(1).locator(".native-pane-path").filter(has_text="Omdirigerad Åska").wait_for()
+    assert downloads in page.locator(".native-pane").nth(0).locator(".native-pane-path").inner_text()
+    page.get_by_role("button",name="Snabbåtkomst",exact=True).click()
+    page.keyboard.press("Escape")
+    assert page.locator(".quick-access-dropdown").count()==0 and page.locator(".native-file-browser").is_visible()
+    page.get_by_role("button",name="Snabbåtkomst",exact=True).click()
+    page.get_by_role("button",name="Visa/dölj",exact=True).click()
+    shown=page.get_by_role("checkbox",name="Visa Temp",exact=False)
+    shown.uncheck();page.get_by_role("button",name="Visa/dölj",exact=True).click()
+    assert page.locator(".quick-location-action").filter(has_text="Omdirigerad Åska").count()==0
+    page.get_by_role("button",name="Visa/dölj",exact=True).click();shown.check()
+    page.keyboard.press("Escape")
     page.get_by_role("button",name="Dubbelpanel",exact=True).click();assert page.locator(".native-pane").count()==1
     page.locator(".native-entry .native-name[title='notes.txt']").click();page.locator(".native-entry .native-name[title='readme.md']").click(modifiers=["Control"]);page.locator(".native-pane").focus();page.keyboard.press("F2");page.locator(".native-batch-rename").get_by_role("textbox").first.fill("Nytt-");page.get_by_text("Nytt-notes.txt",exact=True).wait_for();page.locator(".native-batch-rename").get_by_role("button",name="Avbryt",exact=True).click()
     page.locator(".native-entry .native-name[title='example.zip']").dblclick()

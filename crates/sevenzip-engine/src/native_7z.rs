@@ -16,6 +16,19 @@ use walkdir::WalkDir;
 
 const ENGINE_NAME: &str = "fluxzip-7z-native";
 
+/// sevenz-rust2 0.30.0 sets file attributes in `from_path` only on Unix.
+/// On native Windows writes, 7z's technical listing otherwise lacks both
+/// Folder and Attributes, so directories are indistinguishable from empty files
+/// to our external listing parser. Retain all existing (including Unix mode)
+/// metadata and supply the minimal DOS type bits only if absent.
+fn ensure_type_attributes(mut entry: SzArchiveEntry) -> SzArchiveEntry {
+    if !entry.has_windows_attributes {
+        entry.has_windows_attributes = true;
+        entry.windows_attributes = if entry.is_directory { 0x10 } else { 0x20 };
+    }
+    entry
+}
+
 /// Pure-Rust `.7z` compression via `sevenz-rust2` (used when no external `7z` binary is present, e.g. Android).
 pub fn compress_7z_native(
     inputs: &[PathBuf],
@@ -127,7 +140,7 @@ pub fn compress_7z_native(
             if cancel.is_cancelled() {
                 return Err(ArchiveError::Cancelled);
             }
-            let entry = SzArchiveEntry::from_path(fs_path, archive_name.clone());
+            let entry = ensure_type_attributes(SzArchiveEntry::from_path(fs_path, archive_name.clone()));
             if *is_dir {
                 writer
                     .push_archive_entry::<File>(entry, None)
@@ -826,5 +839,57 @@ fn map_sz_error(err: SzError, encrypted_or_pw: bool) -> ArchiveError {
         }
         SzError::FileOpen(e, _) => ArchiveError::Io(e),
         other => ArchiveError::Other(other.to_string()),
+    }
+}
+
+
+#[cfg(test)]
+mod type_attribute_tests {
+    use super::*;
+
+    #[test]
+    fn synthetic_windows_entries_keep_directory_and_empty_file_distinct() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("folder");
+        let empty = temp.path().join("empty.txt");
+        fs::create_dir(&folder).unwrap();
+        fs::write(&empty, b"").unwrap();
+        let mut d = SzArchiveEntry::from_path(&folder, "folder".into());
+        let mut f = SzArchiveEntry::from_path(&empty, "empty.txt".into());
+        // Force the representation sevenz-rust2's from_path yields on Windows,
+        // including when this test runs on Unix.
+        for entry in [&mut d, &mut f] {
+            entry.has_windows_attributes = false;
+            entry.windows_attributes = 0;
+        }
+        let d = ensure_type_attributes(d);
+        let f = ensure_type_attributes(f);
+        assert!(d.has_windows_attributes && f.has_windows_attributes);
+        assert_eq!(d.windows_attributes, 0x10);
+        assert_eq!(f.windows_attributes, 0x20);
+
+        let mut prior = SzArchiveEntry::from_path(&folder, "folder".into());
+        prior.has_windows_attributes = true;
+        prior.windows_attributes = 0x41ED_8010; // POSIX dir mode + flag + DOS dir bit
+        assert_eq!(ensure_type_attributes(prior).windows_attributes, 0x41ED_8010);
+
+        let archive = temp.path().join("synthetic.7z");
+        let mut writer = ArchiveWriter::create(&archive).unwrap();
+        writer.push_archive_entry::<File>(d, None).unwrap();
+        writer.push_archive_entry(f, Some(File::open(empty).unwrap())).unwrap();
+        writer.finish().unwrap();
+        let native = list_7z_native(&archive, None).unwrap();
+        assert!(native.entries.iter().any(|e| e.path == "folder" && e.is_dir));
+        assert!(native.entries.iter().any(|e| e.path == "empty.txt" && !e.is_dir && e.uncompressed_size == 0));
+        // The application also lists native archives via its external engine
+        // when installed. Both physical CI platforms have 7-Zip configured.
+        let external = crate::SevenZipEngine::new();
+        if external.binary_path().is_some() {
+            use fluxzip_core::ArchiveEngine;
+            let listing = external.list(&archive, None).unwrap();
+            assert_eq!(listing.entries.iter().filter(|e| e.is_dir).count(), 1);
+            assert!(listing.entries.iter().any(|e| e.path == "folder" && e.is_dir));
+            assert!(listing.entries.iter().any(|e| e.path == "empty.txt" && !e.is_dir && e.uncompressed_size == 0));
+        }
     }
 }

@@ -13,6 +13,8 @@ import { ChevronLeft, ChevronRight, PanelLeftClose, FolderPlus, FilePlus } from 
 import { ArchiveFileActionDialog,type ArchiveFileAction } from "./ArchiveFileActionDialog";
 
 import { menuSelection, quickTarget } from "./fileActions";
+import { QuickAccess } from "./QuickAccess";
+import { validQuickLocations, withPinned, type QuickLocation } from "./quickLocations";
 import { startCompress, startExtract, cancelOperation } from "../api";
 
 export type FileMode = "browse" | "compress" | "open";
@@ -88,7 +90,9 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const historyPos=useRef<[number,number]>([-1,-1]);
   const skipHistory=useRef(false);
   const selectionAnchor=useRef<string|null>(null);
-  const [placePaths,setPlacePaths] = useState<Record<string,string>>({});
+  const [quickLocations,setQuickLocations] = useState<QuickLocation[]>([]);
+  const [quickLoading,setQuickLoading] = useState(false);
+  const [quickMessage,setQuickMessage] = useState("");
   const [volumes,setVolumes]=useState<Array<{path:string;name:string}>>([]);
   const [pathEntry,setPathEntry] = useState("");
   const [sort,setSort] = useState<Sort>("name");
@@ -97,7 +101,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const [context,setContext] = useState<string|null>(null);
   const [contextPoint,setContextPoint]=useState({x:0,y:0});
   const secondaryGesture=useRef(false);
-  const [mobileMenu,setMobileMenu] = useState<"places"|"actions"|null>(null);
+  const [mobileMenu,setMobileMenu] = useState<"actions"|null>(null);
   const [showSearch,setShowSearch] = useState(false);
   const [showPath,setShowPath] = useState(false);
   const [selectMode,setSelectMode] = useState(mode==="compress");
@@ -126,7 +130,6 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
       setAt(setDirs,pane,next);setAt(setSearch,pane,"");
       if(!android)setTabs(old=>{const list=old[pane].map(t=>t.id===activeTabRef.current[pane]?{...t,path:next.path}:t);return pane===0?[list,old[1]]:[old[0],list];});
       if(!android&&!skipHistory.current&&history.current[pane][historyPos.current[pane]]!==next.path){history.current[pane]=history.current[pane].slice(0,historyPos.current[pane]+1).concat(next.path);historyPos.current[pane]++;}
-      if(!android&&next.access&&(!path||["home","downloads","documents","pictures","desktop","music","videos"].includes(path)))setPlacePaths(prev=>({...prev,[path||"downloads"]:next.path}));
       if(android)setAllAccess(next.allFilesAccess??false);
     } catch(e) {
       if(id===seq.current[pane]&&!String(e).startsWith("cancelled"))setAt(setErrors,pane,errorText(e));
@@ -158,6 +161,18 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     window.addEventListener("focus",onResume);
     return()=>{disposed=true;off?.();document.removeEventListener("visibilitychange",onResume);window.removeEventListener("focus",onResume);};
   },[allAccess,dirs,load]);
+  useEffect(()=>{
+    // A native shortcut is an existing OS-reported directory, never a guessed
+    // path. Android may still browse a granted SAF tree using its system picker.
+    if(!isTauri()||(android&&!allAccess)){setQuickLocations([]);setQuickLoading(false);setQuickMessage("");return;}
+    let stopped=false;
+    setQuickLoading(true);setQuickMessage("");
+    void import("@tauri-apps/api/core").then(({invoke})=>invoke<unknown>("list_quick_locations")).then(value=>{
+      if(!stopped)setQuickLocations(validQuickLocations(value));
+    }).catch(error=>{if(!stopped){setQuickLocations([]);setQuickMessage(errorText(error));}})
+      .finally(()=>{if(!stopped)setQuickLoading(false);});
+    return()=>{stopped=true};
+  },[allAccess]);
   const toggle=(path:string)=>setSelected(prev=>prev.includes(path)?prev.filter(p=>p!==path):[...prev,path]);
   const rows=(pane:PaneId)=>{
     const entries=dirs[pane]?.entries.filter(e=>(mode!=="open"||e.isDir||archiveSupported(e.name,fullFormats))&&e.name.toLocaleLowerCase().includes(search[pane].toLocaleLowerCase()))??[];
@@ -172,7 +187,6 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const directoryCallback=useRef(onDirectoryChange);directoryCallback.current=onDirectoryChange;
   useEffect(()=>{if(dirs[0]?.access)directoryCallback.current?.(dirs[0].path);},[dirs[0]?.path,dirs[0]?.access]);
   const finishFileAction=async(path?:string)=>{const prev=fileAction?.file.path;setFileAction(null);setContext(null);if(prev)setSelected(current=>current.flatMap(p=>p===prev?(path?[path]:[]):[p]));await load(activeDir?.path??null,active);};
-  const download=sv?"Hämtade filer":"Downloads";
   const setDualMode=()=>{
     if(dual){setDual(false);setActive(0);}
     else{setDual(true);void load("home",1);}
@@ -180,9 +194,15 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const navigate=(path:string|null)=>{setMobileMenu(null);setShowPath(false);setContext(null);void load(path,0);};
   const openSystemLocation=async()=>{setMobileMenu(null);try{if(android)await load("choose",active);else {const path=await pickFolder();if(path)void load(path,active);}}catch(e){setAt(setErrors,active,errorText(e));}};
   useEffect(()=>()=>{if(pressTimer.current)clearTimeout(pressTimer.current)},[]);
-  const shortcuts= [
-    ["home",sv?"Hem":"Home"],...(!android?[["desktop",sv?"Skrivbord":"Desktop"]]:[]),["documents",sv?"Dokument":"Documents"],["downloads",download],...(!android?[["music",sv?"Musik":"Music"]]:[]),["pictures",sv?"Bilder":"Pictures"],...(!android?[["videos",sv?"Videor":"Videos"]]:[])
-  ];
+  // The browser-only static preview keeps its existing example aliases; native
+  // clients never fall back to those aliases if the OS query fails.
+  const places=isTauri()?quickLocations:["home","desktop","documents","downloads","music","pictures","videos"].map(id=>({id,path:id,aliases:[]}));
+  const quickEntries=android?places:withPinned(places,pinned);
+  const activeAliases=quickEntries.find(row=>row.path===activeDir?.path)?.aliases??[];
+  const quickAccess=<QuickAccess sv={sv} locations={quickEntries} loading={quickLoading} message={quickMessage}
+    activePath={isTauri()?activeDir?.path:undefined}
+    onNavigate={path=>{setSelected([]);setContext(null);setMobileMenu(null);void load(path,active);}}
+    onOther={isTauri()?()=>void openSystemLocation():undefined}/>;
   const fileGlyph = (e:InputSummary):{name:IconName;kind:string}=>{
     const ext=getType(e).toLowerCase();
     if(e.isDir)return {name:"folder",kind:"folder"};
@@ -246,18 +266,17 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
         <button className="icon-btn" aria-label={sv?"Sök":"Search"} aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMobileMenu(null);if(showSearch)setAt(setSearch,0,"");}}><Icon name="search" size={23}/></button>
         <button className="icon-btn" aria-label={sv?"Alternativ":"Options"} aria-expanded={mobileMenu==="actions"} onClick={()=>setMobileMenu(mobileMenu==="actions"?null:"actions")}><Icon name="more" size={23}/></button>
       </div>
-      {mobileDir?.access&&<nav className="mobile-file-crumb" aria-label={sv?"Sökväg":"Path"}>
-        <button className="icon-btn" aria-label={sv?"Lagringsplatser":"Locations"} onClick={()=>setMobileMenu(mobileMenu==="places"?null:"places")}><Icon name="menu" size={22}/></button>
-        <div className="mobile-crumb-scroll">{breadcrumbs(mobileDir.path).map((crumb,i)=><span key={crumb.path}>{i>0&&<Icon name="chevronRight" size={16}/>}<button onClick={()=>navigate(crumb.path)}>{crumb.label}</button></span>)}</div>
-        {mobileDir.parent&&<button className="icon-btn" onClick={()=>navigate(mobileDir.parent)} aria-label={sv?"Upp en nivå":"Up"}><Icon name="chevronUp" size={22}/></button>}
-      </nav>}
+      <nav className="mobile-file-crumb" aria-label={sv?"Sökväg":"Path"}>
+        {quickAccess}
+        <div className="mobile-crumb-scroll">{mobileDir?.access&&breadcrumbs(mobileDir.path).map((crumb,i)=><span key={crumb.path}>{i>0&&<Icon name="chevronRight" size={16}/>}<button onClick={()=>navigate(crumb.path)}>{crumb.label}</button></span>)}</div>
+        {mobileDir?.parent&&<button className="icon-btn" onClick={()=>navigate(mobileDir.parent)} aria-label={sv?"Upp en nivå":"Up"}><Icon name="chevronUp" size={22}/></button>}
+      </nav>
       {showSearch&&<div className="mobile-search"><Icon name="search" size={18}/><input autoFocus type="search" className="text-input" value={search[0]} onChange={e=>setAt(setSearch,0,e.target.value)} aria-label={sv?"Sök här":"Search here"} placeholder={sv?"Sök efter fil…":"Search files…"}/><button className="icon-btn" onClick={()=>{setAt(setSearch,0,"");setShowSearch(false);}} aria-label={sv?"Stäng sökning":"Close search"}><Icon name="x"/></button></div>}
       {showPath&&<form className="mobile-search" onSubmit={e=>{e.preventDefault();if(pathEntry.trim()){navigate(pathEntry.trim());setPathEntry("");}}}><input autoFocus className="text-input" value={pathEntry} onChange={e=>setPathEntry(e.target.value)} aria-label={sv?"Ange sökväg":"Enter path"} placeholder={sv?"Ange sökväg…":"Enter path…"}/><button className="icon-btn" type="submit" disabled={!pathEntry.trim()} aria-label={sv?"Gå":"Go"}><Icon name="chevronRight"/></button></form>}
     </header>
-    {mobileMenu&&<><button className="mobile-menu-backdrop" aria-label={sv?"Stäng alternativ":"Close options"} onClick={()=>setMobileMenu(null)}/><section className="mobile-file-menu" aria-label={mobileMenu==="places"?(sv?"Lagringsplatser":"Locations"):(sv?"Alternativ":"Options")}>
-      <h3>{mobileMenu==="places"?(sv?"Lagringsplatser":"Locations"):(sv?"Alternativ":"Options")}</h3>
-      {mobileMenu==="places"? <>{allAccess&&shortcuts.map(([id,label])=><button key={id} onClick={()=>navigate(id)}><Icon name={id==="downloads"?"download":id==="home"?"drive":"folder"} size={21}/>{label}</button>)}<button onClick={()=>void openSystemLocation()}><Icon name="folder" size={21}/>{sv?"Annan plats (systemväljare)":"Other location (system picker)"}</button></>:<>
-        <button onClick={()=>setMobileMenu("places")}><Icon name="drive" size={21}/>{sv?"Lagringsplatser":"Locations"}</button>
+    {mobileMenu&&<><button className="mobile-menu-backdrop" aria-label={sv?"Stäng alternativ":"Close options"} onClick={()=>setMobileMenu(null)}/><section className="mobile-file-menu" aria-label={sv?"Alternativ":"Options"}>
+      <h3>{sv?"Alternativ":"Options"}</h3>
+      <>
         <button onClick={()=>{setMobileMenu(null);mode==="open"?open():system(false)}}><Icon name="file" size={21}/>{mode==="open"?(sv?"Systemväljare":"System picker"):(sv?"Välj filer (systemväljare)":"Select files (system picker)")}</button>
         {mode!=="open"&&<button onClick={()=>{setMobileMenu(null);system(true)}}><Icon name="folder" size={21}/>{sv?"Välj mapp (systemväljare)":"Select folder (system picker)"}</button>}
         {mode==="browse"&&<button onClick={()=>{setMobileMenu(null);open()}}><Icon name="archive" size={21}/>{sv?"Öppna arkiv":"Open archive"}</button>}
@@ -270,7 +289,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
         <button onClick={()=>{setGrid(!grid);setMobileMenu(null)}}><Icon name={grid?"list":"grid"} size={21}/>{grid?(sv?"Listvy":"List view"):(sv?"Rutnätsvy":"Grid view")}</button>
         <label className="mobile-sort"><Icon name="sort" size={21}/>{sv?"Sortera efter":"Sort by"}<select className="select-input" value={sort} onChange={e=>setSort(e.target.value as Sort)}><option value="name">{sv?"Namn":"Name"}</option><option value="size">{sv?"Storlek":"Size"}</option><option value="modified">{sv?"Ändrad":"Modified"}</option><option value="type">{sv?"Typ":"Type"}</option></select></label>
         <button onClick={()=>{setReverse(!reverse);setMobileMenu(null)}}><Icon name={reverse?"chevronUp":"chevronDown"}/>{sv?"Vänd sortering":"Reverse sort"}</button>
-      </>}
+      </>
     </section></>}
     {!allAccess&&!mobileDir?.access&&<div className="access-info mobile-access"><strong>{sv?"Filåtkomst":"File access"}</strong><p>{sv?"Tillåt åtkomst till alla filer för att kunna välja hela Download-mappen. Du kan också använda Androids systemväljare utan extra behörighet.":"Allow all-file access to select the entire Downloads folder. You can also use Android’s system picker without extra permission."}</p><button className="btn primary" onClick={()=>requestStorageAccess().catch(e=>setAt(setErrors,0,errorText(e)))}>{sv?"Öppna behörighetsinställning":"Open permission settings"}</button><button className="btn secondary" onClick={()=>void load("choose")}>{sv?"Bläddra i systemmapp":"Browse system folder"}</button></div>}
     {sharing&&<progress aria-label={sv?"Förbereder delning":"Preparing to share"}/>}
@@ -467,7 +486,9 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
         <button className="native-tool" title={sv?"Bakåt":"Back"} aria-label={sv?"Bakåt":"Back"} disabled={historyPos.current[active]<=0} onClick={()=>void goHistory(-1)}><ChevronLeft size={20}/></button>
         <button className="native-tool" title={sv?"Framåt":"Forward"} aria-label={sv?"Framåt":"Forward"} disabled={historyPos.current[active]+1>=history.current[active].length} onClick={()=>void goHistory(1)}><ChevronRight size={20}/></button>
         {tool("chevronUp",sv?"Upp en nivå":"Up",()=>void load(activeDir?.parent??null,active),!activeDir?.parent)}
-        <div className="native-address">
+        {quickAccess}
+        <div className="native-address" title={activeDir?.path}>
+          {!desktopPath&&activeAliases.length>0&&<span className="quick-location-aliases" title={activeDir?.path}>{activeAliases.join(" / ")}</span>}
           {desktopPath?<form onSubmit={e=>{e.preventDefault();if(pathEntry.trim()){void load(pathEntry.trim(),active);setDesktopPath(false);}}}><input autoFocus value={pathEntry} onChange={e=>setPathEntry(e.target.value)} aria-label={sv?"Sökväg":"Path"}/></form>:<div className="native-breadcrumbs">{activeDir&&crumbParts(activeDir.path).map((part,i)=><span key={part.path}>{i>0&&<Icon name="chevronRight" size={12}/>}<button aria-current={i===crumbParts(activeDir.path).length-1?"location":undefined} onClick={()=>void load(part.path,active)}>{part.label}</button></span>)}</div>}
           {tool("edit",sv?"Redigera sökväg":"Edit path",()=>{setPathEntry(activeDir?.path??"");setDesktopPath(!desktopPath);})}
         </div>
@@ -494,10 +515,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
       <button onClick={()=>void cancelOperation()}>{sv?"Avbryt":"Cancel"}</button>
     </dialog>}
     <div className="desktop-browser-frame native-frame">
-      <nav className="desktop-places native-places" aria-label={sv?"Snabbåtkomst":"Quick access"}>
-        <small className="places-label">{sv?"Snabbåtkomst":"Favorites"}</small>
-        {shortcuts.map(([id,label])=><button key={id} className="native-place" aria-current={placePaths[id]&&activeDir?.path===placePaths[id]?"location":undefined} onClick={()=>{setSelected([]);void load(id,active);}}><Icon name={id==="downloads"?"download":id==="home"?"home":id==="pictures"?"fileImage":id==="documents"?"fileText":id==="music"?"fileAudio":id==="videos"?"fileVideo":"folder"} size={19}/><span>{label}</span></button>)}
-        {pinned.map(path=><button key={path} title={path} className="native-place" aria-current={activeDir?.path===path?"location":undefined} onClick={()=>{setSelected([]);void load(path,active);}}><Icon name="folder" size={19}/><span>{path.split(/[\\/]/).filter(Boolean).pop()||path}</span></button>)}
+      <nav className="desktop-places native-places" aria-label={sv?"Enheter och utseende":"Devices and appearance"}>
         {isTauri()&&activeDir?.access&&activeDir.path&&<button className="native-place" onClick={()=>{
           const path=activeDir.path;
           const next=pinned.includes(path)?pinned.filter(p=>p!==path):[...pinned,path];
@@ -518,7 +536,6 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
           <button className="native-tool" title={sv?"Mata ut":"Eject"} aria-label={(sv?"Mata ut ":"Eject ")+path} onClick={()=>setMounted(old=>old.filter(item=>item!==path))}><Icon name="chevronUp" size={16}/></button>
         </div>)}
         {volumes.map(v=><button className="native-place" key={v.path} onClick={()=>void load(v.path,active)} aria-current={activeDir?.path===v.path?"location":undefined}><Icon name="drive" size={19}/><span>{v.name}</span></button>)}
-        <button className="native-place" onClick={()=>void openSystemLocation()}><Icon name="drive" size={19}/>{sv?"Annan plats":"Other location"}</button>
       </nav>
       <div className="desktop-browser-content native-content"><div className="browser-panes">{renderPane(0)}{dual&&renderPane(1)}</div></div>
     </div>

@@ -639,6 +639,26 @@ fn remember_tree(app: &AppHandle, uri: FsUri) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// Only already-granted shared roots and existing public folders. The menu
+/// itself never invokes the permission request or creates Android directories.
+pub(crate) fn quick_locations(app: &AppHandle) -> Result<Vec<super::quick_locations::QuickLocation>> {
+    let status = storage_status(app)?;
+    let mut result = Vec::new();
+    if !status.granted { return Ok(result) }
+    for (id, path) in [
+        ("downloads", status.downloads.as_ref()),
+        ("documents", status.documents.as_ref()),
+        ("pictures", status.pictures.as_ref()),
+    ] {
+        let path = path.and_then(|p| allowed_path(&status, p).ok());
+        super::quick_locations::push_existing(&mut result, id, path, None);
+    }
+    for (index, root) in status.roots.iter().enumerate() {
+        super::quick_locations::push_existing(&mut result, &format!("storage-{index}"), allowed_path(&status, root).ok(), None);
+    }
+    Ok(result)
+}
+
 pub fn browse(app: &AppHandle, path: Option<&str>) -> Result<Directory> {
     let level = app.android_fs().api_level().map_err(provider)?;
     if let Some(loc) = path.filter(|s| *s == "choose" || s.starts_with("tree/")) {

@@ -3,6 +3,8 @@ mod android;
 #[cfg(not(target_os = "android"))]
 mod desktop_paths;
 mod archive_files;
+mod quick_location_core;
+mod quick_locations;
 mod file_manager;
 mod archive_vfs;
 #[cfg(not(mobile))]
@@ -542,6 +544,7 @@ pub fn run() {
             clear_staged_inputs,
             browse_files,
             list_file_locations,
+            list_quick_locations,
             share_file,
             iso_action,
             manage_file,
@@ -715,6 +718,18 @@ async fn list_file_locations()->Result<Vec<FileLocation>,String>{
         paths.sort();paths.dedup();
         paths.into_iter().map(|p|FileLocation{name:p.file_name().map(|n|n.to_string_lossy().into_owned()).unwrap_or_else(||p.to_string_lossy().into_owned()),path:p.to_string_lossy().into_owned()}).collect::<Vec<_>>()
     }).await.map_err(|e|e.to_string())
+}
+
+#[tauri::command]
+async fn list_quick_locations(app: AppHandle) -> Result<Vec<quick_locations::QuickLocation>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        { android::quick_locations(&app).map_err(|e| e.to_string()) }
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        { Ok(quick_locations::desktop(&app)) }
+        #[cfg(not(any(target_os = "android", target_os = "linux", target_os = "windows", target_os = "macos")))]
+        { let _ = app; Ok(vec![]) }
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

@@ -1,0 +1,15 @@
+const assert = require("node:assert/strict");
+const {locationLabel, shownLocations, validQuickLocations, withPinned}=require(require("node:path").resolve(process.argv[2],"quickLocations.js"));
+const temp={id:"temp",path:"D:\\Omdirigerad Åska\\temp",aliases:["%TEMP%","%TMP%"]};
+const local={id:"local",path:"E:\\Profil\\Local",aliases:["%LOCALAPPDATA%"]};
+assert.equal(locationLabel(temp,true),"Temp (%TEMP% / %TMP%)");
+assert.equal(locationLabel(local,false),"Local (%LOCALAPPDATA%)");
+assert.deepEqual(validQuickLocations([temp,local,null,{id:"bad",path:7,aliases:[]}]),[temp,local]);
+assert.deepEqual(validQuickLocations(null),[]);
+assert.deepEqual(shownLocations([temp,local],["temp"],false,true),[local]);
+assert.deepEqual(shownLocations([temp,local],[],true,false),[local,temp]);
+assert.deepEqual(shownLocations([temp,local],[],false,false),[temp,local]);
+assert.equal(withPinned([temp,local],[temp.path,"/fixture/pin"]).length,3);
+assert.equal(withPinned([temp,local],[temp.path,"/fixture/pin"])[2].path,"/fixture/pin");
+assert.equal(withPinned([temp,local],[temp.path,"/fixture/pin"])[2].id,"pinned:/fixture/pin");
+console.log("10 assertions passed");

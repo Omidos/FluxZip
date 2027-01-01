@@ -669,21 +669,104 @@ struct RenamePlan {
     from: PathBuf,
     to: PathBuf,
     original: fs::Metadata,
+    #[cfg(windows)]
+    windows: WindowsRenameIdentity,
     state: RenameState,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum RenameState { Original, Held, Published }
 
-fn same_object(before: &fs::Metadata, after: &fs::Metadata) -> bool {
-    if before.is_dir() != after.is_dir() || is_link(after) { return false; }
+// Windows creation timestamps are not object identity: filesystem tunneling
+// may retain the prior target name's creation time after a rename. Capture
+// the volume serial and 128-bit file ID from the real object handle instead.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(C)]
+struct WindowsFileId {
+    volume_serial: u64,
+    file_id: [u8; 16],
+}
+
+#[cfg(windows)]
+#[derive(Debug)]
+struct WindowsRenameIdentity {
+    id: WindowsFileId,
+    // Keep a metadata-only handle shared for read/write/delete alive across
+    // the rename transaction so the original object's ID cannot be recycled.
+    _handle: fs::File,
+}
+
+#[cfg(windows)]
+fn windows_identity(path: &Path, expected: &fs::Metadata) -> Result<(WindowsRenameIdentity, u32)> {
+    use std::{ffi::c_void, os::windows::{fs::OpenOptionsExt, io::AsRawHandle}};
+    #[repr(C)]
+    struct FileStandardInfo {
+        allocation_size: i64,
+        end_of_file: i64,
+        number_of_links: u32,
+        delete_pending: u8,
+        directory: u8,
+    }
+    #[link(name = "Kernel32")]
+    unsafe extern "system" {
+        fn GetFileInformationByHandleEx(
+            file: *mut c_void, class: i32, info: *mut c_void, bytes: u32,
+        ) -> i32;
+    }
+    // OPEN_EXISTING; desired access zero (metadata query only), all three
+    // share flags, BACKUP_SEMANTICS for directories, OPEN_REPARSE_POINT to
+    // inspect/reject a replaced link instead of following it. No elevation.
+    let handle = fs::OpenOptions::new()
+        .access_mode(0)
+        .share_mode(0x0000_0007)
+        .custom_flags(0x0200_0000 | 0x0020_0000)
+        .open(path)?;
+    let opened = handle.metadata()?;
+    if is_link(&opened) || !same_file(expected, &opened) {
+        return Err(invalid("Rename entry changed while opening identity handle"));
+    }
+    let raw = handle.as_raw_handle();
+    let mut id = WindowsFileId { volume_serial: 0, file_id: [0;16] };
+    // FileIdInfo = 18, FILE_ID_INFO contains ULONGLONG + FILE_ID_128.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(raw, 18, (&mut id as *mut WindowsFileId).cast(),
+            std::mem::size_of::<WindowsFileId>() as u32)
+    };
+    if ok == 0 { return Err(io::Error::last_os_error().into()); }
+    if id.file_id == [0;16] {
+        return Err(invalid("Windows filesystem did not provide a stable file identity"));
+    }
+    let mut standard = FileStandardInfo { allocation_size: 0, end_of_file: 0,
+        number_of_links: 0, delete_pending: 0, directory: 0 };
+    // FileStandardInfo = 1; reject delete-pending and hardlink alias ambiguity.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(raw, 1, (&mut standard as *mut FileStandardInfo).cast(),
+            std::mem::size_of::<FileStandardInfo>() as u32)
+    };
+    if ok == 0 { return Err(io::Error::last_os_error().into()); }
+    if standard.delete_pending != 0 || standard.number_of_links == 0 {
+        return Err(invalid("Windows file identity is not stable"));
+    }
+    Ok((WindowsRenameIdentity { id, _handle: handle }, standard.number_of_links))
+}
+
+fn same_object(plan: &RenamePlan, path: &Path, after: &fs::Metadata) -> Result<bool> {
+    let before = &plan.original;
+    if before.is_dir() != after.is_dir() || is_link(after) { return Ok(false); }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        before.dev() == after.dev() && before.ino() == after.ino()
+        let _ = path;
+        Ok(before.dev() == after.dev() && before.ino() == after.ino())
     }
-    #[cfg(not(unix))]
-    { same_file(before, after) }
+    #[cfg(windows)]
+    {
+        let (current, _) = windows_identity(path, after)?;
+        Ok(plan.windows.id == current.id)
+    }
+    #[cfg(not(any(unix, windows)))]
+    { let _ = path; Ok(same_file(before, after)) }
 }
 
 fn batch_rollback(plans: &mut [RenamePlan], holding: &Path) -> Vec<String> {
@@ -694,7 +777,7 @@ fn batch_rollback(plans: &mut [RenamePlan], holding: &Path) -> Vec<String> {
         if plan.state != RenameState::Published { continue; }
         let slot = holding.join(i.to_string());
         let res = checked(&plan.to).and_then(|current| {
-            if !same_object(&plan.original, &current) {
+            if !same_object(plan, &plan.to, &current)? {
                 return Err(invalid("Published path has changed; refusing rollback of another file"));
             }
             rename_noclobber(&plan.to, &slot).map_err(|e| io_at(e, &slot))
@@ -708,7 +791,7 @@ fn batch_rollback(plans: &mut [RenamePlan], holding: &Path) -> Vec<String> {
         if plan.state != RenameState::Held { continue; }
         let slot = holding.join(i.to_string());
         let res = checked(&slot).and_then(|current| {
-            if !same_object(&plan.original, &current) {
+            if !same_object(plan, &slot, &current)? {
                 return Err(invalid("Holding entry has changed; refusing unsafe recovery"));
             }
             rename_noclobber(&slot, &plan.from).map_err(|e| io_at(e, &plan.from))
@@ -775,7 +858,9 @@ pub fn batch_rename(changes: &[(PathBuf, String)], cancel: &CancelToken) -> Resu
             return Err(invalid("Batch rename has conflicting destination names"));
         }
         if m.is_dir() { snapshot(&from, cancel)?; }
-        plans.push(RenamePlan { from, to, original: m, state: RenameState::Original });
+        #[cfg(windows)]
+        let (windows, _) = windows_identity(&from, &m)?;
+        plans.push(RenamePlan { from, to, original: m, #[cfg(windows)] windows, state: RenameState::Original });
     }
     let output: Vec<_> = plans.iter().map(|plan| plan.to.clone()).collect();
     for plan in &plans {
@@ -786,15 +871,22 @@ pub fn batch_rename(changes: &[(PathBuf, String)], cancel: &CancelToken) -> Resu
             // If it is the very same object, withdrawing the source removes
             // that name too; otherwise refuse to replace an outside entry.
             let existing = checked(&plan.to)?;
-            if !same_object(&plan.original, &existing) {
+            if !same_object(plan, &plan.to, &existing)? {
                 return Err(ArchiveError::AlreadyExists(plan.to.display().to_string()));
             }
-            // On Unix hard links may have the same object but distinct names;
+            // Hard links may have the same object but distinct names;
             // don't treat an existing external hard link as a safe alias.
             #[cfg(unix)]
             {
                 use std::os::unix::fs::MetadataExt;
                 if !existing.is_dir() && existing.nlink() > 1 {
+                    return Err(ArchiveError::AlreadyExists(plan.to.display().to_string()));
+                }
+            }
+            #[cfg(windows)]
+            {
+                let (_, links) = windows_identity(&plan.to, &existing)?;
+                if !existing.is_dir() && links > 1 {
                     return Err(ArchiveError::AlreadyExists(plan.to.display().to_string()));
                 }
             }
@@ -813,6 +905,11 @@ pub fn batch_rename(changes: &[(PathBuf, String)], cancel: &CancelToken) -> Resu
     for i in 0..plans.len() {
         let result = check_cancel(cancel)
             .and_then(|_| ensure_not_changed(&plans[i].from, &plans[i].original))
+            .and_then(|_| {
+                let current = checked(&plans[i].from)?;
+                if same_object(&plans[i], &plans[i].from, &current)? { Ok(()) }
+                else { Err(invalid("Source identity changed before rename")) }
+            })
             .and_then(|_| rename_noclobber(&plans[i].from, &holding.join(i.to_string())).map_err(|e| io_at(e, &plans[i].from)));
         if let Err(e) = result { return Err(fail_batch(plans, holding, e)); }
         plans[i].state = RenameState::Held;
@@ -820,6 +917,12 @@ pub fn batch_rename(changes: &[(PathBuf, String)], cancel: &CancelToken) -> Resu
     for i in 0..plans.len() {
         let result = check_cancel(cancel)
             .and_then(|_| safe_ancestors(&plans[i].to))
+            .and_then(|_| {
+                let slot = holding.join(i.to_string());
+                let current = checked(&slot)?;
+                if same_object(&plans[i], &slot, &current)? { Ok(()) }
+                else { Err(invalid("Holding identity changed before publication")) }
+            })
             .and_then(|_| rename_noclobber(&holding.join(i.to_string()), &plans[i].to).map_err(|e| io_at(e, &plans[i].to)));
         if let Err(e) = result { return Err(fail_batch(plans, holding, e)); }
         plans[i].state = RenameState::Published;
@@ -1023,18 +1126,51 @@ mod tests {
         fs::write(&b, b"B").unwrap();
         let holding = tempfile::tempdir_in(&t).unwrap().keep();
         let mut plans = vec![
-            RenamePlan { from:a.clone(), to:b.clone(), original:checked(&a).unwrap(), state:RenameState::Held },
-            RenamePlan { from:b.clone(), to:a.clone(), original:checked(&b).unwrap(), state:RenameState::Held },
+            RenamePlan { from:a.clone(), to:b.clone(), original:checked(&a).unwrap(), #[cfg(windows)] windows:windows_identity(&a,&checked(&a).unwrap()).unwrap().0, state:RenameState::Held },
+            RenamePlan { from:b.clone(), to:a.clone(), original:checked(&b).unwrap(), #[cfg(windows)] windows:windows_identity(&b,&checked(&b).unwrap()).unwrap().0, state:RenameState::Held },
         ];
         rename_noclobber(&a, &holding.join("0")).unwrap();
         rename_noclobber(&b, &holding.join("1")).unwrap();
         rename_noclobber(&holding.join("0"), &b).unwrap();
         plans[0].state=RenameState::Published;
-        assert!(batch_rollback(&mut plans, &holding).is_empty());
+        let failures = batch_rollback(&mut plans, &holding);
+        assert!(failures.is_empty(), "batch rollback failed: {failures:?}");
         assert_eq!(fs::read(a).unwrap(), b"A");
         assert_eq!(fs::read(b).unwrap(), b"B");
         assert_eq!(fs::read_dir(&holding).unwrap().count(), 0);
     }
+    #[cfg(windows)]
+    #[test]
+    fn windows_rollback_identity_survives_rename_and_rejects_other_object() {
+        let (_t, t) = fixture();
+        let a = create(&t, "old", false).unwrap();
+        let b = t.join("new");
+        fs::write(&a, b"A").unwrap();
+        let original = checked(&a).unwrap();
+        let (windows, _) = windows_identity(&a, &original).unwrap();
+        let plan = RenamePlan { from:a.clone(), to:b.clone(), original, windows, state:RenameState::Original };
+        // Sharing FILE_SHARE_DELETE must permit normal no-clobber rename even
+        // while the metadata-only identity handle remains live.
+        rename_noclobber(&a, &b).unwrap();
+        assert!(same_object(&plan, &b, &checked(&b).unwrap()).unwrap());
+        fs::write(&a, b"A").unwrap();
+        assert!(!same_object(&plan, &a, &checked(&a).unwrap()).unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_batch_rename_never_treats_external_hardlink_as_case_alias() {
+        let (_t, t) = fixture();
+        let a = create(&t, "a.txt", false).unwrap();
+        fs::write(&a, b"keep original").unwrap();
+        let alias = t.join("alias.txt");
+        fs::hard_link(&a, &alias).unwrap();
+        assert!(matches!(batch_rename(&[(a.clone(),"alias.txt".into())],&CancelToken::new()),
+            Err(ArchiveError::AlreadyExists(_))));
+        assert_eq!(fs::read(a).unwrap(), b"keep original");
+        assert_eq!(fs::read(alias).unwrap(), b"keep original");
+    }
+
     #[cfg(unix)]
     #[test]
     #[ignore = "requires FLUXZIP_TEST_CROSS_DEVICE_DIR on second filesystem"]

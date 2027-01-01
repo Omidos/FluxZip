@@ -68,8 +68,11 @@ jobs:
           out="$RUNNER_TEMP/fluxfiles-fileactions"
           ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/fileActions.ts
           node tests/fileActions.cjs "$out"
+          ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/quickLocations.ts
+          node tests/quickLocations.cjs "$out"
           node tests/check_android_system_ui.mjs
           node tests/update.cjs
+          node tests/check_markdown_preview.mjs
           python tests/check_android_prepare.py
       - name: Stage pinned bundled archive engine
         run: python scripts/prepare-7zip.py

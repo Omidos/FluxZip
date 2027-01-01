@@ -9,3 +9,23 @@
 .native-job[open] {display:grid;gap:16px;width:min(380px,85vw);overflow-wrap:anywhere;padding:22px;border-radius:12px;border:1px solid var(--native-line);background:var(--native-work);color:var(--native-text)}
 .native-job progress {width:100%;accent-color:var(--native-active)}
 .native-job::backdrop {background:#0003}
+/* One quick-access menu next to the address field, independent of the file panes. */
+.quick-access {position:relative;flex:0 0 auto;min-width:0;color:var(--native-text,var(--text))}
+.quick-access-toggle {display:flex;align-items:center;gap:4px;min-height:34px;padding:4px 6px;border:1px solid var(--native-line,var(--border));border-radius:6px;background:var(--native-work,var(--surface));color:inherit;font:inherit;white-space:nowrap;cursor:pointer}
+.quick-access-toggle svg {flex-shrink:0}
+.quick-access-dropdown {position:absolute;z-index:80;top:calc(100% + 4px);left:0;width:min(510px,calc(100vw - 120px));max-height:65vh;overflow:auto;box-sizing:border-box;padding:8px;display:grid;gap:4px;border:1px solid var(--native-line,var(--border));border-radius:9px;box-shadow:0 8px 25px #0003;background:var(--native-work,var(--surface));color:inherit;font-size:13px;text-align:left}
+.quick-access-options,.quick-access-current {display:flex;align-items:center;gap:8px;justify-content:space-between;padding:4px 5px}
+.quick-access-options select,.quick-access-options button,.quick-access-current button {background:var(--native-bar,var(--surface-muted));color:inherit;border:1px solid var(--native-line,var(--border));border-radius:5px;padding:4px;font:inherit;cursor:pointer}
+.quick-access-current code {font-size:11px;overflow-wrap:anywhere;user-select:text;min-width:0}
+.quick-access-row {display:flex;align-items:center;gap:5px;min-width:0}
+.quick-location-action {border:0;border-radius:5px;background:transparent;color:inherit;padding:7px;display:grid;gap:2px;flex:1;min-width:0;text-align:left;font:inherit;cursor:pointer}
+.quick-location-action:hover,.quick-location-action:focus-visible,.quick-location-action[aria-current="location"] {outline:1px solid var(--native-active,var(--accent));background:var(--native-hover,var(--surface-muted))}
+.quick-location-action:disabled {opacity:.5;cursor:default}
+.quick-location-action small {white-space:normal;overflow-wrap:anywhere;color:var(--native-muted,var(--text-muted));font-size:11px}
+.quick-access-hidden input {width:17px;height:17px}
+.quick-location-aliases {flex-shrink:0;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--native-muted);font-size:11px;padding-right:4px}
+.quick-access-dropdown p {margin:4px 7px;font-size:12px}
+@media(max-width:850px) {.native-navigation .quick-access-toggle span {display:none}}
+.mobile-file-crumb .quick-access-dropdown {width:min(380px,calc(100vw - 30px));max-height:65dvh;left:0}
+.mobile-file-crumb .quick-access-toggle span {display:none}
+.mobile-file-crumb .quick-access-toggle {min-height:48px;min-width:48px;justify-content:center}

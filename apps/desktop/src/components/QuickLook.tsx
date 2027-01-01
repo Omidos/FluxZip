@@ -2,6 +2,8 @@ import {lazy,Suspense,useEffect,useRef,useState} from "react";
 const PdfPreview=lazy(()=>import("./PdfPreview").then(m=>({default:m.PdfPreview})));
 import {isTauri} from "../api";
 import {Icon} from "./Icon";
+import {isMarkdownFile} from "./markdown-file";
+const MarkdownPreview=lazy(()=>import("./MarkdownPreview").then(m=>({default:m.MarkdownPreview})));
 let previewSerial=0;
 export function previewRequestId(){return Date.now()+"-"+(++previewSerial);}
 export type PreviewPayload={kind:"text"|"image"|"pdf"|"unsupported";name?:string;mimeType?:string;sizeBytes?:number;text?:string;bytes?:number[]};
@@ -14,8 +16,8 @@ export function QuickLook({sv,path,entry,name,password,onClose,onNavigate}:{sv:b
  useEffect(()=>{let active=true;const requestId=previewRequestId();setPayload(null);setError("");if(!isTauri()){setPayload({kind:"text",text:sv?"Exempel på lokal förhandsvisning. Ingen extern fil läses.":"Local preview example. No external file is read."});return;}
    void import("@tauri-apps/api/core").then(({invoke})=>invoke<PreviewPayload>("quick_look",{path,entry:entry??null,password:password||null,requestId})).then(value=>{if(active)setPayload(value);}).catch(e=>{if(active)setError((e as {message?:string})?.message??String(e));});return()=>{active=false;void import("@tauri-apps/api/core").then(({invoke})=>invoke("cancel_preview",{requestId})).catch(()=>{});};
  },[path,entry,password,sv]);
- return <dialog ref={ref} tabIndex={-1} className="native-quick-look" aria-label={sv?"Förhandsvisning":"Quick Look"} onCancel={e=>{e.preventDefault();e.stopPropagation();onClose();}} onKeyDown={e=>{if(e.key==="ArrowLeft")onNavigate?.(-1);else if(e.key==="ArrowRight")onNavigate?.(1);else if(e.key===" "){e.preventDefault();onClose();}}}>
+ return <dialog ref={ref} tabIndex={-1} className="native-quick-look" aria-label={sv?"Förhandsvisning":"Quick Look"} onCancel={e=>{e.preventDefault();e.stopPropagation();onClose();}} onKeyDown={e=>{if(e.target instanceof HTMLElement && e.target!==e.currentTarget && e.target.closest("button,[tabindex]"))return;if(e.key==="ArrowLeft")onNavigate?.(-1);else if(e.key==="ArrowRight")onNavigate?.(1);else if(e.key===" "){e.preventDefault();onClose();}}}>
   <header className="native-toolbar"><strong title={name}>{name}</strong><button className="native-tool" aria-label={sv?"Föregående fil":"Previous file"} onClick={()=>onNavigate?.(-1)}><Icon name="arrowLeft"/></button><button className="native-tool" aria-label={sv?"Nästa fil":"Next file"} onClick={()=>onNavigate?.(1)}><Icon name="chevronRight"/></button><button className="native-tool" aria-label={sv?"Stäng":"Close"} onClick={onClose}><Icon name="x"/></button></header>
-  {error?<p className="preview-error" role="alert">{error}</p>:!payload?<progress aria-label={sv?"Läser fil":"Reading file"}/>:payload.kind==="text"?<pre>{payload.text}</pre>:payload.kind==="image"&&payload.bytes?<img src={`data:${payload.mimeType};base64,${encode(payload.bytes)}`} alt={name}/>:payload.kind==="pdf"&&payload.bytes?<Suspense fallback={<progress/>}><PdfPreview bytes={payload.bytes} sv={sv}/></Suspense>:<p>{sv?"Den här filtypen kan inte förhandsvisas.":"This file type cannot be previewed."}</p>}
+  {error?<p className="preview-error" role="alert">{error}</p>:!payload?<progress aria-label={sv?"Läser fil":"Reading file"}/>:payload.kind==="text"?(isMarkdownFile(payload.name??name)?<Suspense fallback={<progress/>}><MarkdownPreview key={JSON.stringify([path,entry])} source={payload.text??""} sv={sv}/></Suspense>:<pre>{payload.text}</pre>):payload.kind==="image"&&payload.bytes?<img src={`data:${payload.mimeType};base64,${encode(payload.bytes)}`} alt={name}/>:payload.kind==="pdf"&&payload.bytes?<Suspense fallback={<progress/>}><PdfPreview bytes={payload.bytes} sv={sv}/></Suspense>:<p>{sv?"Den här filtypen kan inte förhandsvisas.":"This file type cannot be previewed."}</p>}
  </dialog>;
 }

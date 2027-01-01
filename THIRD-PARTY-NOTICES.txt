@@ -48,3 +48,9 @@ Source: https://github.com/mozilla/pdf.js
 License: Apache License 2.0 (docs/licenses/pdfjs-dist.txt; also copied to
 bundled frontend assets). PDF preview is rendered locally with packaged JS,
 worker and resources; no remote PDF service is used.
+
+Markdown preview: markdown-it 15.3.0 (MIT), with its locked transitive
+components. Source: https://github.com/markdown-it/markdown-it
+Full dependency and license notices are bundled in
+apps/desktop/public/licenses/MARKDOWN-IT-NOTICES.txt. Parsing and rendering
+are local; external links and image resources are inert in the preview.
