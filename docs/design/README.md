@@ -28,5 +28,17 @@ simulated file operations into the native application.
 
 The first native implementation slice is deliberately bounded to desktop pane
 layout and keeps the existing Rust file operations and navigation identities.
-Additional design details need implementation, independent review and native
-acceptance before integration or release.
+The real `Files.tsx` invokes the existing Tauri `browse_files` command implemented
+in `src-tauri/src/lib.rs`, which resolves the selected native directory via
+`desktop_browse::read_directory`. The visual order changes without reassigning
+logical tab IDs, directory requests or operation destinations. Widths and visual
+order use the existing alias-only layout settings, with no new native permission,
+filesystem write API or production dependency.
+
+Verification in the candidate checkout: TypeScript + Vite production build,
+existing start-preference tests including bounded geometry, actual React DOM
+component tests (synthetic Tauri API only) for swap, resize, persistence, F5/F6
+correct destination and existing native picker lifecycle. The actual graphical
+WebKit/native application, Windows/Linux device behavior and full design have
+not been independently accepted. Additional UI details (including delayed hover
+preview and context-only paste) remain to be implemented and tested.

@@ -19,9 +19,21 @@ export function lookupStartupArchive(request:()=>Promise<string|null>,timeoutMs=
   Promise.resolve().then(request).then(resolve,reject).finally(()=>clearTimeout(timer));
  });
 }
-type Layout={dual:boolean;grid:boolean;activePane:PaneId;places:[(Place|null)[],(Place|null)[]];selected:[number,number]};
+export const PANE_MIN=25, PANE_MAX=75, SIDEBAR_MIN=148, SIDEBAR_MAX=360;
+export type PaneGeometry={swapped:boolean;split:number;sidebar:number|null};
+const bounded=(value:unknown,min:number,max:number,fallback:number)=>typeof value==="number"&&Number.isFinite(value)?Math.min(max,Math.max(min,Math.round(value))):fallback;
+export function readGeometry(value:unknown):PaneGeometry {
+ const r=value&&typeof value==="object"?value as Partial<PaneGeometry>:{};
+ return {swapped:r.swapped===true,split:bounded(r.split,PANE_MIN,PANE_MAX,50),sidebar:typeof r.sidebar==="number"&&Number.isFinite(r.sidebar)?bounded(r.sidebar,SIDEBAR_MIN,SIDEBAR_MAX,214):null};
+}
+export function paneOrder(dual:boolean,swapped:boolean):PaneId[]{return dual?(swapped?[1,0]:[0,1]):[0];}
+// Divider width is 10 CSS pixels. Pointer position represents its centre.
+export function splitAt(pointer:number,left:number,width:number,previous:number):number {
+ return width>10?bounded((pointer-left-5)/(width-10)*100,PANE_MIN,PANE_MAX,previous):previous;
+}
+type Layout={dual:boolean;grid:boolean;activePane:PaneId;places:[(Place|null)[],(Place|null)[]];selected:[number,number];geometry:PaneGeometry};
 export function readLayout(raw:string|null,defaultGrid:boolean):Layout{
- const fallback:Layout={dual:false,grid:defaultGrid,activePane:0,places:[[null],[null]],selected:[0,0]};
+ const fallback:Layout={dual:false,grid:defaultGrid,activePane:0,places:[[null],[null]],selected:[0,0],geometry:readGeometry(null)};
  if(!raw)return fallback;
  try{
   const x:unknown=JSON.parse(raw);
@@ -31,7 +43,7 @@ export function readLayout(raw:string|null,defaultGrid:boolean):Layout{
   const places:[(Place|null)[],(Place|null)[]]=[list(0),list(1)];
   const selected=(pane:PaneId)=>Number.isInteger(r.selected?.[pane])?Math.min(places[pane].length-1,Math.max(0,r.selected![pane])):0;
   const dual=r.dual===true;
-  return {dual,grid:typeof r.grid==="boolean"?r.grid:defaultGrid,activePane:dual&&r.activePane===1?1:0,places,selected:[selected(0),selected(1)]};
+  return {dual,grid:typeof r.grid==="boolean"?r.grid:defaultGrid,activePane:dual&&r.activePane===1?1:0,places,selected:[selected(0),selected(1)],geometry:readGeometry(r.geometry)};
  }catch{return fallback;}
 }
 export function initialTabs(layout:Layout,explicit?:string|null){
@@ -44,11 +56,11 @@ export function initialTabs(layout:Layout,explicit?:string|null){
 export function defaultPanePath(pane:PaneId,tab?:BrowserTab):string|null{
  return tab?.path??(pane===1?"home":null);
 }
-export function snapshotLayout(dual:boolean,grid:boolean,activePane:PaneId,tabs:[BrowserTab[],BrowserTab[]],activeTabs:[number,number],locations:readonly {id:string;path:string}[]):Layout{
+export function snapshotLayout(dual:boolean,grid:boolean,activePane:PaneId,tabs:[BrowserTab[],BrowserTab[]],activeTabs:[number,number],locations:readonly {id:string;path:string}[],geometry:PaneGeometry=readGeometry(null)):Layout{
  const alias=(path:string|null):Place|null=>{
   if(isPlaceAlias(path))return path;
   const match=locations.find(x=>isPlaceAlias(x.id)&&x.path===path);
   return match&&isPlaceAlias(match.id)?match.id:null;
  };
- return {dual,grid,activePane:dual?activePane:0,places:[tabs[0].map(t=>alias(t.path)),tabs[1].map(t=>alias(t.path))],selected:[Math.max(0,tabs[0].findIndex(t=>t.id===activeTabs[0])),Math.max(0,tabs[1].findIndex(t=>t.id===activeTabs[1]))]};
+ return {dual,grid,activePane:dual?activePane:0,places:[tabs[0].map(t=>alias(t.path)),tabs[1].map(t=>alias(t.path))],selected:[Math.max(0,tabs[0].findIndex(t=>t.id===activeTabs[0])),Math.max(0,tabs[1].findIndex(t=>t.id===activeTabs[1]))],geometry:readGeometry(geometry)};
 }

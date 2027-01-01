@@ -2,7 +2,7 @@ import "./fileActions.css";
 import { CopyQueuePanel } from "./CopyQueuePanel";
 import { DownloadReviewPanel } from "./DownloadReviewPanel";
 import { DiskImageInspectorLauncher } from "./DiskImageInspector";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { android, DEMO_INPUTS, DEMO_LISTING, getStorageAccess, isTauri, pickFolder, requestStorageAccess } from "../api";
 import { formatBytes, isArchiveExtension } from "../format";
 import type { InputSummary } from "../types";
@@ -14,7 +14,7 @@ import { BatchRenameDialog } from "./BatchRenameDialog";
 import { BatchResizeDialog, canResizeImage } from "./BatchResizeDialog";
 import { ImagePdfAction } from "./ImagePdfAction";
 import {ManageFileDialog,type ManageAction} from "./ManageFileDialog";
-import { ChevronLeft, ChevronRight, PanelLeftClose, FolderPlus, FilePlus, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, PanelLeftClose, FolderPlus, FilePlus, RefreshCw, ArrowLeftRight } from "lucide-react";
 import { ArchiveFileActionDialog,type ArchiveFileAction } from "./ArchiveFileActionDialog";
 
 import { menuSelection, quickTarget } from "./fileActions";
@@ -22,7 +22,7 @@ import { QuickAccess } from "./QuickAccess";
 import { VirtualFolderAccess } from "./VirtualFolderAccess";
 import { validQuickLocations, withPinned, type QuickLocation } from "./quickLocations";
 import { startCompress, startExtract, cancelOperation } from "../api";
-import { FILE_LAYOUT_KEY, MAX_LAYOUT_TABS, readLayout, initialTabs, defaultPanePath, snapshotLayout, type StartPreference } from "../startPreferences";
+import { FILE_LAYOUT_KEY, MAX_LAYOUT_TABS, readLayout, initialTabs, defaultPanePath, snapshotLayout, paneOrder, readGeometry, splitAt, PANE_MIN, PANE_MAX, SIDEBAR_MIN, SIDEBAR_MAX, type StartPreference } from "../startPreferences";
 import { StartPreferenceSelect } from "./StartPreferenceSelect";
 
 export type FileMode = "browse" | "compress" | "open";
@@ -72,6 +72,10 @@ export function Files({ sv, mode, downloadReviewAvailable=false, webdavReviewAva
   const persistLayout=!android&&isTauri()&&mode==="browse";
   const [initialLayout]=useState(()=>{let saved:string|null=null;if(persistLayout)try{saved=localStorage.getItem(FILE_LAYOUT_KEY);}catch{/* optional */}return readLayout(saved,linux);});
   const [restored]=useState(()=>initialTabs(initialLayout,initialPath));
+  const [geometry,setGeometry]=useState(initialLayout.geometry);
+  const paneRegion=useRef<HTMLDivElement>(null);
+  const sidebarRegion=useRef<HTMLDivElement>(null);
+  const resizing=useRef<{kind:"split"|"sidebar";pointer:number}|null>(null);
   const [active,setActive] = useState<PaneId>(restored.activePane);
   const [appearance,setAppearance]=useState(()=>{
     try {const value=localStorage.getItem("fluxzip-file-style");return value==="windows"||value==="macos"?value:"auto";}catch{return "auto";}
@@ -227,8 +231,8 @@ export function Files({ sv, mode, downloadReviewAvailable=false, webdavReviewAva
   },[allAccess]);
   useEffect(()=>{
     if(!persistLayout||!quickReady)return;
-    try{localStorage.setItem(FILE_LAYOUT_KEY,JSON.stringify(snapshotLayout(dual,grid,active,tabs,activeTabs,quickLocations)));}catch{/* optional */}
-  },[persistLayout,quickReady,dual,grid,active,tabs,activeTabs,quickLocations]);
+    try{localStorage.setItem(FILE_LAYOUT_KEY,JSON.stringify(snapshotLayout(dual,grid,active,tabs,activeTabs,quickLocations,geometry)));}catch{/* optional */}
+  },[persistLayout,quickReady,dual,grid,active,tabs,activeTabs,quickLocations,geometry]);
   const toggle=(path:string)=>setSelected(prev=>prev.includes(path)?prev.filter(p=>p!==path):[...prev,path]);
   const rows=(pane:PaneId)=>{
     const entries=dirs[pane]?.entries.filter(e=>(mode!=="open"||e.isDir||archiveSupported(e.name,fullFormats))&&e.name.toLocaleLowerCase().includes(search[pane].toLocaleLowerCase()))??[];
@@ -244,6 +248,7 @@ export function Files({ sv, mode, downloadReviewAvailable=false, webdavReviewAva
   useEffect(()=>{if(dirs[0]?.access)directoryCallback.current?.(dirs[0].path);},[dirs[0]?.path,dirs[0]?.access]);
   const finishFileAction=async(path?:string)=>{const prev=fileAction?.file.path;setFileAction(null);setContext(null);if(prev)setSelected(current=>current.flatMap(p=>p===prev?(path?[path]:[]):[p]));await load(activeDir?.path??null,active);};
   const setDualMode=()=>{
+    resizing.current=null;
     if(rightPaneVisible.current){
       // Closing a pane abandons its pending picker and any pending navigation.
       // Advance the sequence even if the same tab is reopened before a result.
@@ -499,9 +504,24 @@ export function Files({ sv, mode, downloadReviewAvailable=false, webdavReviewAva
     if(event.ctrlKey||event.metaKey)toggle(e.path);else setSelected([e.path]);
     selectionAnchor.current=e.path;
   };
+  // Swap only the visual order. A pane's tab IDs, sequence counters, history,
+  // selected paths and pending native picker stay attached to the same pane.
+  const orderedPanes=paneOrder(dual,geometry.swapped);
+  const updateGeometry=(kind:"split"|"sidebar",value:number)=>setGeometry(old=>readGeometry({...old,[kind]:value}));
+  const resizeHandle=(kind:"split"|"sidebar")=>{
+    const isSplit=kind==="split",min=isSplit?PANE_MIN:SIDEBAR_MIN,max=isSplit?PANE_MAX:SIDEBAR_MAX;
+    const label=isSplit?(sv?"Ändra filpanelernas bredd":"Resize file panes"):(sv?"Ändra sidomenyns bredd":"Resize sidebar");
+    const current=()=>isSplit?geometry.split:geometry.sidebar??(window.innerWidth<=850?165:linux?238:/Windows/i.test(navigator.userAgent)?214:190);
+    return <div key={kind} className={`native-layout-handle native-layout-${kind}`} role="separator" aria-label={label} aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={Math.min(max,Math.max(min,Math.round(current())))} tabIndex={0} title={label}
+      onPointerDown={event=>{if(event.button!==0||resizing.current)return;event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);resizing.current={kind,pointer:event.pointerId};}}
+      onPointerMove={event=>{if(resizing.current?.kind!==kind||resizing.current.pointer!==event.pointerId)return;const rect=(isSplit?paneRegion:sidebarRegion).current?.getBoundingClientRect();if(!rect)return;if(isSplit)setGeometry(old=>({...old,split:splitAt(event.clientX,rect.left,rect.width,old.split)}));else updateGeometry(kind,event.clientX-rect.left-5);}}
+      onPointerUp={event=>{if(resizing.current?.pointer===event.pointerId){resizing.current=null;if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}}}
+      onPointerCancel={event=>{if(resizing.current?.pointer===event.pointerId)resizing.current=null;}} onLostPointerCapture={event=>{if(resizing.current?.pointer===event.pointerId)resizing.current=null;}}
+      onKeyDown={event=>{let next:number;switch(event.key){case "ArrowLeft":next=current()-(isSplit?5:12);break;case "ArrowRight":next=current()+(isSplit?5:12);break;case "Home":next=min;break;case "End":next=max;break;default:return;}event.preventDefault();updateGeometry(kind,next);}}/>;
+  };
   const renderPane=(pane:PaneId)=>{
     const d=dirs[pane],entries=rows(pane),selectedHere=entries.filter(e=>selected.includes(e.path));
-    return <section className={`browser-pane native-pane ${active===pane?"focused":""}`} key={pane} tabIndex={0} aria-label={dual?(pane===0?(sv?"Vänster filpanel":"Left files"):(sv?"Höger filpanel":"Right files")):(sv?"Filer":"Files")} onFocus={()=>setActive(pane)} onClick={()=>setActive(pane)} onKeyDown={event=>{
+    return <section className={`browser-pane native-pane ${active===pane?"focused":""}`} key={pane} data-pane-id={pane} tabIndex={0} aria-label={dual?(orderedPanes[0]===pane?(sv?"Vänster filpanel":"Left files"):(sv?"Höger filpanel":"Right files")):(sv?"Filer":"Files")} onFocus={()=>setActive(pane)} onClick={()=>setActive(pane)} onKeyDown={event=>{
       // Only pane background and file rows own file shortcuts. Sort, tab,
       // close, filter and other native controls keep their own keyboard action.
       if(event.target instanceof HTMLElement&&event.target!==event.currentTarget&&!event.target.closest(".file-entry"))return;
@@ -620,7 +640,7 @@ export function Files({ sv, mode, downloadReviewAvailable=false, webdavReviewAva
     {mode==="browse"&&isTauri()&&!android&&<CopyQueuePanel sv={sv}/>}
     {mode==="browse"&&isTauri()&&!android&&linux&&downloadReviewAvailable&&<DownloadReviewPanel sv={sv} webdavAvailable={webdavReviewAvailable}/>}
     {mode==="browse"&&isTauri()&&!android&&linux&&<DiskImageInspectorLauncher sv={sv}/>}
-    <div className="desktop-browser-frame native-frame">
+    <div className={`desktop-browser-frame native-frame ${mode==="browse"?"native-resizable-frame":""}`} ref={sidebarRegion} style={geometry.sidebar===null?undefined:{"--flux-sidebar":`${geometry.sidebar}px`} as CSSProperties}>
       <nav className="desktop-places native-places" aria-label={sv?"Enheter och utseende":"Devices and appearance"}>
         {mode==="browse"&&isTauri()&&!android&&/Linux|X11/i.test(navigator.userAgent)&&<VirtualFolderAccess sv={sv}/>}
         {isTauri()&&activeDir?.access&&activeDir.path&&<button className="native-place" onClick={()=>{
@@ -645,7 +665,11 @@ export function Files({ sv, mode, downloadReviewAvailable=false, webdavReviewAva
         </div>)}
         {isTauri()&&<button type="button" className="native-place" disabled={choosingLocation} onClick={()=>void openSystemLocation()} title={sv?"Välj en redan ansluten enhet eller mapp i systemväljaren":"Select an already connected device or folder in the system picker"}><Icon name="drive" size={19}/><span>{sv?"Öppna enhet…":"Open device…"}</span></button>}
       </nav>
-      <div className="desktop-browser-content native-content"><div className="browser-panes">{renderPane(0)}{dual&&renderPane(1)}</div></div>
+      {mode==="browse"&&resizeHandle("sidebar")}
+      <div className={`desktop-browser-content native-content ${dual&&mode==="browse"?"native-split-content":""}`} style={{"--flux-pane-left":`${geometry.split}fr`,"--flux-pane-right":`${100-geometry.split}fr`} as CSSProperties}>
+        {dual&&mode==="browse"&&<div className="native-pane-swap-bar"><button type="button" className="native-tool native-pane-swap" title={sv?"Byt plats på filpanelerna":"Swap file panes"} aria-label={sv?"Byt plats på filpanelerna":"Swap file panes"} onClick={()=>{setContext(null);contextTrigger.current=null;setGeometry(old=>({...old,swapped:!old.swapped}));}}><ArrowLeftRight size={17} aria-hidden="true"/></button></div>}
+        <div className="browser-panes" ref={paneRegion}>{dual&&mode==="browse"?[renderPane(orderedPanes[0]),resizeHandle("split"),renderPane(orderedPanes[1])]:orderedPanes.map(renderPane)}</div>
+      </div>
     </div>
     <footer className="native-footer"><span>{activeDir?.entries.length??0} {sv?"objekt":"items"}{selected.length>0&&` · ${selected.length} ${sv?"markerade":"selected"}`}</span>{mode==="browse"&&selected.length>0&&activeDir?.entries.some(row=>selected.includes(row.path))&&<button type="button" className="native-tool" title={sv?"Åtgärder för markerade filer":"Actions for selected files"} aria-label={sv?"Åtgärder för markerade filer":"Actions for selected files"} aria-haspopup="menu" aria-expanded={context!==null} onClick={event=>{const row=activeDir.entries.find(row=>selected.includes(row.path));if(!row)return;const rect=event.currentTarget.getBoundingClientRect();if(context===row.path){dismissContext();return;}contextTrigger.current=event.currentTarget;setContextPoint({x:Math.max(4,Math.min(rect.right-208,window.innerWidth-220)),y:Math.max(4,rect.top-330)});setContext(row.path);}}><Icon name="more" size={19}/></button>}{mode!=="open"&&<button className="native-footer-action" disabled={!selected.length&&(!activeDir?.access||!activeDir.path)} onClick={()=>add(selected.length?selected:[activeDir!.path])}><Icon name="archive" size={17}/>{selected.length?(mode==="browse"?(sv?"Komprimera":"Compress"):(sv?"Lägg till":"Add")):(sv?"Komprimera mapp":"Compress folder")}</button>}</footer>
   </dialog>;

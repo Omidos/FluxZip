@@ -107,7 +107,44 @@ await key(row('alpha.txt'),'F5');dialog=document.querySelector('.native-manage-d
 const before=window.calls.length;await click(button('Copy','.native-manage-dialog button'));
 const refresh=window.calls.slice(before).filter(c=>c.cmd==='browse_files').map(c=>c.args.path);assert.ok(refresh.includes('/fixture/source')&&refresh.includes('/fixture/dest'),refresh);
 await click(row('alpha.txt'));await key(row('alpha.txt'),'F6');dialog=document.querySelector('.native-manage-dialog');assert.ok(dialog.textContent.includes('/fixture/dest')&&dialog.textContent.includes('Move'));await click(button('Cancel','.native-manage-dialog button'));
+// A visual swap never reloads folders or changes native command targets.
+const splitBar=document.querySelector('.native-pane-swap-bar');
+const swap=splitBar.querySelector('[aria-label="Swap file panes"]');
+assert.ok(swap);const beforeSwap=window.calls.length;await click(swap);
+const swappedPanes=[...document.querySelectorAll('.native-pane')];
+assert.equal(swappedPanes[0],panes[1]);assert.equal(swappedPanes[1],panes[0]);
+assert.equal(swappedPanes[0].getAttribute('aria-label'),'Left files');assert.equal(swappedPanes[1].getAttribute('aria-label'),'Right files');
+assert.equal(window.calls.slice(beforeSwap).filter(c=>c.cmd==='browse_files'||c.cmd==='manage_file').length,0);
+await click(row('alpha.txt'));await key(row('alpha.txt'),'F5');dialog=document.querySelector('.native-manage-dialog');assert.ok(dialog?.textContent.includes('/fixture/dest'));await click(button('Cancel','.native-manage-dialog button'));
+const divider=document.querySelector('.native-layout-split');const sidebarDivider=document.querySelector('.native-layout-sidebar');
+assert.equal(divider.getAttribute('aria-valuenow'),'50');
+await key(divider,'ArrowRight');assert.equal(divider.getAttribute('aria-valuenow'),'55');
+await key(divider,'End');assert.equal(divider.getAttribute('aria-valuenow'),'75');
+await key(divider,'Home');assert.equal(divider.getAttribute('aria-valuenow'),'25');
+await key(sidebarDivider,'End');assert.equal(sidebarDivider.getAttribute('aria-valuenow'),'360');
+const savedGeometry=JSON.parse(localStorage.getItem('fluxfiles-file-layout-v1')).geometry;
+assert.deepEqual(savedGeometry,{swapped:true,split:25,sidebar:360});
+assert.equal(document.querySelector('.native-content').style.getPropertyValue('--flux-pane-left'),'25fr');
+// Exercise actual JSX handlers with a synthetic pointer capture and fixed CSS box.
+// This does not claim graphical pointer/viewport verification in native WebKit.
+let capture=null;divider.setPointerCapture=id=>{capture=id};divider.hasPointerCapture=id=>capture===id;divider.releasePointerCapture=()=>{capture=null};
+document.querySelector('.browser-panes').getBoundingClientRect=()=>({left:100,width:810});
+const pointer=async (type,x,id=7)=>{await act(async()=>{divider.dispatchEvent(new win.PointerEvent(type,{bubbles:true,cancelable:true,pointerId:id,clientX:x,button:0}));await settle()})};
+await pointer('pointerdown',305);assert.equal(capture,7);
+await pointer('pointermove',625,8);assert.equal(divider.getAttribute('aria-valuenow'),'25','unrelated pointer ignored');
+await pointer('pointermove',585);assert.equal(divider.getAttribute('aria-valuenow'),'60');
+await pointer('pointerup',585);assert.equal(capture,null);
+await pointer('pointermove',800);assert.equal(divider.getAttribute('aria-valuenow'),'60','released drag cannot resize');
+await pointer('pointerdown',585);await pointer('pointercancel',585);await pointer('pointermove',100);assert.equal(divider.getAttribute('aria-valuenow'),'60','cancelled drag cannot resize');
+assert.deepEqual(JSON.parse(localStorage.getItem('fluxfiles-file-layout-v1')).geometry,{swapped:true,split:60,sidebar:360});
+
+
 await act(async()=>dual.unmount());
+// Remount restores visual geometry but preserves logical pane identity.
+const restoredDual=createRoot(rootEl);await act(async()=>{restoredDual.render(React.createElement(Files,props));await settle()});
+assert.deepEqual([...document.querySelectorAll('.native-pane')].map(p=>p.getAttribute('data-pane-id')),['1','0']);
+assert.equal(document.querySelector('.native-layout-split').getAttribute('aria-valuenow'),'60');
+await act(async()=>restoredDual.unmount());
 denyDestination=true;localStorage.setItem('fluxfiles-file-layout-v1',JSON.stringify({dual:true,grid:false,activePane:0,places:[[null],['documents']],selected:[0,0]}));
 const denied=createRoot(rootEl);await act(async()=>{denied.render(React.createElement(Files,props));await settle()});await click(row('alpha.txt'));await key(row('alpha.txt'),'F5');
 assert.equal(document.querySelector('.native-manage-dialog'),null);assert.ok(document.body.textContent.includes('accessible destination'));
@@ -116,4 +153,4 @@ localStorage.removeItem('fluxfiles-file-layout-v1');
 // The compression chooser cannot trigger file-manager mutation shortcuts.
 const second=createRoot(rootEl);await act(async()=>{second.render(React.createElement(Files,{...props,mode:'compress'}));await settle()});await click(row('alpha.txt'));const el=row('alpha.txt');await key(el,'F2');await key(el,'Delete');await key(el,'c',{ctrlKey:true});await key(el,'v',{ctrlKey:true});assert.equal(document.querySelector('.native-manage-dialog'),null);assert.equal(document.querySelector('.native-batch-rename'),null);
 await act(async()=>second.unmount());
-console.log('PASS actual React context UI: focused row Enter/Space, modifier-safe fallback, native buttons, normal Tab, distinct dual panes, focus/menu keyboard routing, multi-copy/cut selection, cancellation, archive action selection, dual-pane F5/F6 and refresh, chooser mutation shortcuts blocked.');win.close();process.exit(0);
+console.log('PASS actual React context UI: focused row Enter/Space, modifier-safe fallback, native buttons, normal Tab, distinct dual panes, focus/menu keyboard routing, multi-copy/cut selection, cancellation, archive action selection, dual-pane F5/F6 and refresh, visual swap, bounded keyboard/pointer resizing, remount persistence, chooser mutation shortcuts blocked.');win.close();process.exit(0);

@@ -2238,3 +2238,25 @@ html,body,#root {height:100%; overflow:hidden}
 .update-verify-cmd {
   opacity: 0.72;
 }
+
+/* FluxFiles design: the swap control and handle share the exact same columns. */
+.native-file-browser .native-resizable-frame > .native-places {flex-basis:clamp(148px,var(--flux-sidebar,238px),min(360px,35vw));}
+.windows .native-file-browser .native-resizable-frame > .native-places {flex-basis:clamp(148px,var(--flux-sidebar,214px),min(360px,35vw));}
+.macos .native-file-browser .native-resizable-frame > .native-places {flex-basis:clamp(148px,var(--flux-sidebar,190px),min(360px,35vw));}
+.native-split-content .browser-panes,.native-pane-swap-bar {display:grid;grid-template-columns:minmax(0,var(--flux-pane-left,50fr)) 10px minmax(0,var(--flux-pane-right,50fr));gap:0;}
+.native-pane-swap-bar {flex:none;min-height:32px;align-items:center;background:var(--native-bar);border-bottom:1px solid var(--native-line);}
+.native-pane-swap-bar .native-pane-swap {grid-column:2;justify-self:center;z-index:1;min-width:32px;min-height:30px;padding:3px;}
+.native-layout-handle {width:10px;flex:0 0 10px;min-height:0;cursor:col-resize;touch-action:none;user-select:none;background:var(--native-line);position:relative;}
+.native-layout-handle::after {content:"";position:absolute;inset:calc(50% - 14px) 4px; background:var(--native-muted);border-radius:1px;opacity:.5;}
+.native-layout-handle:hover,.native-layout-handle:focus-visible {background:var(--native-select);outline:2px solid var(--native-active);outline-offset:-2px;}
+.native-split-content .native-pane {min-height:0;min-width:0;}
+@media(max-width:850px) {
+ .native-file-browser .native-resizable-frame > .native-places,.windows .native-file-browser .native-resizable-frame > .native-places,.macos .native-file-browser .native-resizable-frame > .native-places {flex-basis:clamp(148px,var(--flux-sidebar,165px),min(360px,35vw));}
+}
+@media(max-width:640px) {
+ .native-file-browser .native-resizable-frame > .native-places,.windows .native-file-browser .native-resizable-frame > .native-places,.macos .native-file-browser .native-resizable-frame > .native-places {flex-basis:auto;}
+ .native-file-browser .native-resizable-frame > .native-layout-sidebar,.native-split-content .native-layout-split {display:none;}
+ .native-split-content .browser-panes {display:flex;flex-direction:column;}
+ .native-split-content .browser-panes > .native-pane {display:flex;flex:1;}
+ .native-pane-swap-bar{display:flex;justify-content:center;}
+}
