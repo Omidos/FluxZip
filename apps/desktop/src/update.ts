@@ -4,6 +4,7 @@ export interface ReleaseAsset {
   name: string;
   browser_download_url: string;
   size: number;
+  digest?: string | null;
 }
 
 export interface UpdateInfo {
@@ -15,6 +16,8 @@ export interface UpdateInfo {
   prerelease: boolean;
   notes: string;
   asset: ReleaseAsset | null;
+  sha256: string | null;
+  checksumsUrl: string | null;
 }
 
 export interface UpdateCheckResult {
@@ -25,7 +28,7 @@ export interface UpdateCheckResult {
 }
 
 const REPO_RELEASES_URL = "https://api.github.com/repos/Omidos/FluxZip/releases?per_page=10";
-const CACHE_KEY = "fluxzip-update-check-v1";
+const CACHE_KEY = "fluxzip-update-check-v2";
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 interface GitHubRelease {
@@ -91,6 +94,20 @@ function writeCachedResult(result: UpdateCheckResult): void {
   }
 }
 
+export function extractSha256(digest?: string | null): string | null {
+  if (!digest) return null;
+  const match = digest.trim().match(/^sha256:([a-f0-9]{64})$/i);
+  return match ? match[1].toLowerCase() : null;
+}
+
+export function verifyCommandForOs(os: string, fileName: string): string {
+  const safeName = fileName.replace(/["`$\\]/g, "");
+  if (os === "linux") return `sha256sum "${safeName}"`;
+  if (os === "macos") return `shasum -a 256 "${safeName}"`;
+  if (os === "windows") return `Get-FileHash "${safeName}" -Algorithm SHA256`;
+  return "";
+}
+
 export async function checkForUpdates(
   currentVersion: string,
   os: string,
@@ -115,6 +132,10 @@ export async function checkForUpdates(
 
     const newest = candidates[0];
     const hasNewer = newest && compareVersions(newest.tag_name, currentVersion) > 0;
+    const matchedAsset = hasNewer ? pickAssetForOs(newest.assets, os) : null;
+    const checksumsAsset = hasNewer
+      ? newest.assets?.find((a) => /^SHA256SUMS\.txt$/i.test(a.name)) ?? null
+      : null;
     const update: UpdateInfo | null = hasNewer
       ? {
           tag: newest.tag_name,
@@ -124,7 +145,9 @@ export async function checkForUpdates(
           publishedAt: newest.published_at || "",
           prerelease: newest.prerelease,
           notes: (newest.body || "").split("\n").slice(0, 4).join(" ").trim(),
-          asset: pickAssetForOs(newest.assets, os),
+          asset: matchedAsset,
+          sha256: extractSha256(matchedAsset?.digest),
+          checksumsUrl: checksumsAsset?.browser_download_url ?? null,
         }
       : null;
 

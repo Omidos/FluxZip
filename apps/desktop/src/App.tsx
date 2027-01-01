@@ -32,7 +32,7 @@ import { OperationView, type OperationState } from "./components/OperationView";
 import { StartView } from "./components/StartView";
 import { isArchiveExtension } from "./format";
 import { getMessages } from "./i18n";
-import { checkForUpdates, openExternalUrl, type UpdateInfo } from "./update";
+import { checkForUpdates, openExternalUrl, verifyCommandForOs, type UpdateInfo } from "./update";
 import type {
   AppView,
   ArchiveListing,
@@ -186,6 +186,7 @@ export function App() {
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [copiedSha, setCopiedSha] = useState(false);
   const runUpdateCheck = async (force = false) => {
     setUpdateChecking(true);
     if (force) setUpdateMessage(null);
@@ -732,6 +733,39 @@ export function App() {
                   ? `${updateInfo.asset.name} (${Math.max(1, Math.round(updateInfo.asset.size / 1024 / 1024))} MB)`
                   : updateInfo.name}
               </span>
+              {updateInfo.sha256 && (
+                <div className="update-sha-row">
+                  <code className="mono" title={`SHA256: ${updateInfo.sha256}`}>
+                    SHA256: {updateInfo.sha256.slice(0, 12)}…{updateInfo.sha256.slice(-8)}
+                  </code>
+                  <button
+                    className="update-sha-copy"
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(updateInfo.sha256!).then(() => {
+                        setCopiedSha(true);
+                        window.setTimeout(() => setCopiedSha(false), 2000);
+                      }).catch(() => {});
+                    }}
+                  >
+                    {copiedSha ? (sv ? "Kopierad" : "Copied") : (sv ? "Kopiera" : "Copy")}
+                  </button>
+                  {updateInfo.asset && verifyCommandForOs(system.os, updateInfo.asset.name) && (
+                    <code className="mono update-verify-cmd">
+                      {verifyCommandForOs(system.os, updateInfo.asset.name)}
+                    </code>
+                  )}
+                  {updateInfo.checksumsUrl && (
+                    <button
+                      className="update-sha-copy"
+                      type="button"
+                      onClick={() => { void openExternalUrl(updateInfo.checksumsUrl!); }}
+                    >
+                      SHA256SUMS.txt
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="update-banner-actions">
               <button
