@@ -1,0 +1,26 @@
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const source = ts.transpileModule(readFileSync(require('node:path').join(__dirname,'../src/update.ts'),'utf8').replace('import { isTauri } from "./api";', 'const isTauri=()=>false;'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const cache=new Map();let fixtures=[],requests=0;
+const context={exports:{},Date,fetch:async()=>{requests++;return {ok:true,json:async()=>fixtures}},localStorage:{getItem:k=>cache.get(k)??null,setItem:(k,v)=>cache.set(k,v)}};
+vm.runInNewContext(source,context);const {compareVersions,checkForUpdates,extractSha256}=context.exports;
+const asset=(name)=>({name,browser_download_url:`https://github.com/Omidos/FluxZip/releases/download/v1.0.1/${name}`,size:1024,digest:`sha256:${'a'.repeat(64)}`});
+const release=(tag,assets,draft=false)=>({tag_name:tag,name:tag,html_url:`https://github.com/Omidos/FluxZip/releases/tag/${tag}`,prerelease:tag.includes('-'),draft,assets});
+(async()=>{
+assert.ok(compareVersions('v1.0.0','v1.0.0-beta.1')>0);
+assert.ok(compareVersions('1.0.0-beta.10','1.0.0-beta.2')>0);
+assert.ok(compareVersions('1.0.0-rc.1','1.0.0-beta.10')>0);
+assert.equal(compareVersions('1.0.0+build.2','1.0.0+build.1'),0);
+assert.equal(compareVersions('1.0.0garbage','0.9.9'),0);
+assert.equal(compareVersions('1.0.0-01','0.9.9'),0);
+fixtures=[release('v2.0.0garbage',[asset('fluxzip-windows-x64.exe')]),release('v1.0.3',[asset('fluxzip-windows-x64.exe')],true),release('v1.0.2',[asset('fluxzip-linux-x64')]),release('v1.0.1',[asset('fluxzip-windows-x64.exe'),asset('SHA256SUMS.txt')])];
+let r=await checkForUpdates('1.0.0','windows',true);assert.equal(r.update.tag,'v1.0.1');assert.equal(r.update.asset.name,'fluxzip-windows-x64.exe');assert.equal(r.update.sha256,'a'.repeat(64));
+r=await checkForUpdates('1.0.0','linux');assert.equal(r.update.tag,'v1.0.2');assert.equal(r.update.asset.name,'fluxzip-linux-x64');assert.equal(requests,2);
+await checkForUpdates('1.0.0','linux');assert.equal(requests,2);
+r=await checkForUpdates('1.0.0','macos',true);assert.equal(r.update.tag,'v1.0.2');assert.equal(r.update.asset,null);
+fixtures=[release('v1.0.0',[asset('fluxzip-windows-x64.exe')])];r=await checkForUpdates('1.0.0-beta.1','windows',true);assert.equal(r.update.tag,'v1.0.0');
+assert.equal(extractSha256('sha512:abcd'),null);
+console.log('PASS updater version precedence, valid tags, per-platform candidate/cache, draft exclusion, SHA and release fallback');
+})().catch(err=>{console.error(err);process.exitCode=1;});

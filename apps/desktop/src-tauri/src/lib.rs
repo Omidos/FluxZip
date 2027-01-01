@@ -3,8 +3,13 @@ mod android;
 #[cfg(not(target_os = "android"))]
 mod desktop_paths;
 mod archive_files;
+mod quick_location_core;
+mod quick_locations;
 mod file_manager;
 mod archive_vfs;
+mod sqlite_preview;
+mod image_resize;
+mod image_resize_commands;
 #[cfg(not(mobile))]
 mod iso_actions;
 
@@ -492,6 +497,14 @@ async fn quick_look(app:AppHandle,state: State<'_, AppState>, path: String, entr
 }
 
 #[tauri::command]
+async fn sqlite_preview_page(bytes:Vec<u8>,table:Option<String>,offset:usize)->Result<sqlite_preview::SqlitePage,String>{
+    // Existing preview returns a bounded standalone snapshot; validate IPC too.
+    if bytes.len()>sqlite_preview::MAX_DB_BYTES{return Err("SQLite preview supports snapshots up to 4 MiB.".into())}
+    tauri::async_runtime::spawn_blocking(move||sqlite_preview::preview_sqlite(&bytes,table.as_deref(),offset))
+        .await.map_err(|e|e.to_string())?
+}
+
+#[tauri::command]
 fn cancel_preview(state: State<'_, AppState>, request_id:String) {
     if let Ok(guard)=state.preview_cancel.lock() {if let Some((id,token))=guard.as_ref(){if id==&request_id{token.cancel();}}}
 }
@@ -530,6 +543,7 @@ pub fn run() {
         Ok(())
     });
     builder
+        .manage(image_resize_commands::ImageResizeState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -542,13 +556,20 @@ pub fn run() {
             clear_staged_inputs,
             browse_files,
             list_file_locations,
+            list_quick_locations,
             share_file,
             iso_action,
             manage_file,
             batch_rename_files,
+            image_resize_commands::prepare_image_resize,
+            image_resize_commands::preview_image_resize,
+            image_resize_commands::run_image_resize,
+            image_resize_commands::cancel_image_resize,
+            image_resize_commands::close_image_resize,
             pause_file_operation,
             archive_vfs_index,
             quick_look,
+            sqlite_preview_page,
             cancel_preview,
             take_startup_archive,
             open_destination,
@@ -715,6 +736,18 @@ async fn list_file_locations()->Result<Vec<FileLocation>,String>{
         paths.sort();paths.dedup();
         paths.into_iter().map(|p|FileLocation{name:p.file_name().map(|n|n.to_string_lossy().into_owned()).unwrap_or_else(||p.to_string_lossy().into_owned()),path:p.to_string_lossy().into_owned()}).collect::<Vec<_>>()
     }).await.map_err(|e|e.to_string())
+}
+
+#[tauri::command]
+async fn list_quick_locations(app: AppHandle) -> Result<Vec<quick_locations::QuickLocation>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        { android::quick_locations(&app).map_err(|e| e.to_string()) }
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        { Ok(quick_locations::desktop(&app)) }
+        #[cfg(not(any(target_os = "android", target_os = "linux", target_os = "windows", target_os = "macos")))]
+        { let _ = app; Ok(vec![]) }
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

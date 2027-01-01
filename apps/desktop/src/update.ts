@@ -28,7 +28,7 @@ export interface UpdateCheckResult {
 }
 
 const REPO_RELEASES_URL = "https://api.github.com/repos/Omidos/FluxZip/releases?per_page=10";
-const CACHE_KEY = "fluxzip-update-check-v2";
+const CACHE_KEY = "fluxzip-update-check-v3";
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 interface GitHubRelease {
@@ -42,10 +42,16 @@ interface GitHubRelease {
   assets?: ReleaseAsset[];
 }
 
-function parseSemver(input: string): [number, number, number] | null {
-  const m = input.trim().replace(/^v/i, "").match(/^(\d+)\.(\d+)\.(\d+)/);
+interface Semver { core: [number, number, number]; prerelease: string[]; }
+
+function parseSemver(input: string): Semver | null {
+  const m = input.trim().match(/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/i);
   if (!m) return null;
-  return [Number(m[1]), Number(m[2]), Number(m[3])];
+  const core: [number, number, number] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (core.some((value) => !Number.isSafeInteger(value))) return null;
+  const prerelease = m[4]?.split(".") ?? [];
+  if (prerelease.some((part) => /^\d+$/.test(part) && part.length > 1 && part.startsWith("0"))) return null;
+  return { core, prerelease };
 }
 
 export function compareVersions(a: string, b: string): number {
@@ -53,9 +59,20 @@ export function compareVersions(a: string, b: string): number {
   const pb = parseSemver(b);
   if (!pa || !pb) return 0;
   for (let i = 0; i < 3; i++) {
-    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+    if (pa.core[i] !== pb.core[i]) return pa.core[i] < pb.core[i] ? -1 : 1;
   }
-  return 0;
+  if (!pa.prerelease.length || !pb.prerelease.length) {
+    return pa.prerelease.length === pb.prerelease.length ? 0 : pa.prerelease.length ? -1 : 1;
+  }
+  for (let i = 0; i < Math.min(pa.prerelease.length, pb.prerelease.length); i++) {
+    const left = pa.prerelease[i], right = pb.prerelease[i];
+    if (left === right) continue;
+    const ln = /^\d+$/.test(left), rn = /^\d+$/.test(right);
+    if (ln !== rn) return ln ? -1 : 1;
+    if (ln && left.length !== right.length) return left.length < right.length ? -1 : 1;
+    return left < right ? -1 : 1;
+  }
+  return Math.sign(pa.prerelease.length - pb.prerelease.length);
 }
 
 function pickAssetForOs(assets: ReleaseAsset[] | undefined, os: string): ReleaseAsset | null {
@@ -73,9 +90,9 @@ function pickAssetForOs(assets: ReleaseAsset[] | undefined, os: string): Release
   return null;
 }
 
-function readCachedResult(currentVersion: string): UpdateCheckResult | null {
+function readCachedResult(currentVersion: string, os: string): UpdateCheckResult | null {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
+    const raw = localStorage.getItem(`${CACHE_KEY}:${os}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as UpdateCheckResult;
     if (parsed.currentVersion !== currentVersion) return null;
@@ -86,9 +103,9 @@ function readCachedResult(currentVersion: string): UpdateCheckResult | null {
   }
 }
 
-function writeCachedResult(result: UpdateCheckResult): void {
+function writeCachedResult(result: UpdateCheckResult, os: string): void {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(result));
+    localStorage.setItem(`${CACHE_KEY}:${os}`, JSON.stringify(result));
   } catch {
     /* ignore storage errors */
   }
@@ -114,7 +131,7 @@ export async function checkForUpdates(
   force = false,
 ): Promise<UpdateCheckResult> {
   if (!force) {
-    const cached = readCachedResult(currentVersion);
+    const cached = readCachedResult(currentVersion, os);
     if (cached) return cached;
   }
 
@@ -130,8 +147,11 @@ export async function checkForUpdates(
       .filter((r) => !r.draft && parseSemver(r.tag_name) !== null)
       .sort((a, b) => compareVersions(b.tag_name, a.tag_name));
 
-    const newest = candidates[0];
-    const hasNewer = newest && compareVersions(newest.tag_name, currentVersion) > 0;
+    const newer = candidates.filter((r) => compareVersions(r.tag_name, currentVersion) > 0);
+    // Prefer the newest release carrying a package for this platform. Preserve
+    // the informational release-page fallback when no newer package matches.
+    const newest = newer.find((r) => pickAssetForOs(r.assets, os) !== null) ?? newer[0];
+    const hasNewer = newest !== undefined;
     const matchedAsset = hasNewer ? pickAssetForOs(newest.assets, os) : null;
     const checksumsAsset = hasNewer
       ? newest.assets?.find((a) => /^SHA256SUMS\.txt$/i.test(a.name)) ?? null
@@ -156,7 +176,7 @@ export async function checkForUpdates(
       currentVersion,
       update,
     };
-    writeCachedResult(result);
+    writeCachedResult(result, os);
     return result;
   } catch (err) {
     return {

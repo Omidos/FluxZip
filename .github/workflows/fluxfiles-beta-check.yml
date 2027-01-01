@@ -1,0 +1,87 @@
+name: FluxFiles beta verification
+
+on:
+  push:
+    branches: [fluxfiles-beta]
+  pull_request:
+    branches: [fluxfiles-beta]
+  workflow_dispatch:
+
+# Test only. No signing credentials, release, write token, or publish step.
+permissions:
+  contents: read
+
+concurrency:
+  group: fluxfiles-beta-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/fluxfiles-beta'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout exact tested revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record revision
+        run: git rev-parse HEAD
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Linux build prerequisites (ephemeral runner)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq 7zip unzip libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev pkg-config
+      - name: Windows 7-Zip prerequisite
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Get-Command 7z -ErrorAction SilentlyContinue) { 7z | Select-Object -First 3 }
+          elseif (Test-Path 'C:\Program Files\7-Zip\7z.exe') {
+            'C:\Program Files\7-Zip' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } else { throw '7-Zip not present on hosted Windows runner' }
+      - name: Workspace Rust tests
+        run: |
+          cargo build --locked -p fluxzip-cli
+          cargo test --locked --workspace
+      - name: Frontend build and Tauri backend tests
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: Existing frontend and Android preparation regression checks
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/fluxfiles-fileactions"
+          ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/fileActions.ts
+          node tests/fileActions.cjs "$out"
+          ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/quickLocations.ts
+          node tests/quickLocations.cjs "$out"
+          node tests/check_android_system_ui.mjs
+          node tests/update.cjs
+          node tests/check_markdown_preview.mjs
+          node tests/check_sqlite_preview.mjs
+          python tests/check_android_prepare.py
+      - name: Stage pinned bundled archive engine
+        run: python scripts/prepare-7zip.py
+      - name: Build unsigned Windows test installer
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npx tauri build --config src-tauri/tauri-sidecar.json --bundles nsis -- --locked
+      - name: Build unsigned Linux test package
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb -- --locked
