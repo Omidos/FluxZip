@@ -78,6 +78,9 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const tabHistory=useRef(new Map<number,{items:string[];pos:number}>());
   const [manage,setManage]=useState<ManageAction|null>(null);
   const [batch,setBatch]=useState<InputSummary[]|null>(null);
+  const [mounted,setMounted]=useState<string[]>([]);
+  const pendingMount=useRef<string|null>(null);
+  const [sharing,setSharing]=useState(false);
   const [archiveBrowser,setArchiveBrowser]=useState<string|null>(null);
   const [quickLook,setQuickLook]=useState<{row:InputSummary;pane:PaneId}|null>(null);
   const [clipboard,setClipboard]=useState<{paths:string[];moving:boolean}|null>(null);
@@ -205,6 +208,26 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const startPress=(path:string)=>{cancelPress();longPressed.current=false;if(mode==="browse")pressTimer.current=setTimeout(()=>{longPressed.current=true;setSelectMode(true);setSelected(prev=>prev.includes(path)?prev:[...prev,path]);},450);};
   const mobileRows=rows(0);
   const mobileDir=dirs[0];
+  const shareAndroid=async(path:string)=>{
+    if(sharing)return;
+    setContext(null);setSharing(true);
+    try{
+      const {invoke}=await import("@tauri-apps/api/core");
+      await invoke("share_file",{path});
+    }catch(error){setAt(setErrors,0,errorText(error));}
+    finally{setSharing(false);}
+  };
+  const isoAction=async(path:string,action:"mount"|"boot",pane:PaneId)=>{
+    setContext(null);
+    try{
+      const {ask}=await import("@tauri-apps/plugin-dialog");
+      const message=action==="boot"?(sv?"Starta en betrodd x86-ISO i QEMU med 2 GiB minne, utan nätverk eller hårddisk?":"Boot a trusted x86 ISO in QEMU with 2 GiB RAM, no network or disk?"):(sv?"Montera ISO-filen skrivskyddat i operativsystemet?":"Mount the ISO read-only in the operating system?");
+      if(!await ask(message+"\n"+path,{title:"FluxFiles",kind:"warning"}))return;
+      const {invoke}=await import("@tauri-apps/api/core");
+      await invoke("iso_action",{path,action});
+      if(action==="mount")setVolumes(await invoke<Array<{path:string;name:string}>>("list_file_locations"));
+    }catch(error){setAt(setErrors,pane,errorText(error));}
+  };
   const archiveContext=mode==="browse"?mobileRows.find(e=>e.path===context&&!e.isDir&&archiveSupported(e.name,fullFormats)):undefined;
   const selecting=selectMode||selected.length>0;
   const canChooseCurrent=!!mobileDir?.access && !!mobileDir.path && mobileDir.path!=="storage";
@@ -250,6 +273,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
       </>}
     </section></>}
     {!allAccess&&!mobileDir?.access&&<div className="access-info mobile-access"><strong>{sv?"Filåtkomst":"File access"}</strong><p>{sv?"Tillåt åtkomst till alla filer för att kunna välja hela Download-mappen. Du kan också använda Androids systemväljare utan extra behörighet.":"Allow all-file access to select the entire Downloads folder. You can also use Android’s system picker without extra permission."}</p><button className="btn primary" onClick={()=>requestStorageAccess().catch(e=>setAt(setErrors,0,errorText(e)))}>{sv?"Öppna behörighetsinställning":"Open permission settings"}</button><button className="btn secondary" onClick={()=>void load("choose")}>{sv?"Bläddra i systemmapp":"Browse system folder"}</button></div>}
+    {sharing&&<progress aria-label={sv?"Förbereder delning":"Preparing to share"}/>}
     {errors[0]&&<p role="alert" className="error-text mobile-file-error">{errors[0]}</p>}
     {loading[0]&&<progress aria-label={sv?"Läser mapp":"Reading directory"}/>}
     <div className={`mobile-files ${grid?"mobile-file-grid":""}`} key={mobileDir?.path}>
@@ -259,12 +283,13 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
           <span className={`mobile-file-icon kind-${glyph.kind}`}><Icon name={glyph.name} size={23}/></span><span className="mobile-file-text"><span className="mobile-file-name" title={label}>{label}</span><span className="mobile-file-meta"><span>{e.isDir?(typeof e.childCount==="number"?`${e.childCount} ${sv?"objekt":"items"}`:sv?"Mapp":"Folder"):formatBytes(e.sizeBytes)}</span>{date&&<time dateTime={e.modified??undefined}>{date}</time>}</span></span>
         </button>
         {mode!=="open"&&(selecting?<label className="mobile-check"><input type="checkbox" checked={checked} onChange={()=>toggle(e.path)} aria-label={(sv?"Markera ":"Select ")+e.name}/></label>:<button className="icon-btn mobile-row-more" aria-label={(sv?"Åtgärder för ":"Actions for ")+e.name} aria-expanded={context===e.path} onClick={()=>setContext(context===e.path?null:e.path)}><Icon name="more" size={20}/></button>)}
-        {context===e.path&&!archive&&<div className="mobile-entry-actions"><button className="btn small secondary" onClick={()=>{setContext(null);add([e.path]);}}><Icon name="archive"/>{sv?"Komprimera":"Compress"}</button><button className="btn small ghost" onClick={()=>{setSelectMode(true);toggle(e.path);setContext(null);}}><Icon name="select"/>{sv?"Markera":"Select"}</button>{!e.isDir&&<button className="btn small ghost" onClick={()=>{setContext(null);setQuickLook({row:e,pane:0});}}>{sv?"Förhandsvisa":"Preview"}</button>}<button className="btn small ghost" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:false});}}>{sv?"Kopiera":"Copy"}</button><button className="btn small ghost" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:true});}}>{sv?"Klipp ut":"Cut"}</button><button className="btn small ghost" onClick={()=>{setContext(null);setManage({kind:"rename",path:e.path,name:e.name});}}>{sv?"Byt namn":"Rename"}</button><button className="btn small ghost danger" onClick={()=>{setContext(null);setManage({kind:"delete",path:e.path});}}>{sv?"Ta bort":"Delete"}</button></div>}
+        {context===e.path&&!archive&&<div className="mobile-entry-actions">{!e.isDir&&isTauri()&&<button className="btn small secondary" disabled={sharing} onClick={()=>void shareAndroid(e.path)}>{sv?"Dela…":"Share…"}</button>}<button className="btn small secondary" onClick={()=>{setContext(null);add([e.path]);}}><Icon name="archive"/>{sv?"Komprimera":"Compress"}</button><button className="btn small ghost" onClick={()=>{setSelectMode(true);toggle(e.path);setContext(null);}}><Icon name="select"/>{sv?"Markera":"Select"}</button>{!e.isDir&&<button className="btn small ghost" onClick={()=>{setContext(null);setQuickLook({row:e,pane:0});}}>{sv?"Förhandsvisa":"Preview"}</button>}<button className="btn small ghost" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:false});}}>{sv?"Kopiera":"Copy"}</button><button className="btn small ghost" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:true});}}>{sv?"Klipp ut":"Cut"}</button><button className="btn small ghost" onClick={()=>{setContext(null);setManage({kind:"rename",path:e.path,name:e.name});}}>{sv?"Byt namn":"Rename"}</button><button className="btn small ghost danger" onClick={()=>{setContext(null);setManage({kind:"delete",path:e.path});}}>{sv?"Ta bort":"Delete"}</button></div>}
 
 
       </div>})}
     </div>
     {archiveContext&&(()=>{const e=archiveContext;return <dialog className="mobile-archive-sheet" ref={el=>{if(el&&!el.open)el.showModal();}} aria-label={sv?"Arkivåtgärder":"Archive actions"} onCancel={ev=>{ev.preventDefault();ev.stopPropagation();setContext(null);}} onClick={ev=>{if(ev.target===ev.currentTarget)setContext(null);}}><div className="md-sheet-heading"><Icon name="archive" size={24}/><strong>{e.name}</strong><button className="icon-btn" aria-label={sv?"Stäng åtgärder":"Close actions"} onClick={()=>setContext(null)}><Icon name="x" size={24}/></button></div>
+         {isTauri()&&<button className="md-setting-row" disabled={sharing} onClick={()=>void shareAndroid(e.path)}>{sv?"Dela…":"Share…"}</button>}
          <button className="md-setting-row" onClick={()=>{setContext(null);if(!e.path.startsWith("tree/"))setArchiveBrowser(e.path);else open(e.path);}}><Icon name="archive" size={24}/>{sv?"Öppna arkiv":"Open archive"}</button>
          <button className="md-setting-row" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:false});}}><Icon name="file" size={24}/>{sv?"Kopiera":"Copy"}</button>
          <button className="md-setting-row" onClick={()=>{setContext(null);setClipboard({paths:[e.path],moving:true});}}><Icon name="edit" size={24}/>{sv?"Klipp ut":"Cut"}</button>
@@ -276,7 +301,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     {fileAction&&<ArchiveFileActionDialog sv={sv} action={fileAction} onClose={()=>setFileAction(null)} onDone={finishFileAction}/>}
     {manage&&<ManageFileDialog sv={sv} action={manage} onClose={()=>setManage(null)} onDone={()=>{setManage(null);setContext(null);setSelected([]);setSelectMode(false);if(clipboard?.moving)setClipboard(null);void load(mobileDir?.path??null,0);}}/>}
     {batch&&<BatchRenameDialog sv={sv} rows={batch} onClose={()=>setBatch(null)} onDone={()=>{setBatch(null);setSelected([]);setContext(null);void load(activeDir?.path??null,active);}}/>}
-    {archiveBrowser&&<ArchiveBrowser sv={sv} path={archiveBrowser} onClose={()=>setArchiveBrowser(null)} onDetails={()=>{const path=archiveBrowser;setArchiveBrowser(null);open(path);}}/>}
+    {archiveBrowser&&<ArchiveBrowser sv={sv} path={archiveBrowser} onIndexed={path=>{if(pendingMount.current===path)setMounted(prev=>prev.includes(path)?prev:[...prev,path]);pendingMount.current=null;}} onClose={()=>{pendingMount.current=null;setArchiveBrowser(null);}} onDetails={()=>{pendingMount.current=null;const path=archiveBrowser;setArchiveBrowser(null);open(path);}}/>}
     {quickLook&&<QuickLook sv={sv} path={quickLook.row.path} name={quickLook.row.name} onClose={()=>setQuickLook(null)} onNavigate={direction=>{const files=mobileRows.filter(e=>!e.isDir);const index=files.findIndex(e=>e.path===quickLook.row.path);const next=files[index+direction];if(next)setQuickLook({row:next,pane:0});}}/>}
     {mode!=="open"&&(selected.length>0||mode==="compress")?<footer className="mobile-file-footer"><button className="btn ghost" onClick={()=>{setSelected([]);if(mode==="browse")setSelectMode(false);}}>{sv?"Rensa":"Clear"}{selected.length>0?` (${selected.length})`:""}</button><button className="btn primary" disabled={!selected.length&&!canChooseCurrent} onClick={()=>add(selected.length?selected:[mobileDir!.path])}><Icon name="archive" size={20}/>{selected.length?(mode==="browse"?(sv?"Komprimera":"Compress"):(sv?"Fortsätt":"Continue"))+` (${selected.length})`:(sv?"Välj den här mappen":"Choose this folder")}</button></footer>:mode==="browse"&&canChooseCurrent&&<div className="mobile-fab-dock"><button className="mobile-fab" aria-label={sv?"Komprimera den här mappen":"Compress this folder"} onClick={()=>add([mobileDir!.path])}><Icon name="plus" size={24}/></button></div>}
   </dialog>;
@@ -410,6 +435,11 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
             {mode==="browse"&&active===pane&&context===e.path&&<div className="native-context" role="menu" style={{left:contextPoint.x,top:contextPoint.y,maxHeight:`calc(100dvh - ${contextPoint.y+6}px)`}} onClickCapture={event=>{if(event.button!==0){event.preventDefault();event.stopPropagation();}}}>
               <button onClick={()=>{setContext(null);activateEntry(e,pane);}}>{sv?"Öppna":"Open"}</button>{!e.isDir&&!archive&&<button onClick={()=>{setContext(null);setQuickLook({row:e,pane});}}>{sv?"Förhandsvisa":"Quick Look"}</button>}
               {isTauri()&&<>
+                {!e.isDir&&/\.zip$/i.test(e.name)&&<button onClick={()=>{setContext(null);pendingMount.current=e.path;setArchiveBrowser(e.path);}}>{sv?"Montera ZIP i FluxFiles":"Mount ZIP in FluxFiles"}</button>}
+                {!e.isDir&&/\.iso$/i.test(e.name)&&<>
+                  {/Windows|Macintosh|Mac OS X/i.test(navigator.userAgent)&&<button onClick={()=>void isoAction(e.path,"mount",pane)}>{sv?"Montera ISO…":"Mount ISO…"}</button>}
+                  <button onClick={()=>void isoAction(e.path,"boot",pane)}>{sv?"Starta i QEMU…":"Boot in QEMU…"}</button>
+                </>}
                 <button onClick={()=>void chooseDestination("copy",menuSelection(e,selectedHere),pane)}>{sv?"Kopiera till…":"Copy to…"}</button>
                 <button onClick={()=>void chooseDestination("move",menuSelection(e,selectedHere),pane)}>{sv?"Flytta till…":"Move to…"}</button>
                 <button onClick={()=>void quickArchive(e,menuSelection(e,selectedHere),pane,false)}>{sv?"Skapa ZIP här":"Create ZIP here"}</button>
@@ -430,7 +460,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     {fileAction&&<ArchiveFileActionDialog sv={sv} action={fileAction} onClose={()=>setFileAction(null)} onDone={finishFileAction}/>}
     {manage&&<ManageFileDialog sv={sv} action={manage} onClose={()=>setManage(null)} onDone={()=>{setManage(null);setContext(null);setSelected([]);if(clipboard?.moving&&manage.kind==="move"&&manage.paths===clipboard.paths)setClipboard(null);void load(activeDir?.path??null,active);const other=active===0?1:0;if(dual&&dirs[other]?.path)void load(dirs[other]!.path,other);}}/>}
     {batch&&<BatchRenameDialog sv={sv} rows={batch} onClose={()=>setBatch(null)} onDone={()=>{setBatch(null);setSelected([]);setContext(null);void load(activeDir?.path??null,active);}}/>}
-    {archiveBrowser&&<ArchiveBrowser sv={sv} path={archiveBrowser} onClose={()=>setArchiveBrowser(null)} onDetails={()=>{const path=archiveBrowser;setArchiveBrowser(null);open(path);}}/>}
+    {archiveBrowser&&<ArchiveBrowser sv={sv} path={archiveBrowser} onIndexed={path=>{if(pendingMount.current===path)setMounted(prev=>prev.includes(path)?prev:[...prev,path]);pendingMount.current=null;}} onClose={()=>{pendingMount.current=null;setArchiveBrowser(null);}} onDetails={()=>{pendingMount.current=null;const path=archiveBrowser;setArchiveBrowser(null);open(path);}}/>}
     {quickLook&&<QuickLook sv={sv} path={quickLook.row.path} name={quickLook.row.name} onClose={()=>setQuickLook(null)} onNavigate={direction=>{const files=rows(quickLook.pane).filter(e=>!e.isDir);const index=files.findIndex(e=>e.path===quickLook.row.path);const next=files[index+direction];if(next)setQuickLook({row:next,pane:quickLook.pane});}}/>}
     <div className="native-toolbar">
       <div className="native-navigation">
@@ -483,6 +513,10 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
           </select>
         </label>
         <small className="places-label">{sv?"Enheter":"Devices"}</small>
+        {mounted.map(path=><div key={path} style={{display:"flex",alignItems:"center"}}>
+          <button className="native-place" style={{minWidth:0,flex:1}} title={path} onClick={()=>setArchiveBrowser(path)}><Icon name="archive" size={18}/><span>{path.split(/[\\/]/).pop()}</span></button>
+          <button className="native-tool" title={sv?"Mata ut":"Eject"} aria-label={(sv?"Mata ut ":"Eject ")+path} onClick={()=>setMounted(old=>old.filter(item=>item!==path))}><Icon name="chevronUp" size={16}/></button>
+        </div>)}
         {volumes.map(v=><button className="native-place" key={v.path} onClick={()=>void load(v.path,active)} aria-current={activeDir?.path===v.path?"location":undefined}><Icon name="drive" size={19}/><span>{v.name}</span></button>)}
         <button className="native-place" onClick={()=>void openSystemLocation()}><Icon name="drive" size={19}/>{sv?"Annan plats":"Other location"}</button>
       </nav>

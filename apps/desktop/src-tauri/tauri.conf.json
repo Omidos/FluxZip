@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "FluxZip",
+        "title": "FluxFiles",
         "width": 1000,
         "height": 660,
         "minWidth": 880,
@@ -30,8 +30,8 @@
     "targets": "all",
     "publisher": "Omidos",
     "copyright": "Copyright (c) 2026 Omidos",
-    "shortDescription": "Fast parallel ZIP/Zip64 and 7-Zip archive manager",
-    "longDescription": "FluxZip combines a native multi-threaded Rust ZIP/Zip64 engine and Zstandard compression with 7-Zip format support in a modern desktop interface.",
+    "shortDescription": "File and archive manager for desktop and Android",
+    "longDescription": "FluxFiles combines a native multi-threaded Rust ZIP/Zip64 engine and Zstandard compression with 7-Zip format support in a modern desktop interface.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

@@ -14,9 +14,39 @@ import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
+class OutgoingProvider : androidx.core.content.FileProvider()
+
+@app.tauri.annotation.InvokeArg
+class ShareArgs {
+    lateinit var path: String
+}
+
 /** The optional all-files permission is never requested during startup. */
 @TauriPlugin
 class StorageAccessPlugin(private val activity: Activity) : Plugin(activity) {
+
+    @Command
+    fun shareFile(invoke: Invoke) {
+        try {
+            val file = java.io.File(invoke.parseArgs(ShareArgs::class.java).path).canonicalFile
+            val root = java.io.File(activity.cacheDir, "outgoing").canonicalFile
+            require(file.parentFile?.parentFile == root && file.isFile)
+            val uri = androidx.core.content.FileProvider.getUriForFile(activity, activity.packageName + ".outgoing", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = activity.contentResolver.getType(uri) ?: "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newRawUri("FluxZip", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.runOnUiThread {
+                try {
+                    activity.startActivity(Intent.createChooser(send, null))
+                    invoke.resolve(JSObject())
+                } catch (e: Exception) { invoke.reject(e.localizedMessage ?: "Unable to open share sheet") }
+            }
+        } catch (e: Exception) { invoke.reject(e.localizedMessage ?: "Unable to share file") }
+    }
+
     @Command
     fun storageStatus(invoke: Invoke) {
         try {

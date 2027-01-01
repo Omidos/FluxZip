@@ -31,3 +31,22 @@ if icons.is_dir():
     shutil.copytree(icons, main / "res", dirs_exist_ok=True)
     print("FluxZip Android launcher resources installed")
 print("FluxZip Android storage and system-bar safe-area integration installed")
+
+# Only transient outgoing copies can be granted to a selected share target.
+if 'android:authorities="${applicationId}.outgoing"' not in source:
+    at = source.index("</application>")
+    provider = '''<provider android:name=".OutgoingProvider" android:authorities="${applicationId}.outgoing"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/fluxzip_share_paths" />
+        </provider>
+    '''
+    source = source[:at] + provider + source[at:]
+    manifest.write_text(source, encoding="utf-8")
+xml = main / "res/xml"
+xml.mkdir(parents=True, exist_ok=True)
+(xml / "fluxzip_share_paths.xml").write_text('<paths><cache-path name="outgoing" path="outgoing/" /></paths>', encoding="utf-8")
+
+# Keep package ID and signing continuity while updating the launcher label.
+values = main / "res/values/strings.xml"
+if values.is_file():
+    values.write_text(values.read_text(encoding="utf-8").replace(">FluxZip<", ">FluxFiles<"), encoding="utf-8")

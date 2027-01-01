@@ -592,7 +592,7 @@ export function App() {
           <h3>{sv?"Språk":"Language"}</h3>
           {([['sv','Svenska'],['en','English']] as const).map(([v,label])=><label key={v} className="md-radio-row"><span>{label}</span><input type="radio" name="language" checked={lang===v} onChange={()=>setLang(v)}/></label>)}
           <h3>{sv?"Lagring":"Storage"}</h3><button className="md-setting-row" onClick={()=>requestStorageAccess().catch(()=>{})}><Icon name="folder" size={22}/><span><strong>{sv?"Filbehörigheter":"File permissions"}</strong><small>{sv?"Öppna Androids systeminställningar":"Open Android system settings"}</small></span><Icon name="chevronRight" size={20}/></button>
-          <h3>{sv?"Om FluxZip":"About FluxZip"}</h3><div className="md-setting-row"><Icon name="info" size={22}/><span><strong>FluxZip {system.version}</strong><small>ZIP · 7z · TAR.ZST</small></span></div>
+          <h3>{sv?"Om FluxFiles":"About FluxFiles"}</h3><div className="md-setting-row"><Icon name="info" size={22}/><span><strong>FluxFiles {system.version}</strong><small>ZIP · 7z · TAR.ZST</small></span></div>
           <ReferenceBenchmarks sv={sv}/>
         </div>
       </dialog>}
@@ -640,7 +640,7 @@ export function App() {
         <button className="brand" disabled={running} onClick={reset}>
           <img className="brand-app-icon" src="./fluxzip-icon.svg" alt="" aria-hidden="true"/>
           <span className="brand-text">
-            <strong>FluxZip</strong>
+            <strong>FluxFiles</strong>
             <span className="brand-sub">{t.appTagline}</span>
           </span>
         </button>

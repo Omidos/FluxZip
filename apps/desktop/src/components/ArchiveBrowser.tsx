@@ -27,7 +27,7 @@ export function archiveRows(listing:ArchiveListing,prefix:string):Row[]{
  }
  return [...map.values()].sort((a,b)=>a.isDir===b.isDir?a.name.localeCompare(b.name,undefined,{numeric:true}):a.isDir?-1:1);
 }
-export function ArchiveBrowser({sv,path,onClose,onDetails}:{sv:boolean;path:string;onClose:()=>void;onDetails:()=>void}){
+export function ArchiveBrowser({sv,path,onClose,onDetails,onIndexed}:{onIndexed?:(path:string)=>void;sv:boolean;path:string;onClose:()=>void;onDetails:()=>void}){
  const ref=useRef<HTMLDialogElement>(null);
  const [listing,setListing]=useState<ArchiveListing|null>(null);
  const [index,setIndex]=useState<VfsIndex|null>(null);
@@ -42,7 +42,7 @@ export function ArchiveBrowser({sv,path,onClose,onDetails}:{sv:boolean;path:stri
  const request=useRef<string|null>(null);
  async function read(pw?:string){
   const n=++token.current;const requestId=previewRequestId();request.current=requestId;setPending(true);setError("");setListing(null);setIndex(null);
-  try{if(isTauri()){const {invoke}=await import("@tauri-apps/api/core");const data=await invoke<VfsIndex>("archive_vfs_index",{path,password:pw||null,requestId});if(token.current!==n)return;setIndex(data);}else{const data=await listArchive(path,pw);if(token.current!==n)return;setListing(data);}}
+  try{if(isTauri()){const {invoke}=await import("@tauri-apps/api/core");const data=await invoke<VfsIndex>("archive_vfs_index",{path,password:pw||null,requestId});if(token.current!==n)return;setIndex(data);onIndexed?.(path);}else{const data=await listArchive(path,pw);if(token.current!==n)return;setListing(data);}}
   catch(e){if(token.current===n)setError((e as {message?:string})?.message??String(e))}
   finally{if(token.current===n)setPending(false);}
  }

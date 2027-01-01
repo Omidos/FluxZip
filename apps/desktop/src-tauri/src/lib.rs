@@ -5,6 +5,25 @@ mod desktop_paths;
 mod archive_files;
 mod file_manager;
 mod archive_vfs;
+#[cfg(not(mobile))]
+mod iso_actions;
+
+#[tauri::command]
+async fn iso_action(path:String,action:String)->Result<(),String>{
+    #[cfg(not(mobile))]
+    return iso_actions::handle(path,action).await;
+    #[cfg(mobile)]
+    {let _=(path,action);Err("Desktop only".into())}
+}
+
+#[tauri::command]
+async fn share_file(app:AppHandle,path:String)->Result<(),String>{
+    #[cfg(target_os="android")]
+    return tauri::async_runtime::spawn_blocking(move||android::share_file(&app,Path::new(&path)).map_err(|e|e.to_string()))
+        .await.map_err(|e|e.to_string())?;
+    #[cfg(not(target_os="android"))]
+    {let _=(app,path);Err("Android only".into())}
+}
 
 use fluxzip_core::{
     ArchiveEngine, ArchiveFormat, ArchiveListing, CancelToken, CompressionSettings, ExtractOptions,
@@ -495,6 +514,7 @@ pub fn run() {
         .plugin(android::storage_plugin())
         .setup(|app| {
             android::clean(app.handle());
+            android::clean_shares(app.handle());
             Ok(())
         });
     #[cfg(target_os = "android")]
@@ -522,6 +542,8 @@ pub fn run() {
             clear_staged_inputs,
             browse_files,
             list_file_locations,
+            share_file,
+            iso_action,
             manage_file,
             batch_rename_files,
             pause_file_operation,

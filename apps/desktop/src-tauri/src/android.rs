@@ -908,3 +908,44 @@ pub fn preview_saf_file(app:&AppHandle,path:&Path,token:&CancelToken)->Result<cr
     }
     crate::archive_vfs::preview_bytes(name,bytes)
 }
+
+pub fn share_file(app:&AppHandle,path:&Path)->Result<()> {
+    use std::io::Read;
+    let name=leaf(path.file_name().and_then(|n|n.to_str()).unwrap_or_default())?;
+    let root=app.path().app_cache_dir().map_err(provider)?.join("outgoing");
+    fs::create_dir_all(&root)?;
+    let dir=tempfile::Builder::new().prefix("share-").tempdir_in(&root)?;
+    let target=dir.path().join(name);
+    let mut output=fs::File::create_new(&target)?;
+    let input:Box<dyn Read>=if path.starts_with("tree"){
+        let (uri,_,directory)=checked_tree_entry(app,path)?;
+        if directory{return Err(provider("Select a regular file"));}
+        Box::new(app.android_fs().open_file_readable(&uri).map_err(provider)?)
+    }else{
+        let checked=allowed_path(&storage_status(app)?,path)?;
+        if !checked.is_file(){return Err(provider("Select a regular file"));}
+        Box::new(fs::File::open(checked)?)
+    };
+    const LIMIT:u64=512*1024*1024;
+    if std::io::copy(&mut input.take(LIMIT+1),&mut output)?>LIMIT{
+        return Err(provider("Sharing is limited to 512 MiB per file"));
+    }
+    drop(output);
+    app.state::<StorageAccess<tauri::Wry>>().0
+        .run_mobile_plugin::<serde_json::Value>("shareFile",serde_json::json!({"path":target}))
+        .map_err(provider)?;
+    let _=dir.keep();
+    Ok(())
+}
+
+pub fn clean_shares(app:&AppHandle) {
+    let Ok(cache)=app.path().app_cache_dir() else{return};
+    let Ok(entries)=fs::read_dir(cache.join("outgoing")) else{return};
+    for item in entries.flatten(){
+        if item.file_name().to_string_lossy().starts_with("share-")
+            && item.file_type().is_ok_and(|t|t.is_dir())
+            && item.metadata().and_then(|m|m.modified()).ok().and_then(|t|t.elapsed().ok()).is_some_and(|age|age.as_secs()>86400){
+            let _=fs::remove_dir_all(item.path());
+        }
+    }
+}

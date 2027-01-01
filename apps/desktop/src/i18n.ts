@@ -135,7 +135,7 @@ const sv: Messages = {
   recentPreview: "Förhandsvisa gränssnitt",
 
   compressHeading: "Skapa nytt arkiv",
-  compressSub: "Välj en profil — FluxZip väljer automatiskt snabbaste motor.",
+  compressSub: "Välj en profil — FluxFiles väljer automatiskt snabbaste motor.",
   profileFastZipTitle: "Snabb & kompatibel",
   profileFastZipDesc: "Parallell ZIP / Zip64 i ren Rust. Öppnas överallt.",
   profileFastZipBadge: "ZIP",
@@ -240,7 +240,7 @@ const en: Messages = {
   recentPreview: "Preview screens",
 
   compressHeading: "Create new archive",
-  compressSub: "Pick a profile — FluxZip automatically selects the fastest engine.",
+  compressSub: "Pick a profile — FluxFiles automatically selects the fastest engine.",
   profileFastZipTitle: "Fast & compatible",
   profileFastZipDesc: "Parallel ZIP / Zip64 in native Rust. Opens everywhere.",
   profileFastZipBadge: "ZIP",
