@@ -25,3 +25,6 @@ __pycache__/
 
 # Source-built opt-in embedded PDF sidecar image and digest; never commit binaries.
 /apps/desktop/src-tauri/binaries/fluxpdf-worker-embedded-*
+
+# Source-built opt-in PDF worker distribution notices; generated from reviewed locked sources.
+/apps/desktop/src-tauri/binaries/pdf-worker-notices/

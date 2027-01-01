@@ -1,5 +1,7 @@
-Pinned dependency licenses from Cargo metadata for verified x86_64 Linux graph; source proof only.
-Full transitive license/notice review before packaging required.
+Reviewed pinned dependency licenses for the Linux x86_64 opt-in worker graph.
+See license-audit.json for exact crate checksums/license files and supplements.
+The full legal texts and Rust runtime notices are generated into the opt-in
+package by scripts/prepare-pdf-worker.py and checked by pdf_worker_notices.py.
 
 adler2 2.0.1: 0BSD OR MIT OR Apache-2.0
 adler32furious 0.1.3: MIT OR Apache-2.0

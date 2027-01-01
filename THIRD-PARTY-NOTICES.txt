@@ -75,3 +75,15 @@ versions are unchanged by this addition.
 The bounded offline DOCX main-part text reader uses quick-xml's UTF-8 pull-event reader without optional entity resolution, encoding or serialization features.
 Project: https://github.com/tafia/quick-xml
 MIT License (Copyright (c) 2016 Johann Tuffe); see docs/licenses/quick-xml.txt.
+
+## Opt-in Linux x86_64 PDF page helper (test bundle only)
+The separate source-built worker uses the pinned lopdf 0.48.0 (MIT), libc
+0.2.192 (MIT OR Apache-2.0), sha2 0.11.3 (MIT OR Apache-2.0), and reviewed
+transitive packages. See apps/desktop/pdf-worker/license-audit.json for the
+exact locked target graph, source-license paths, and supplemental notices
+for alloc-stdlib and the Google/Brotli MIT material. The opt-in package
+contains pdf-worker-notices/PDF-WORKER-NOTICES.txt, the actual Rust standard
+library copyright/license files and BUILD-INFO.json (worker and lock digests,
+compiler, and retained source-license hashes). Source archives are checked
+against Cargo.lock. This notice scope is separate from other FluxFiles
+components; it is not authorization for a public release or other platforms.

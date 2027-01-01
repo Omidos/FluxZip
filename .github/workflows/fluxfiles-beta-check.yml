@@ -66,6 +66,7 @@ jobs:
         run: |
           cargo test --locked --manifest-path apps/desktop/pdf-worker/Cargo.toml --features proof-probes -- --test-threads=1
           python scripts/prepare-pdf-worker.py
+          python apps/desktop/pdf-worker/tests/check_packaging_notices.py
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --features pdf-page-worker
       - name: Linux opt-in download native compile and synthetic tests
         if: runner.os == 'Linux'
@@ -116,10 +117,21 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: npx tauri build --config src-tauri/tauri-sidecar.json --bundles nsis -- --locked
+      - name: Stage PDF worker distribution notices (Linux opt-in only)
+        if: runner.os == 'Linux'
+        run: python scripts/pdf_worker_notices.py stage-config
       - name: Build unsigned Linux test package
         if: runner.os == 'Linux'
         working-directory: apps/desktop
         run: npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb --features pdf-page-worker -- --locked
+      - name: Verify PDF worker license notices in actual Linux test package
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t packages < <(find apps/desktop/src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb')
+          test "${#packages[@]}" = 1
+          python scripts/pdf_worker_notices.py verify-deb "${packages[0]}"
 
   android_compile:
     name: Verify Android ARM64 (no signing or publication)
