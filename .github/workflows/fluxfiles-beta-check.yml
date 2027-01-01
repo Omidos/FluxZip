@@ -73,6 +73,7 @@ jobs:
           node tests/check_android_system_ui.mjs
           node tests/update.cjs
           node tests/check_markdown_preview.mjs
+          node tests/check_sqlite_preview.mjs
           python tests/check_android_prepare.py
       - name: Stage pinned bundled archive engine
         run: python scripts/prepare-7zip.py

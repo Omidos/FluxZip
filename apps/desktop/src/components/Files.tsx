@@ -8,6 +8,7 @@ import { DesktopFileGlyph } from "./DesktopFileGlyph";
 import { ArchiveBrowser } from "./ArchiveBrowser";
 import { QuickLook } from "./QuickLook";
 import { BatchRenameDialog } from "./BatchRenameDialog";
+import { BatchResizeDialog, canResizeImage } from "./BatchResizeDialog";
 import {ManageFileDialog,type ManageAction} from "./ManageFileDialog";
 import { ChevronLeft, ChevronRight, PanelLeftClose, FolderPlus, FilePlus } from "lucide-react";
 import { ArchiveFileActionDialog,type ArchiveFileAction } from "./ArchiveFileActionDialog";
@@ -80,6 +81,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const tabHistory=useRef(new Map<number,{items:string[];pos:number}>());
   const [manage,setManage]=useState<ManageAction|null>(null);
   const [batch,setBatch]=useState<InputSummary[]|null>(null);
+  const [imageResize,setImageResize]=useState<InputSummary[]|null>(null);
   const [mounted,setMounted]=useState<string[]>([]);
   const pendingMount=useRef<string|null>(null);
   const [sharing,setSharing]=useState(false);
@@ -459,6 +461,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
                   {/Windows|Macintosh|Mac OS X/i.test(navigator.userAgent)&&<button onClick={()=>void isoAction(e.path,"mount",pane)}>{sv?"Montera ISO…":"Mount ISO…"}</button>}
                   <button onClick={()=>void isoAction(e.path,"boot",pane)}>{sv?"Starta i QEMU…":"Boot in QEMU…"}</button>
                 </>}
+                {!/iPhone|iPad|iPod/i.test(navigator.userAgent)&&!android&&(selectedHere.some(r=>r.path===e.path)?selectedHere:[e]).every(canResizeImage)&&<button onClick={()=>{setContext(null);setImageResize(selectedHere.some(r=>r.path===e.path)?selectedHere:[e]);}}>{sv?"Ändra bildstorlek…":"Resize images…"}</button>}
                 <button onClick={()=>void chooseDestination("copy",menuSelection(e,selectedHere),pane)}>{sv?"Kopiera till…":"Copy to…"}</button>
                 <button onClick={()=>void chooseDestination("move",menuSelection(e,selectedHere),pane)}>{sv?"Flytta till…":"Move to…"}</button>
                 <button onClick={()=>void quickArchive(e,menuSelection(e,selectedHere),pane,false)}>{sv?"Skapa ZIP här":"Create ZIP here"}</button>
@@ -475,10 +478,11 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     </section>;
   };
   const tool=(name:IconName,label:string,action:()=>void,disabled=false,pressed?:boolean)=><button type="button" className="native-tool" title={label} aria-label={label} disabled={disabled} aria-pressed={pressed} onClick={action}><Icon name={name} size={19}/></button>;
-  return <dialog className={`file-dialog file-browser native-file-browser style-${appearance} ${dual?"dual":""}`} ref={dialog} onCancel={e=>{e.preventDefault();if(batch)setBatch(null);else if(quickLook)setQuickLook(null);else if(archiveBrowser)setArchiveBrowser(null);else if(manage)setManage(null);else if(fileAction)setFileAction(null);else if(context)setContext(null);else close();}} aria-label={title}>
+  return <dialog className={`file-dialog file-browser native-file-browser style-${appearance} ${dual?"dual":""}`} ref={dialog} onCancel={e=>{e.preventDefault();if(imageResize)return;if(batch)setBatch(null);else if(quickLook)setQuickLook(null);else if(archiveBrowser)setArchiveBrowser(null);else if(manage)setManage(null);else if(fileAction)setFileAction(null);else if(context)setContext(null);else close();}} aria-label={title}>
     {fileAction&&<ArchiveFileActionDialog sv={sv} action={fileAction} onClose={()=>setFileAction(null)} onDone={finishFileAction}/>}
     {manage&&<ManageFileDialog sv={sv} action={manage} onClose={()=>setManage(null)} onDone={()=>{setManage(null);setContext(null);setSelected([]);if(clipboard?.moving&&manage.kind==="move"&&manage.paths===clipboard.paths)setClipboard(null);void load(activeDir?.path??null,active);const other=active===0?1:0;if(dual&&dirs[other]?.path)void load(dirs[other]!.path,other);}}/>}
     {batch&&<BatchRenameDialog sv={sv} rows={batch} onClose={()=>setBatch(null)} onDone={()=>{setBatch(null);setSelected([]);setContext(null);void load(activeDir?.path??null,active);}}/>}
+    {imageResize&&<BatchResizeDialog sv={sv} rows={imageResize} onClose={()=>{setImageResize(null);void load(activeDir?.path??null,active);const other=active===0?1:0;if(dual&&dirs[other]?.path)void load(dirs[other]!.path,other);}} onDone={()=>{setImageResize(null);setSelected([]);setContext(null);void load(activeDir?.path??null,active);const other=active===0?1:0;if(dual&&dirs[other]?.path)void load(dirs[other]!.path,other);}}/>}
     {archiveBrowser&&<ArchiveBrowser sv={sv} path={archiveBrowser} onIndexed={path=>{if(pendingMount.current===path)setMounted(prev=>prev.includes(path)?prev:[...prev,path]);pendingMount.current=null;}} onClose={()=>{pendingMount.current=null;setArchiveBrowser(null);}} onDetails={()=>{pendingMount.current=null;const path=archiveBrowser;setArchiveBrowser(null);open(path);}}/>}
     {quickLook&&<QuickLook sv={sv} path={quickLook.row.path} name={quickLook.row.name} onClose={()=>setQuickLook(null)} onNavigate={direction=>{const files=rows(quickLook.pane).filter(e=>!e.isDir);const index=files.findIndex(e=>e.path===quickLook.row.path);const next=files[index+direction];if(next)setQuickLook({row:next,pane:quickLook.pane});}}/>}
     <div className="native-toolbar">

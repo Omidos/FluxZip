@@ -57,7 +57,7 @@ fn safe_ancestors(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn checked(path: &Path) -> Result<fs::Metadata> {
+pub(crate) fn checked(path: &Path) -> Result<fs::Metadata> {
     safe_ancestors(path)?;
     // A trailing separator or "/." can make lstat follow a terminal symlink.
     // Strip those syntactic components for the check; never resolve "..".
@@ -690,15 +690,22 @@ struct WindowsFileId {
 
 #[cfg(windows)]
 #[derive(Debug)]
-struct WindowsRenameIdentity {
+pub(crate) struct WindowsRenameIdentity {
     id: WindowsFileId,
     // Keep a metadata-only handle shared for read/write/delete alive across
-    // the rename transaction so the original object's ID cannot be recycled.
+    // the rename transaction or authorized resize session so the original
+    // object's ID cannot be recycled.
     _handle: fs::File,
 }
 
 #[cfg(windows)]
-fn windows_identity(path: &Path, expected: &fs::Metadata) -> Result<(WindowsRenameIdentity, u32)> {
+impl WindowsRenameIdentity {
+    /// Compare the volume serial and file ID, not path or creation timestamp.
+    pub(crate) fn same_id(&self, other: &Self) -> bool { self.id == other.id }
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_identity(path: &Path, expected: &fs::Metadata) -> Result<(WindowsRenameIdentity, u32)> {
     use std::{ffi::c_void, os::windows::{fs::OpenOptionsExt, io::AsRawHandle}};
     #[repr(C)]
     struct FileStandardInfo {
@@ -724,7 +731,7 @@ fn windows_identity(path: &Path, expected: &fs::Metadata) -> Result<(WindowsRena
         .open(path)?;
     let opened = handle.metadata()?;
     if is_link(&opened) || !same_file(expected, &opened) {
-        return Err(invalid("Rename entry changed while opening identity handle"));
+        return Err(invalid("File or directory changed while opening identity handle"));
     }
     let raw = handle.as_raw_handle();
     let mut id = WindowsFileId { volume_serial: 0, file_id: [0;16] };
@@ -763,7 +770,7 @@ fn same_object(plan: &RenamePlan, path: &Path, after: &fs::Metadata) -> Result<b
     #[cfg(windows)]
     {
         let (current, _) = windows_identity(path, after)?;
-        Ok(plan.windows.id == current.id)
+        Ok(plan.windows.same_id(&current))
     }
     #[cfg(not(any(unix, windows)))]
     { let _ = path; Ok(same_file(before, after)) }

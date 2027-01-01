@@ -25,6 +25,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fluxzip-core = { path = "../../../crates/core" }
 fluxzip-router = { path = "../../../crates/router" }
 tempfile = "3"
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
+# Offline SQLite viewer; vendored SQLite, no extension-loading feature.
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "hooks", "limits", "serialize"] }
 
 [profile.release]
 lto = "thin"

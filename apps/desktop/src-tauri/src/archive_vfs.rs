@@ -160,6 +160,12 @@ fn webp_dimensions(bytes: &[u8]) -> Option<(u32,u32)> {
 
 fn describe_bytes(name: String, data: Vec<u8>) -> FilePreview {
     let mut result = FilePreview {kind: "unsupported", name, mime_type:"application/octet-stream", size_bytes:data.len() as u64, text:None, bytes:None};
+    if crate::sqlite_preview::looks_like_sqlite(&data) {
+        result.kind = "sqlite";
+        result.mime_type = "application/vnd.sqlite3";
+        result.bytes = Some(data);
+        return result;
+    }
     let raster = if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         let dimensions = if data.len() >= 24 && &data[12..16] == b"IHDR" {
             Some((u32::from_be_bytes(data[16..20].try_into().unwrap()),u32::from_be_bytes(data[20..24].try_into().unwrap())))
@@ -231,6 +237,14 @@ pub fn preview_file(path: &Path, cancel: &CancelToken) -> Result<FilePreview> {
     }
     verify_same_file(path, &original)?;
     let mut data = Vec::with_capacity(original.len() as usize);
+    // Peek the header from the already-open verified file. For a database,
+    // fail closed if a rollback journal or WAL sidecar exists; never read it.
+    let sqlite = if original.len() >= 16 {
+        let mut header=[0u8;16];file.read_exact(&mut header)?;
+        let sqlite=crate::sqlite_preview::looks_like_sqlite(&header);
+        if sqlite {crate::sqlite_preview::reject_sidecars(path).map_err(ArchiveError::InvalidInput)?;}
+        data.extend_from_slice(&header);sqlite
+    } else {false};
     let mut buffer = [0u8; 64 * 1024];
     loop {
         if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
@@ -245,6 +259,7 @@ pub fn preview_file(path: &Path, cancel: &CancelToken) -> Result<FilePreview> {
     if data.len() as u64 != original.len() {
         return Err(ArchiveError::InvalidInput("File changed during preview".into()));
     }
+    if sqlite {crate::sqlite_preview::reject_sidecars(path).map_err(ArchiveError::InvalidInput)?;}
     Ok(describe_bytes(path.file_name().unwrap_or_default().to_string_lossy().into_owned(), data))
 }
 
