@@ -93,3 +93,68 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: apps/desktop
         run: npx tauri build --config src-tauri/tauri-sidecar.json --bundles deb -- --locked
+
+  android_compile:
+    name: Verify Android ARM64 (no signing or publication)
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/fluxfiles-beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact tested revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: git rev-parse HEAD
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Rust stable with Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure pinned Android SDK/NDK on ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -d "$SDK"
+          NDK="$SDK/ndk/28.2.13676358"
+          if [[ ! -d "$NDK" ]]; then
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          fi
+          test -x "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
+      - name: Build ARM64 Android APK without signing credentials
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          python tests/check_android_prepare.py
+          npx tauri android init --ci
+          python src-tauri/android-support/prepare.py
+          npx tauri android build --apk --target aarch64 -- --locked
+      - name: Inspect exact APK identity and native ARM64 library
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' -print -quit)
+          test -n "$APK"
+          test -s "$APK"
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          test -x "$TOOLS/aapt"
+          VERSION=$(node -p "require('./apps/desktop/package.json').version")
+          CODE=$(node -p 'require("./apps/desktop/package.json").version.split(".").map(Number).reduce((a,b)=>a*1000+b)')
+          BADGING=$("$TOOLS/aapt" dump badging "$APK")
+          PACKAGE=$(printf '%s\n' "$BADGING" | grep '^package:')
+          [[ "$PACKAGE" == *"name='com.omidos.fluxzip'"* ]]
+          [[ "$PACKAGE" == *"versionCode='$CODE'"* ]]
+          [[ "$PACKAGE" == *"versionName='$VERSION'"* ]]
+          unzip -Z1 "$APK" | grep -E '^lib/arm64-v8a/lib[^/]+[.]so$'
+          sha256sum "$APK"
+          # No signing step, secret, public release, artifact upload, or install.

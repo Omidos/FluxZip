@@ -4,21 +4,98 @@
 //! Format reference: Microsoft Learn, structure-of-a-wordprocessingml-document.
 //! XML parser: quick-xml 0.42, bounded UTF-8 pull events.
 use fluxzip_core::{ArchiveError,CancelToken,Result};
-use quick_xml::{events::Event,name::ResolveResult,reader::NsReader};
+use quick_xml::{events::{BytesStart,BytesRef,Event},name::ResolveResult,reader::NsReader};
 
-const XML_LIMIT:usize=1024*1024;
-const TEXT_LIMIT:usize=512*1024;
-const EVENT_LIMIT:usize=100_000;
-const DEPTH_LIMIT:usize=64;
+pub(super) const XML_LIMIT:usize=1024*1024;
+pub(super) const TEXT_LIMIT:usize=512*1024;
+pub(super) const EVENT_LIMIT:usize=100_000;
+pub(super) const DEPTH_LIMIT:usize=64;
 const WORD_NS:&str="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const STRICT_WORD_NS:&str="http://purl.oclc.org/ooxml/wordprocessingml/main";
 
-fn invalid()->ArchiveError{ArchiveError::InvalidInput("DOCX text preview supports a bounded UTF-8 main document part without DTD or external entities".into())}
-fn check(cancel:&CancelToken)->Result<()>{if cancel.is_cancelled(){Err(ArchiveError::Cancelled)}else{Ok(())}}
-fn legal(c:char)->bool{matches!(c,'\u{9}'|'\u{A}'|'\u{D}'|'\u{20}'..='\u{D7FF}'|'\u{E000}'..='\u{FFFD}'|'\u{10000}'..='\u{10FFFF}')}
-fn append(out:&mut String,text:&str)->Result<()>{
+fn invalid()->ArchiveError{ArchiveError::InvalidInput("Office preview requires a bounded UTF-8 document part without DTD or external entities".into())}
+pub(super) fn check(cancel:&CancelToken)->Result<()>{if cancel.is_cancelled(){Err(ArchiveError::Cancelled)}else{Ok(())}}
+pub(super) fn legal(c:char)->bool{matches!(c,'\u{9}'|'\u{A}'|'\u{D}'|'\u{20}'..='\u{D7FF}'|'\u{E000}'..='\u{FFFD}'|'\u{10000}'..='\u{10FFFF}')}
+pub(super) fn append(out:&mut String,text:&str)->Result<()>{
     if text.len()>TEXT_LIMIT.saturating_sub(out.len())||!text.chars().all(legal){return Err(invalid())}
     out.push_str(text);Ok(())
+}
+// Shared XML preflight/entity/start-tag bounds. Both Office preview parsers
+// use the same pinned pull parser and fail closed on invalid UTF-8/DTD/entities.
+pub(super) fn xml_reader(bytes:&[u8])->Result<NsReader<&[u8]>>{
+    if bytes.len()>XML_LIMIT{return Err(invalid())}
+    let input=std::str::from_utf8(bytes).map_err(|_|invalid())?;
+    if !input.chars().all(legal){return Err(invalid())}
+    let mut reader=NsReader::from_str(input.trim_start_matches('\u{FEFF}'));
+    reader.config_mut().check_end_names=true;
+    reader.config_mut().check_comments=true;
+    reader.config_mut().expand_empty_elements=true;
+    Ok(reader)
+}
+pub(super) fn validate_start(node:&BytesStart<'_>)->Result<()>{
+    if node.name().as_ref().len()>256{return Err(invalid())}
+    let mut count=0usize;
+    for attr in node.attributes(){
+        let attr=attr.map_err(|_|invalid())?;
+        count+=1;if count>128{return Err(invalid())}
+        let raw=attr.value.as_ref();
+        let decoded=quick_xml::escape::unescape(raw).map_err(|_|invalid())?;
+        if !decoded.chars().all(legal){return Err(invalid())}
+    }
+    Ok(())
+}
+pub(super) fn reference_char(reference:&BytesRef<'_>)->Result<char>{
+    let ch=if let Some(c)=reference.resolve_char_ref().map_err(|_|invalid())?{c}else{
+        match reference.as_ref(){"amp"=>'&',"lt"=>'<',"gt"=>'>',"apos"=>'\'',"quot"=>'"',_=>return Err(invalid())}
+    };
+    if !legal(ch){return Err(invalid())}Ok(ch)
+}
+pub(super) enum XmlVisit<'a>{Start(&'a BytesStart<'a>),End,Content(&'a str)}
+// A bounded, namespace-aware streaming walk. Paths match only direct,
+// conventional XML children, never arbitrary descendants or foreign wrappers.
+pub(super) fn walk_xml<T:Copy+PartialEq>(bytes:&[u8],expected:T,cancel:&CancelToken,
+    classify:impl Fn(ResolveResult<'_>,&BytesStart<'_>)->Result<T>,
+    nested_root:impl Fn(T)->bool,leaf:impl Fn(T)->bool,
+    mut visit:impl FnMut(&[T],XmlVisit<'_>)->Result<()>)->Result<()>{
+    check(cancel)?;
+    let mut reader=xml_reader(bytes)?;
+    let mut path=Vec::new();let(mut root,mut declaration)=(false,false);
+    for _ in 0..EVENT_LIMIT{
+        check(cancel)?;
+        let (ns,event)=reader.read_resolved_event().map_err(|_|invalid())?;
+        if matches!(ns,ResolveResult::Unknown(_)){return Err(invalid())}
+        match event{
+            Event::Start(node)=>{
+                if path.len()>=DEPTH_LIMIT{return Err(invalid())}
+                validate_start(&node)?;
+                let tag=classify(ns,&node)?;
+                if path.is_empty(){if root||tag!=expected{return Err(invalid())}root=true}
+                else if nested_root(tag){return Err(invalid())}
+                if path.last().is_some_and(|tag|leaf(*tag)){return Err(invalid())}
+                path.push(tag);visit(&path,XmlVisit::Start(&node))?;
+            }
+            Event::End(_)=>{if path.is_empty(){return Err(invalid())}visit(&path,XmlVisit::End)?;path.pop();}
+            Event::Text(text)=>{
+                let content=text.xml10_content();
+                if path.is_empty(){if !content.chars().all(|c|matches!(c,' '|'\t'|'\n'|'\r')){return Err(invalid())}}
+                else{visit(&path,XmlVisit::Content(&content))?}
+            }
+            Event::CData(text)=>{if path.is_empty(){return Err(invalid())}visit(&path,XmlVisit::Content(&text.xml10_content()))?;}
+            Event::GeneralRef(reference)=>{
+                if path.is_empty(){return Err(invalid())}
+                let c=reference_char(&reference)?;let mut buf=[0;4];visit(&path,XmlVisit::Content(c.encode_utf8(&mut buf)))?;
+            }
+            Event::Decl(decl)=>{
+                if root||declaration||decl.version().map_err(|_|invalid())?.as_ref()!="1.0"{return Err(invalid())}
+                if let Some(encoding)=decl.encoding(){if !encoding.map_err(|_|invalid())?.eq_ignore_ascii_case("utf-8"){return Err(invalid())}}
+                declaration=true;
+            }
+            Event::Comment(_)=>{},
+            Event::Eof=>{if !root||!path.is_empty(){return Err(invalid())}check(cancel)?;return Ok(())}
+            Event::DocType(_)|Event::PI(_)|Event::Empty(_)=>return Err(invalid())
+        }
+    }
+    Err(invalid())
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum Kind{Document,Body,Paragraph,Run,Text,Break,Tab,Other}
@@ -33,13 +110,7 @@ pub(super) fn docx_text(data:&[u8],cancel:&CancelToken)->Result<String>{
 
 fn parse_document_xml(bytes:&[u8],cancel:&CancelToken)->Result<String>{
     check(cancel)?;
-    if bytes.len()>XML_LIMIT{return Err(invalid())}
-    let input=std::str::from_utf8(bytes).map_err(|_|invalid())?;
-    if !input.chars().all(legal){return Err(invalid())}
-    let mut reader=NsReader::from_str(input.trim_start_matches('\u{FEFF}'));
-    reader.config_mut().check_end_names=true;
-    reader.config_mut().check_comments=true;
-    reader.config_mut().expand_empty_elements=true;
+    let mut reader=xml_reader(bytes)?;
     let mut frames=Vec::<Frame>::new();
     let mut result=String::new();
     let(mut root_seen,mut body_seen,mut declaration)=(false,false,false);
@@ -53,9 +124,8 @@ fn parse_document_xml(bytes:&[u8],cancel:&CancelToken)->Result<String>{
         };
         match event{
             Event::Start(node)=>{
-                if frames.len()>=DEPTH_LIMIT||node.name().as_ref().len()>256{return Err(invalid())}
-                let mut count=0usize;
-                for attr in node.attributes(){let _=attr.map_err(|_|invalid())?;count+=1;if count>128{return Err(invalid())}}
+                if frames.len()>=DEPTH_LIMIT{return Err(invalid())}
+                validate_start(&node)?;
                 let local=node.local_name();
                 let tag=local.as_ref();
                 let kind=if word{match tag{
@@ -104,10 +174,7 @@ fn parse_document_xml(bytes:&[u8],cancel:&CancelToken)->Result<String>{
                 if frames.is_empty(){return Err(invalid())}
                 // Resolve only the five XML predefined entities and numeric
                 // character references. Never expand any custom entity.
-                let ch=if let Some(c)=reference.resolve_char_ref().map_err(|_|invalid())?{c}else{
-                    match reference.as_ref(){"amp"=>'&',"lt"=>'<',"gt"=>'>',"apos"=>'\'',"quot"=>'"',_=>return Err(invalid())}
-                };
-                if !legal(ch){return Err(invalid())}
+                let ch=reference_char(&reference)?;
                 if frames.last().is_some_and(|f|f.kind==Kind::Text&&f.body&&f.paragraph&&!f.skip){let mut buf=[0u8;4];append(&mut result,ch.encode_utf8(&mut buf))?}
             }
             Event::Decl(decl)=>{

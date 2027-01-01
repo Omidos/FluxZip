@@ -1,5 +1,8 @@
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "android_export_plan.rs"]
+mod android_export_plan_fixture;
 #[cfg(not(target_os = "android"))]
 mod desktop_paths;
 mod archive_files;
@@ -17,6 +20,7 @@ mod quick_location_core;
 mod quick_locations;
 mod file_manager;
 mod archive_vfs;
+mod disk_image_commands;
 mod jobs;
 mod jobs_dispatch;
 mod jobs_ipc;
@@ -589,6 +593,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             fluxprotect_commands::run_fluxprotect,
             fluxprotect_commands::cancel_fluxprotect,
+            disk_image_commands::inspect_selected_disk_image,
             get_system_info,
             get_hardware_usage,
             pick_documents,

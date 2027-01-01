@@ -5,8 +5,17 @@
 #[path="media_snapshot.rs"]
 mod media_snapshot;
 #[cfg(target_os="linux")]
+#[path="disk_image.rs"]
+pub(crate) mod disk_image;
+#[cfg(target_os="linux")]
 #[path="office_preview.rs"]
 mod office_preview;
+#[cfg(target_os="linux")]
+#[path="spreadsheet_preview.rs"]
+mod spreadsheet_preview;
+#[cfg(target_os="linux")]
+#[path="presentation_preview.rs"]
+mod presentation_preview;
 #[cfg(target_os="linux")]
 #[path="media_preview.rs"]
 mod media_preview;
@@ -249,13 +258,13 @@ pub fn preview_file(path: &Path, cancel: &CancelToken) -> Result<FilePreview> {
     if ext.as_deref().is_some_and(|ext|matches!(ext,"docx"|"docm"|"xlsx"|"xlsm"|"pptx"|"pptm")){
         #[cfg(target_os="linux")]
         {
-            if ext.as_deref()!=Some("docx"){return Err(ArchiveError::Unsupported("Office text preview supports conventional DOCX files only".into()))}
+            if !matches!(ext.as_deref(),Some("docx"|"xlsx"|"pptx")){return Err(ArchiveError::Unsupported("Office preview supports conventional DOCX, XLSX and PPTX files only".into()))}
             let data=media_snapshot::read(path,cancel)?;
-            let text=office_preview::docx_text(&data,cancel)?;
+            let text=match ext.as_deref(){Some("xlsx")=>spreadsheet_preview::xlsx_text(&data,cancel)?,Some("pptx")=>presentation_preview::pptx_text(&data,cancel)?,_=>office_preview::docx_text(&data,cancel)?};
             return Ok(FilePreview{kind:"office_text",name:path.file_name().unwrap_or_default().to_string_lossy().into_owned(),mime_type:"text/plain",size_bytes:data.len() as u64,text:Some(text),bytes:None});
         }
         #[cfg(not(target_os="linux"))]
-        return Err(ArchiveError::Unsupported("DOCX text preview is currently supported on Linux only".into()));
+        return Err(ArchiveError::Unsupported("Office text preview is currently supported on Linux only".into()));
     }
     if ext.as_deref().is_some_and(|ext|matches!(ext,"wav"|"mp3"|"ogg"|"oga"|"ogv"|"opus"|"mp4"|"m4a"|"m4v"|"webm")){
         #[cfg(target_os="linux")]

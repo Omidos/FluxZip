@@ -495,7 +495,11 @@ pub fn extract(
         summary.output_paths = vec![final_dir];
         return Ok(summary);
     }
-    let direct = location == "downloads" && api.api_level().map_err(provider)? >= 29;
+    // Scoped extraction may rely on hidden pending files only on Android 11+:
+    // android-fs 31.0.1 explicitly disables pending behavior on API 29.
+    // Older Android Versions use the chosen/system directory provider instead.
+    let direct = location == "downloads"
+        && android_export_plan::pending_downloads_available(api.api_level().map_err(provider)?);
     let dest = if direct {
         None
     } else if location.starts_with("tree/") {
@@ -521,78 +525,53 @@ pub fn extract(
     let job = workdir(app)?;
     options.output_dir = job.path().to_owned();
     let mut summary = router.extract(archive, &options, token, Some(cb))?;
-    let folder = dest
-        .map(|root| api.create_new_dir(&root, name))
-        .transpose()
-        .map_err(provider)?;
-    let mut base = PathBuf::from(name);
-    if direct {
-        base = PathBuf::from(format!(
-            "{}-{}",
-            name,
-            job.path()
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .trim_start_matches(".tmp")
-        ));
-        api.public_storage()
-            .create_dir_all(None, Download, &base)
-            .map_err(provider)?;
+    let plan=android_export_plan::ExportPlan::scan(job.path(),token)?;
+    if plan.empty(){
+        return Err(ArchiveError::InvalidInput("The selection contains no files or folders to extract".into()));
     }
-    let mut created = Vec::new();
-    let result = (|| -> Result<()> {
-        for item in WalkDir::new(job.path()).min_depth(1) {
-            let item = item.map_err(provider)?;
-            if token.is_cancelled() {
-                return Err(ArchiveError::Cancelled);
-            }
-            let relative = item.path().strip_prefix(job.path()).map_err(provider)?;
-            let Some(folder) = &folder else {
-                let path = base.join(relative);
-                if item.file_type().is_dir() {
-                    api.public_storage()
-                        .create_dir_all(None, Download, &path)
-                        .map_err(provider)?;
-                } else if item.file_type().is_file() {
-                    created.push(download(app, item.path(), &path, token)?);
-                } else {
-                    return Err(ArchiveError::Unsupported("Links".into()));
-                }
-                continue;
-            };
-            if item.file_type().is_dir() {
-                api.create_dir_all(folder, relative).map_err(provider)?;
-            } else if item.file_type().is_file() {
-                let uri = api
-                    .create_new_file(folder, relative, None)
-                    .map_err(provider)?;
-                if let Err(e) = export(app, item.path(), &uri, token) {
-                    let _ = api.remove_file(&uri);
-                    return Err(e);
-                }
-            } else {
-                return Err(ArchiveError::Unsupported("Links".into()));
-            }
-        }
-        Ok(())
-    })();
-    if let Err(err) = result {
-        if let Some(folder) = &folder {
-            let _ = api.remove_dir_all(folder);
-        }
-        for uri in created {
-            let _ = api.remove_file(&uri);
-        }
-        return Err(err);
-    }
-    summary.output_paths = vec![PathBuf::from(
-        folder
-            .and_then(|uri| api.get_name(&uri).ok())
-            .unwrap_or_else(|| format!("Download/{}", base.display())),
-    )];
-    summary.destination_dir = summary.output_paths.first().cloned();
+    // MediaStore Downloads allows files, but cannot provide ownership-bearing
+    // folder URIs or a safe directory rollback. For nested archives ask Android
+    // for a permitted folder (not the restricted Downloads root).
+    let dest=if direct&&!plan.flat(){
+        Some(api.picker().pick_dir(None,true).map_err(provider)?.ok_or(ArchiveError::Cancelled)?)
+    }else{dest};
+    let published=android_export_plan::publish(&AndroidPublisher(app),&plan,dest.as_ref(),name,token)?;
+    summary.destination_dir=Some(published.destination);
+    summary.output_paths=published.outputs;
     Ok(summary)
+}
+
+#[path="android_export_plan.rs"]
+mod android_export_plan;
+struct AndroidPublisher<'a>(&'a AppHandle);
+fn scoped_content(uri:FsUri)->Result<FsUri>{
+    if !uri.is_content_scheme(){
+        return Err(ArchiveError::InvalidInput("Provider returned a non-content item. It may require manual inspection; no path-based write or removal is attempted.".into()))
+    }
+    Ok(uri)
+}
+impl android_export_plan::Publisher for AndroidPublisher<'_>{
+    type Uri=FsUri;
+    fn same(&self,a:&FsUri,b:&FsUri)->bool{a.uri==b.uri}
+    fn children(&self,parent:&FsUri)->Result<Vec<FsUri>>{
+        if !parent.is_content_scheme(){return Err(ArchiveError::InvalidInput("Choose an Android system folder".into()))}
+        Ok(self.0.android_fs().read_dir(parent).map_err(provider)?.into_iter().map(|e|e.uri().clone()).collect())
+    }
+    fn create_dir(&self,parent:&FsUri,name:&str)->Result<FsUri>{
+        scoped_content(self.0.android_fs().create_new_dir(parent,name).map_err(provider)?)
+    }
+    fn create_file(&self,parent:Option<&FsUri>,name:&str)->Result<FsUri>{
+        let api=self.0.android_fs();
+        if let Some(parent)=parent{scoped_content(api.create_new_file(parent,name,None).map_err(provider)?)}
+        else{scoped_content(api.public_storage().create_new_file_with_pending(None,Download,name,None).map_err(provider)?)}
+    }
+    fn name(&self,uri:&FsUri)->Result<String>{self.0.android_fs().get_name(uri).map_err(provider)}
+    fn write(&self,path:&Path,uri:&FsUri,token:&CancelToken)->Result<()>{export(self.0,path,uri,token)}
+    fn publish(&self,uri:&FsUri)->Result<()>{self.0.android_fs().public_storage().set_pending(uri,false).map_err(provider)}
+    fn remove_file(&self,uri:&FsUri)->Result<()>{
+        if !uri.is_content_scheme(){return Err(ArchiveError::InvalidInput("Refused path-based rollback".into()))}
+        self.0.android_fs().remove_file(uri).map_err(provider)
+    }
 }
 
 use tauri_plugin_android_fs::PublicGeneralPurposeDir::Download;

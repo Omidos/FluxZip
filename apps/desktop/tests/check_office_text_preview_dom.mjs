@@ -17,7 +17,9 @@ const fixture="Åäö 🦊\n<script>inactive</script>\nhttps://example.invalid/x
 const calls=[];
 win.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{calls.push({cmd,args});
  if(cmd==="quick_look"){
-  if(args.path.endsWith(".xlsx"))throw {message:"Office text preview supports conventional DOCX files only"};
+  if(args.path.endsWith(".pptm"))throw {message:"Office preview supports conventional DOCX, XLSX and PPTX files only"};
+  if(args.path.endsWith(".pptx"))return {kind:"office_text",name:"fixture.pptx",mimeType:"text/plain",text:"Title Åäö 🦊\n<script>inert</script>\n"};
+  if(args.path.endsWith(".xlsx"))return {kind:"office_text",name:"fixture.xlsx",mimeType:"text/plain",text:'A1: "<script>inert</script>"\nB1 [cached formula]: "9007199254740993"\n'};
   return {kind:"office_text",name:"fixture.docx",mimeType:"text/plain",text:fixture};
  }
  if(cmd==="cancel_preview")return true;
@@ -38,8 +40,10 @@ try{
  await act(async()=>{Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,"value").set.call(input,"inactive");input.dispatchEvent(new win.Event("input",{bubbles:true}));await pause()});
  assert.equal(q("mark").textContent,"inactive");
  assert.equal(calls.filter(c=>c.cmd==="quick_look").length,1);
- await render("/fixture/unsupported.xlsx");assert(!q(".flux-office-preview"));assert(q("[role=alert]").textContent.includes("DOCX files only"));
+ await render("/fixture/fixture.xlsx");assert(q(".flux-office-preview"));assert(document.body.textContent.includes("sheet1.xml"));assert(document.body.textContent.includes("formulas are never calculated"));assert(q(".flux-source-content").textContent.includes("9007199254740993"));assert(!q("script,img,iframe,a[href]"));
+ await render("/fixture/fixture.pptx");assert(q(".flux-office-preview"));assert(document.body.textContent.includes("slide1.xml"));assert(document.body.textContent.includes("Nothing is executed"));assert(q(".flux-source-content").textContent.includes("Title Åäö 🦊"));assert(!q("script,img,iframe,a[href]"));
+ await render("/fixture/unsupported.pptm");assert(!q(".flux-office-preview"));assert(q("[role=alert]").textContent.includes("DOCX, XLSX and PPTX files only"));
  assert.deepEqual(forbidden,[]);assert(calls.every(c=>["quick_look","cancel_preview"].includes(c.cmd)));
  await act(async()=>root.unmount());
- console.log("PASS actual QuickLook DOCX text mode, Unicode, honest non-fidelity note, inert hostile XML-derived text, source search, unsupported document type, no URL or network action");
+ console.log("PASS actual QuickLook DOCX, XLSX and PPTX text mode, Unicode, honest non-fidelity note, inert hostile XML-derived text, source search, unsupported document type, no URL or network action");
 }finally{rmSync(temp,{recursive:true,force:true});await win.happyDOM.close();}

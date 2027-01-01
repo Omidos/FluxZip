@@ -1,5 +1,6 @@
 import "./fileActions.css";
 import { CopyQueuePanel } from "./CopyQueuePanel";
+import { DiskImageInspectorLauncher } from "./DiskImageInspector";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { android, DEMO_INPUTS, DEMO_LISTING, getStorageAccess, isTauri, pickFolder, requestStorageAccess } from "../api";
 import { formatBytes, isArchiveExtension } from "../format";
@@ -563,6 +564,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
       <button onClick={()=>void cancelOperation()}>{sv?"Avbryt":"Cancel"}</button>
     </dialog>}
     {mode==="browse"&&isTauri()&&!android&&<CopyQueuePanel sv={sv}/>}
+    {mode==="browse"&&isTauri()&&!android&&linux&&<DiskImageInspectorLauncher sv={sv}/>}
     <div className="desktop-browser-frame native-frame">
       <nav className="desktop-places native-places" aria-label={sv?"Enheter och utseende":"Devices and appearance"}>
         {isTauri()&&activeDir?.access&&activeDir.path&&<button className="native-place" onClick={()=>{
