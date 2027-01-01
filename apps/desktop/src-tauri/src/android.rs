@@ -526,6 +526,7 @@ pub fn extract(
         .transpose()
         .map_err(provider)?;
     let mut base = PathBuf::from(name);
+    let mut direct_base_created = false;
     if direct {
         base = PathBuf::from(format!(
             "{}-{}",
@@ -536,12 +537,20 @@ pub fn extract(
                 .to_string_lossy()
                 .trim_start_matches(".tmp")
         ));
-        api.public_storage()
-            .create_dir_all(None, Download, &base)
-            .map_err(provider)?;
     }
     let mut created = Vec::new();
     let result = (|| -> Result<()> {
+        // Pre-validate before creating Download/<base> so symlinks or cancellations
+        // never leave behind an orphaned empty folder in public Downloads (#16).
+        for item in WalkDir::new(job.path()).min_depth(1) {
+            let item = item.map_err(provider)?;
+            if token.is_cancelled() {
+                return Err(ArchiveError::Cancelled);
+            }
+            if !item.file_type().is_dir() && !item.file_type().is_file() {
+                return Err(ArchiveError::Unsupported("Links".into()));
+            }
+        }
         for item in WalkDir::new(job.path()).min_depth(1) {
             let item = item.map_err(provider)?;
             if token.is_cancelled() {
@@ -549,6 +558,12 @@ pub fn extract(
             }
             let relative = item.path().strip_prefix(job.path()).map_err(provider)?;
             let Some(folder) = &folder else {
+                if !direct_base_created {
+                    api.public_storage()
+                        .create_dir_all(None, Download, &base)
+                        .map_err(provider)?;
+                    direct_base_created = true;
+                }
                 let path = base.join(relative);
                 if item.file_type().is_dir() {
                     api.public_storage()

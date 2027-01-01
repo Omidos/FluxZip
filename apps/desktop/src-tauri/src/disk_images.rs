@@ -106,11 +106,18 @@ pub fn inspect_disk_image(path: &Path) -> io::Result<DiskImageInfo> {
 
     let (partition_table, partitions) = if matches!(format, DiskImageFormat::RawDisk) {
         inspect_partition_table(&mut file, file_size, &mut warnings)?
+    } else if matches!(format, DiskImageFormat::Vhd) && !requires_parent_file {
+        // Fixed VHD stores raw disk sectors starting at byte 0 followed by a 512-byte footer.
+        if is_fixed_vhd(&mut file, file_size)? {
+            inspect_partition_table(&mut file, file_size.saturating_sub(SECTOR_SIZE), &mut warnings)?
+        } else {
+            (PartitionTableKind::None, Vec::new())
+        }
     } else if matches!(format, DiskImageFormat::Iso9660) {
         (PartitionTableKind::None, Vec::new())
     } else {
-        // Container formats (VMDK/VHD/VHDX/VDI/QCOW/Parallels) require format-specific block translation
-        // before raw LBA partition parsing is valid.
+        // Dynamic/sparse container formats (VMDK/VHDX/VDI/QCOW/Parallels) require format-specific
+        // block translation before raw LBA partition parsing is valid.
         (PartitionTableKind::None, Vec::new())
     };
 
@@ -400,6 +407,168 @@ fn format_guid_le(b: &[u8]) -> String {
     )
 }
 
+fn is_fixed_vhd(file: &mut File, file_size: u64) -> io::Result<bool> {
+    if file_size < SECTOR_SIZE {
+        return Ok(false);
+    }
+    let mut footer = [0u8; 512];
+    file.seek(SeekFrom::End(-512))?;
+    file.read_exact(&mut footer)?;
+    if &footer[..8] != VHD_COOKIE {
+        return Ok(false);
+    }
+    let disk_type = u32::from_be_bytes([footer[60], footer[61], footer[62], footer[63]]);
+    Ok(disk_type == 2)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IsoEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub lba: u32,
+    pub size_bytes: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IsoVolumeInfo {
+    pub volume_id: String,
+    pub logical_block_size: u32,
+    pub volume_space_size: u32,
+    pub root_entries: Vec<IsoEntry>,
+}
+
+const MAX_ISO_DIR_BYTES: usize = 4 * 1024 * 1024;
+const MAX_ISO_ENTRIES: usize = 4096;
+
+/// Read ISO 9660 Primary Volume Descriptor metadata and root directory entries (strictly read-only).
+pub fn list_iso_root(path: &Path) -> io::Result<IsoVolumeInfo> {
+    let mut file = File::open(path)?;
+    let file_size = file.metadata()?.len();
+    let mut pvd = [0u8; 2048];
+    let mut found = false;
+
+    for offset in ISO_PVD_OFFSETS {
+        if file_size < offset + 2048 {
+            continue;
+        }
+        file.seek(SeekFrom::Start(offset))?;
+        file.read_exact(&mut pvd)?;
+        if pvd[0] == 1 && &pvd[1..6] == b"CD001" {
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "ISO 9660 Primary Volume Descriptor not found."));
+    }
+
+    let volume_id = String::from_utf8_lossy(&pvd[40..72])
+        .trim_matches(|c: char| c == '\0' || c.is_whitespace())
+        .to_owned();
+    let volume_space_size = u32::from_le_bytes(pvd[80..84].try_into().unwrap());
+    let logical_block_size = u16::from_le_bytes(pvd[128..130].try_into().unwrap()) as u32;
+    if !(512..=8192).contains(&logical_block_size) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, format!("Unsupported ISO logical block size: {logical_block_size}")));
+    }
+
+    let root_record = &pvd[156..190];
+    let root_lba = u32::from_le_bytes(root_record[2..6].try_into().unwrap());
+    let root_size = u32::from_le_bytes(root_record[10..14].try_into().unwrap());
+    let root_offset = (root_lba as u64)
+        .checked_mul(logical_block_size as u64)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ISO root directory offset overflow."))?;
+    let read_len = (root_size as usize).min(MAX_ISO_DIR_BYTES);
+    if root_offset
+        .checked_add(read_len as u64)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ISO root directory bounds overflow."))?
+        > file_size
+    {
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "ISO root directory exceeds image size."));
+    }
+
+    let mut dir_buf = vec![0u8; read_len];
+    file.seek(SeekFrom::Start(root_offset))?;
+    file.read_exact(&mut dir_buf)?;
+
+    let root_entries = parse_iso_dir_records(&dir_buf);
+    Ok(IsoVolumeInfo {
+        volume_id,
+        logical_block_size,
+        volume_space_size,
+        root_entries,
+    })
+}
+
+fn parse_iso_dir_records(buf: &[u8]) -> Vec<IsoEntry> {
+    let mut entries = Vec::new();
+    let mut pos = 0usize;
+    while pos < buf.len() && entries.len() < MAX_ISO_ENTRIES {
+        let len = buf[pos] as usize;
+        if len == 0 {
+            // Sector padding: advance to next 2048-byte sector boundary.
+            let next = (pos / 2048 + 1) * 2048;
+            if next <= pos || next >= buf.len() {
+                break;
+            }
+            pos = next;
+            continue;
+        }
+        if len < 34 || pos + len > buf.len() {
+            break;
+        }
+        let rec = &buf[pos..pos + len];
+        let lba = u32::from_le_bytes(rec[2..6].try_into().unwrap());
+        let size_bytes = u32::from_le_bytes(rec[10..14].try_into().unwrap());
+        let flags = rec[25];
+        let id_len = rec[32] as usize;
+        if 33 + id_len <= len {
+            let raw_id = &rec[33..33 + id_len];
+            // Skip "." (0x00) and ".." (0x01) special entries.
+            if !(raw_id == [0x00] || raw_id == [0x01]) {
+                let name_raw = String::from_utf8_lossy(raw_id);
+                let name = name_raw.split(';').next().unwrap_or("").trim().to_owned();
+                if !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\') {
+                    entries.push(IsoEntry {
+                        name,
+                        is_dir: (flags & 0x02) != 0,
+                        lba,
+                        size_bytes,
+                    });
+                }
+            }
+        }
+        pos += len;
+    }
+    entries
+}
+
+/// Read up to `max_bytes` from an ISO 9660 file entry without modifying the image.
+pub fn read_iso_file_bytes(path: &Path, logical_block_size: u32, entry: &IsoEntry, max_bytes: usize) -> io::Result<Vec<u8>> {
+    if entry.is_dir {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Cannot read bytes of an ISO directory entry."));
+    }
+    if !(512..=8192).contains(&logical_block_size) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid ISO logical block size."));
+    }
+    let mut file = File::open(path)?;
+    let file_size = file.metadata()?.len();
+    let start = (entry.lba as u64)
+        .checked_mul(logical_block_size as u64)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ISO file offset overflow."))?;
+    let to_read = (entry.size_bytes as usize).min(max_bytes);
+    if start
+        .checked_add(to_read as u64)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ISO file end overflow."))?
+        > file_size
+    {
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "ISO file entry exceeds image size."));
+    }
+    let mut out = vec![0u8; to_read];
+    file.seek(SeekFrom::Start(start))?;
+    file.read_exact(&mut out)?;
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,5 +735,88 @@ mod tests {
 
         let random = inspect_disk_image(&write_fixture(dir.path(), "rand.dat", &[0x42u8; 600])).unwrap();
         assert_eq!(random.format, DiskImageFormat::Unknown);
+    }
+
+    #[test]
+    fn reads_iso9660_volume_root_entries_and_file_bytes() {
+        let dir = TempDir::new("t");
+        let block_size: u16 = 2048;
+        let mut iso = vec![0u8; 20 * 2048];
+        let pvd = 0x8000; // LBA 16
+        iso[pvd] = 1;
+        iso[pvd + 1..pvd + 6].copy_from_slice(b"CD001");
+        iso[pvd + 40..pvd + 49].copy_from_slice(b"FLUXFILES");
+        iso[pvd + 80..pvd + 84].copy_from_slice(&20u32.to_le_bytes());
+        iso[pvd + 128..pvd + 130].copy_from_slice(&block_size.to_le_bytes());
+
+        // Root directory record points to LBA 18, size 2048.
+        let rr = pvd + 156;
+        iso[rr] = 34;
+        iso[rr + 2..rr + 6].copy_from_slice(&18u32.to_le_bytes());
+        iso[rr + 10..rr + 14].copy_from_slice(&2048u32.to_le_bytes());
+        iso[rr + 25] = 0x02;
+
+        // Directory records at LBA 18: "." + "README.TXT;1" + unsafe "../EVIL.TXT;1" (must be skipped).
+        let mut pos = 18 * 2048;
+        let dot_len = 34usize;
+        iso[pos] = dot_len as u8;
+        iso[pos + 32] = 1;
+        iso[pos + 33] = 0x00;
+        pos += dot_len;
+
+        let payload = b"Hello from ISO 9660!";
+        let file_name = b"README.TXT;1";
+        let f_len = 34 + file_name.len();
+        iso[pos] = f_len as u8;
+        iso[pos + 2..pos + 6].copy_from_slice(&19u32.to_le_bytes());
+        iso[pos + 10..pos + 14].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+        iso[pos + 25] = 0x00;
+        iso[pos + 32] = file_name.len() as u8;
+        iso[pos + 33..pos + 33 + file_name.len()].copy_from_slice(file_name);
+        pos += f_len;
+
+        let bad_name = b"../EVIL.TXT;1";
+        let b_len = 34 + bad_name.len();
+        iso[pos] = b_len as u8;
+        iso[pos + 2..pos + 6].copy_from_slice(&19u32.to_le_bytes());
+        iso[pos + 10..pos + 14].copy_from_slice(&4u32.to_le_bytes());
+        iso[pos + 32] = bad_name.len() as u8;
+        iso[pos + 33..pos + 33 + bad_name.len()].copy_from_slice(bad_name);
+
+        let file_off = 19 * 2048;
+        iso[file_off..file_off + payload.len()].copy_from_slice(payload);
+
+        let path = write_fixture(dir.path(), "sample.iso", &iso);
+        let vol = list_iso_root(&path).unwrap();
+        assert_eq!(vol.volume_id, "FLUXFILES");
+        assert_eq!(vol.logical_block_size, 2048);
+        assert_eq!(vol.root_entries.len(), 1);
+        assert_eq!(vol.root_entries[0].name, "README.TXT");
+        let got = read_iso_file_bytes(&path, vol.logical_block_size, &vol.root_entries[0], 1024).unwrap();
+        assert_eq!(got, payload);
+        // Source image remains byte-for-byte unchanged.
+        assert_eq!(fs::read(&path).unwrap(), iso);
+    }
+
+    #[test]
+    fn parses_fixed_vhd_mbr_partitions() {
+        let dir = TempDir::new("t");
+        let mut vhd = vec![0u8; 1024]; // 512B disk + 512B VHD footer
+        vhd[510] = 0x55;
+        vhd[511] = 0xAA;
+        vhd[446 + 4] = 0x0C; // FAT32 LBA
+        vhd[446 + 8..446 + 12].copy_from_slice(&1u32.to_le_bytes());
+        vhd[446 + 12..446 + 16].copy_from_slice(&200u32.to_le_bytes());
+        vhd[512..520].copy_from_slice(b"conectix");
+        vhd[512 + 60..512 + 64].copy_from_slice(&2u32.to_be_bytes()); // fixed VHD
+
+        let path = write_fixture(dir.path(), "fixed.vhd", &vhd);
+        let info = inspect_disk_image(&path).unwrap();
+        assert_eq!(info.format, DiskImageFormat::Vhd);
+        assert!(!info.requires_parent_file);
+        assert_eq!(info.partition_table, PartitionTableKind::Mbr);
+        assert_eq!(info.partitions.len(), 1);
+        assert_eq!(info.partitions[0].type_code, "0x0C");
+        assert_eq!(fs::read(&path).unwrap(), vhd);
     }
 }
