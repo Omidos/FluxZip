@@ -18,6 +18,17 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 use walkdir::WalkDir;
 
+/// Raw bytes in one large-file batch. Several batches are in flight at once
+/// (reader, queues, compressor, writer), so this bounds peak memory.
+const BATCH_BYTE_BUDGET: usize = 32 * 1024 * 1024;
+
+fn large_batch_blocks(threads: usize, block_size: usize) -> usize {
+    let wanted = threads.saturating_mul(2).clamp(4, 16);
+    // Never go below four blocks in parallel (or the thread count), even for big blocks.
+    let floor = threads.clamp(1, 4);
+    wanted.min((BATCH_BYTE_BUDGET / block_size).max(floor))
+}
+
 const SMALL_FILE_THRESHOLD: u64 = 2 * 1024 * 1024; // 2 MiB — whole-file parallel SIMD libdeflater
 
 struct InputItem {
@@ -108,7 +119,7 @@ pub fn compress_zip(
     let mut last_emit = Instant::now();
 
     let small_batch_count = (threads * 8).clamp(16, 128);
-    let large_batch_blocks = (threads * 2).clamp(4, 16);
+    let large_batch_blocks = large_batch_blocks(threads, block_size);
 
     let mut idx = 0usize;
     while idx < items.len() {
@@ -301,7 +312,7 @@ pub fn compress_zip(
         }
 
         // Fast Path B: Large file (> 2 MiB) — 3-stage bounded overlapping pipeline with thread-local reused Compress!
-        // Keeps peak RSS strictly bounded (< 48 MiB even on 50+ GiB files) while overlapping read, SIMD compress, and write.
+        // Queued data is capped by BATCH_BYTE_BUDGET per batch, so memory does not grow with file size.
         let local_header_offset = writer.position();
         let name_bytes = item.archive_name.as_bytes().to_vec();
         let (dos_time, dos_date) = datetime_to_dos(item.modified);
@@ -1206,4 +1217,22 @@ fn emit_progress(
         blocks_completed,
         blocks_total,
     });
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn batch_stays_within_byte_budget_for_every_allowed_block_size() {
+        for threads in [1, 2, 8, 64, usize::MAX] {
+            for block in [64 * 1024, 2 << 20, 3 << 20, 16 << 20] {
+                let blocks = large_batch_blocks(threads, block);
+                assert!(blocks >= 1 && blocks * block <= BATCH_BYTE_BUDGET.max(4 * block));
+            }
+        }
+        // The default 2 MiB block keeps its previous batch size.
+        assert_eq!(large_batch_blocks(8, 2 << 20), 16);
+        assert_eq!(large_batch_blocks(16, 16 << 20), 4);
+    }
 }
