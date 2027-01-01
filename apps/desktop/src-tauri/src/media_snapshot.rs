@@ -99,7 +99,7 @@ pub(super) fn read(path:&Path,cancel:&CancelToken)->Result<Vec<u8>>{
 }
 fn read_observed(path:&Path,cancel:&CancelToken,mut observer:impl FnMut())->Result<Vec<u8>>{
     let (pinned,identity)=path_handle(path,cancel)?;
-    if identity.len>PREVIEW_BYTE_LIMIT{return Err(ArchiveError::InvalidInput("Local audio preview supports files up to 4 MiB".into()))}
+    if identity.len>PREVIEW_BYTE_LIMIT{return Err(ArchiveError::InvalidInput("Local file preview supports files up to 4 MiB".into()))}
     let mut file=open_content(&pinned)?;
     unchanged(path,&file,&pinned,identity,cancel)?;
     let mut bytes=Vec::with_capacity(identity.len as usize);

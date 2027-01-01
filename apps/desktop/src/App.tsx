@@ -1,3 +1,4 @@
+import { FluxProtectLauncher } from "./components/FluxProtectLauncher";
 import { AdvancedSearchLauncher } from "./components/AdvancedSearchLauncher";
 import { DuplicateFinderLauncher } from "./components/DuplicateFinderLauncher";
 import { CleanDiskLauncher } from "./components/CleanDiskLauncher";
@@ -704,6 +705,7 @@ export function App() {
           {!android&&<AdvancedSearchLauncher sv={sv} disabled={running} os={system.os}/>}
           {!android&&<DuplicateFinderLauncher sv={sv} disabled={running} os={system.os}/>}
           {!android&&<CleanDiskLauncher sv={sv} disabled={running} os={system.os}/>}
+          {!android&&<FluxProtectLauncher sv={sv} disabled={running} os={system.os}/>}
         </nav>
 
         <div className="header-controls">

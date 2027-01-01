@@ -24,3 +24,5 @@
 .flux-indexeddb-records {margin:0;padding-inline-start:1.8em;font-family:ui-monospace,monospace;}
 .flux-indexeddb-records > li {padding:8px 0;border-bottom:1px solid var(--border);}
 .flux-indexeddb-records ul {margin:0;padding-inline-start:1.3em;list-style:none;border-inline-start:1px solid var(--border);}
+
+.native-quick-look .flux-office-preview{display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden}.flux-office-note{margin:0;padding:8px 12px;color:var(--text-muted);font-size:12px;border-bottom:1px solid var(--border)}

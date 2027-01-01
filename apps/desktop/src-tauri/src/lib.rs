@@ -20,6 +20,9 @@ mod archive_vfs;
 mod jobs;
 mod jobs_dispatch;
 mod jobs_ipc;
+#[cfg(target_os="linux")]
+mod fluxprotect;
+mod fluxprotect_commands;
 mod sqlite_preview;
 mod image_resize;
 mod image_resize_commands;
@@ -580,9 +583,12 @@ pub fn run() {
         .manage(advanced_search_commands::AdvancedSearchControl::default())
         .manage(archive_vfs::ArchiveSessions::default())
         .manage(clean_disk_commands::CleanDiskControl::default())
+        .manage(fluxprotect_commands::FluxProtectControl::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            fluxprotect_commands::run_fluxprotect,
+            fluxprotect_commands::cancel_fluxprotect,
             get_system_info,
             get_hardware_usage,
             pick_documents,

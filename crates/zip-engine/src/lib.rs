@@ -24,6 +24,9 @@ impl ParallelZipEngine {
     pub fn list_for_vfs(&self, archive: &Path, cancel: &CancelToken) -> Result<ArchiveListing> {
         reader::list_zip_vfs(archive, cancel)
     }
+    pub fn preview_snapshot(bytes:&[u8],canonical:&str,cancel:&CancelToken,max_output:u64)->Result<Vec<u8>>{
+        reader::preview_zip_snapshot(bytes,canonical,cancel,max_output)
+    }
     pub fn preview_entry(&self, archive: &Path, canonical: &str, password: Option<&str>, cancel: &CancelToken) -> Result<Vec<u8>> {
         reader::preview_zip(archive, canonical, password, cancel)
     }

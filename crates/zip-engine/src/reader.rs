@@ -24,6 +24,7 @@ pub struct ParsedEntry {
     pub is_dir: bool,
     pub method: u16,
     pub actual_method: u16,
+    pub flags: u16,
     pub crc32: u32,
     pub compressed_size: u64,
     pub uncompressed_size: u64,
@@ -69,7 +70,7 @@ fn listing_from_entries(path: &Path, parsed: Vec<ParsedEntry>) -> Result<Archive
                 uncompressed_size: e.uncompressed_size,
                 compressed_size: e.compressed_size,
                 modified: e.modified,
-                crc32: if e.aes_version == Some(2) {
+                crc32: if e.encrypted && e.aes_version == Some(2) {
                     None
                 } else {
                     Some(e.crc32)
@@ -99,15 +100,33 @@ pub fn preview_zip(archive: &Path, canonical: &str, password: Option<&str>, canc
     preview_zip_reader(VolumeReader::open(archive)?,canonical,password,cancel)
 }
 pub fn preview_zip_reader(mut reader:VolumeReader,canonical:&str,password:Option<&str>,cancel:&CancelToken)->Result<Vec<u8>>{
-    use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT, vfs_name, vfs_validate};
+    use fluxzip_core::safety::PREVIEW_BYTE_LIMIT;
     if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
     let archive_bytes = reader.total_len();
-    let entries = parse_central_directory_bounded(&mut reader, Some(cancel))?;
+    preview_member_reader(&mut reader,archive_bytes,canonical,password,cancel,PREVIEW_BYTE_LIMIT,false)
+}
+
+/// Preview a fixed member from a small immutable in-memory ZIP. No path,
+/// filesystem reads, split siblings, external archive executable, or writes.
+pub fn preview_zip_snapshot(bytes:&[u8],canonical:&str,cancel:&CancelToken,max_output:u64)->Result<Vec<u8>>{
+    use fluxzip_core::safety::PREVIEW_BYTE_LIMIT;
+    if bytes.len() as u64>PREVIEW_BYTE_LIMIT||max_output>PREVIEW_BYTE_LIMIT||max_output==0{return Err(ArchiveError::InvalidInput("Snapshot preview exceeds safety limits".into()))}
+    let mut reader=std::io::Cursor::new(bytes);
+    preview_member_reader(&mut reader,bytes.len() as u64,canonical,None,cancel,max_output,true)
+}
+fn preview_member_reader<R:Read+Seek>(reader:&mut R,archive_bytes:u64,canonical:&str,password:Option<&str>,cancel:&CancelToken,max_output:u64,unencrypted_only:bool)->Result<Vec<u8>>{
+    use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT,vfs_name,vfs_validate};
+    if cancel.is_cancelled(){return Err(ArchiveError::Cancelled)}
+    if vfs_name(canonical)?!=canonical||canonical.is_empty(){return Err(ArchiveError::InvalidInput("Choose an exact virtual file path".into()))}
+    let entries = parse_directory_reader(reader,archive_bytes,Some(cancel))?;
     vfs_validate(entries.iter().map(|e| (e.path.as_str(), e.is_dir)))?;
     let entry = entries.iter().find(|e| vfs_name(&e.path).is_ok_and(|name| name == canonical))
         .ok_or_else(|| ArchiveError::InvalidInput("Archive entry is no longer available".into()))?;
-    if entry.is_dir || entry.uncompressed_size > PREVIEW_BYTE_LIMIT {
-        return Err(ArchiveError::InvalidInput("Preview supports regular files up to 4 MiB".into()));
+    if entry.is_dir || entry.uncompressed_size > max_output {
+        return Err(ArchiveError::InvalidInput("Preview member exceeds the safety limit".into()));
+    }
+    if unencrypted_only&&(entry.encrypted||entry.aes_version.is_some()||entry.aes_strength.is_some()||entry.actual_method!=entry.method){
+        return Err(ArchiveError::Unsupported("Encrypted or inconsistent AES snapshot preview is not supported".into()))
     }
     if entry.encrypted && (entry.method != METHOD_WINZIP_AES || entry.aes_strength != Some(3)) {
         return Err(ArchiveError::Unsupported("Preview supports native AES-256 ZIP encryption only".into()));
@@ -115,7 +134,9 @@ pub fn preview_zip_reader(mut reader:VolumeReader,canonical:&str,password:Option
     if !matches!(entry.actual_method, METHOD_STORE | METHOD_DEFLATE) {
         return Err(ArchiveError::Unsupported("Preview supports ZIP Store and Deflate".into()));
     }
-    let data_offset = locate_entry_data_offset(&mut reader, entry.local_header_offset)?;
+    let (data_offset,descriptor64) = if unencrypted_only{
+        locate_snapshot_member(reader,entry,canonical)?
+    }else{(locate_entry_data_offset(reader,entry.local_header_offset)?,false)};
     if data_offset.checked_add(entry.compressed_size).is_none_or(|end| end > archive_bytes) {
         return Err(ArchiveError::CorruptArchive("Entry data outside archive".into()));
     }
@@ -128,9 +149,12 @@ pub fn preview_zip_reader(mut reader:VolumeReader,canonical:&str,password:Option
     let mut processed = 0;
     let start = Instant::now();
     let mut last_emit = start;
-    extract_entry_streaming(&mut reader, entry, password, Some(&mut bytes), cancel,
+    extract_entry_streaming(reader, entry, password, Some(&mut bytes), cancel,
         &mut processed, entry.uncompressed_size, archive_bytes, 0, 1, start, 0, 1,
         &mut last_emit, None, "preview")?;
+    if unencrypted_only&&entry.flags&FLAG_DATA_DESCRIPTOR!=0{
+        validate_snapshot_descriptor(reader,data_offset+entry.compressed_size,entry,descriptor64)?;
+    }
     if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
     Ok(bytes)
 }
@@ -166,6 +190,14 @@ pub fn test_zip(
         threads.max(1)
     };
     run_extract_or_test(archive, None, password, eff_threads, cancel, on_progress)
+}
+
+fn indexed_worker_count(entries: &[ParsedEntry], requested: usize) -> usize {
+    let blocks = entries.iter()
+        .filter(|entry| !entry.is_dir && !entry.encrypted && entry.actual_method == METHOD_DEFLATE)
+        .filter_map(|entry| entry.block_spans.as_ref().map(Vec::len))
+        .max().unwrap_or(0);
+    requested.max(1).min(32).min(blocks)
 }
 
 fn run_extract_or_test(
@@ -215,10 +247,11 @@ fn run_extract_or_test(
         .sum::<u64>()
         .max(1);
 
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .build()
-        .map_err(|e| ArchiveError::Other(format!("Failed to build thread pool: {e}")))?;
+    // Ordinary ZIPs use the sequential streaming decoder below. Do not create
+    // workers they cannot use; indexed entries process at most 32 blocks per
+    // batch, and entries are still processed in order.
+    let worker_count = indexed_worker_count(&selected, threads);
+    let mut pool = None;
 
     let phase = if options.is_some() { "extract" } else { "test" };
     let mut bytes_processed = 0u64;
@@ -296,22 +329,34 @@ fn run_extract_or_test(
         }
         reader.seek(SeekFrom::Start(data_offset))?;
 
+        // Validate the index and acquire worker resources before opening a file.
+        // A pool creation failure must not create/truncate the destination.
+        let indexed_spans = entry.block_spans.as_ref().filter(|_| {
+            !entry.encrypted && entry.actual_method == METHOD_DEFLATE
+        });
+        if let Some(spans) = indexed_spans {
+            if spans.is_empty() || spans.iter().any(|sp| sp.uncompressed_len > 16 * 1024 * 1024 || sp.compressed_len > 17 * 1024 * 1024)
+                || spans.iter().map(|sp| sp.compressed_len as u64).sum::<u64>() != entry.compressed_size
+                || spans.iter().map(|sp| sp.uncompressed_len as u64).sum::<u64>() != entry.uncompressed_size {
+                return Err(ArchiveError::CorruptArchive(format!("Invalid block index: {}", entry.path)));
+            }
+            if pool.is_none() {
+                pool = Some(rayon::ThreadPoolBuilder::new()
+                    .num_threads(worker_count)
+                    .build()
+                    .map_err(|e| ArchiveError::Other(format!("Failed to build thread pool: {e}")))?);
+            }
+        }
+
         let mut out_file = match &dest_path {
             Some(p) => Some(BufWriter::with_capacity(512 * 1024, File::create(p)?)),
             None => None,
         };
 
         // Fast path: SIMD libdeflater parallel decompression + overlapping disk writer thread!
-        if !entry.encrypted
-            && entry.actual_method == METHOD_DEFLATE
-            && let Some(spans) = &entry.block_spans
-        {
-            if spans.is_empty() || spans.iter().any(|sp| sp.uncompressed_len > 16 * 1024 * 1024 || sp.compressed_len > 17 * 1024 * 1024)
-                || spans.iter().map(|sp| sp.compressed_len as u64).sum::<u64>() != entry.compressed_size
-                || spans.iter().map(|sp| sp.uncompressed_len as u64).sum::<u64>() != entry.uncompressed_size {
-                return Err(ArchiveError::CorruptArchive(format!("Invalid block index: {}", entry.path)));
-            }
-            let batch_size = (threads * 2).clamp(4, 32);
+        if let Some(spans) = indexed_spans {
+            let pool = pool.as_ref().expect("indexed worker pool initialized");
+            let batch_size = (worker_count * 2).clamp(4, 32);
             let total_spans = spans.len();
             let (tx_write, rx_write) = bounded::<Vec<Vec<u8>>>(2);
 
@@ -545,8 +590,8 @@ fn decompress_deflate_block_fallback(comp: &[u8], expected_len: usize) -> Result
 }
 
 #[allow(clippy::too_many_arguments)]
-fn extract_entry_streaming<W: Write>(
-    reader: &mut VolumeReader,
+fn extract_entry_streaming<W: Write,R:Read>(
+    reader: &mut R,
     entry: &ParsedEntry,
     password: Option<&str>,
     mut out_file: Option<&mut W>,
@@ -592,12 +637,12 @@ fn extract_entry_streaming<W: Write>(
     let mut buf = vec![0u8; 256 * 1024];
 
     {
-        struct DecryptLimitedReader<'a> {
-            inner: &'a mut VolumeReader,
+        struct DecryptLimitedReader<'a,R:Read> {
+            inner: &'a mut R,
             remaining: u64,
             decryptor: Option<&'a mut WinZipAesDecryptor>,
         }
-        impl Read for DecryptLimitedReader<'_> {
+        impl<R:Read> Read for DecryptLimitedReader<'_,R> {
             fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
                 if self.remaining == 0 {
                     return Ok(0);
@@ -720,7 +765,7 @@ fn extract_entry_streaming<W: Write>(
         )));
     }
 
-    if entry.aes_version != Some(2) && hasher.finalize() != entry.crc32 {
+    if !(entry.encrypted && entry.aes_version == Some(2)) && hasher.finalize() != entry.crc32 {
         return Err(ArchiveError::CorruptArchive(format!(
             "CRC32 mismatch in {}",
             entry.path
@@ -730,7 +775,7 @@ fn extract_entry_streaming<W: Write>(
     Ok(())
 }
 
-fn locate_entry_data_offset(reader: &mut VolumeReader, local_header_offset: u64) -> Result<u64> {
+fn locate_entry_data_offset(reader: &mut (impl Read+Seek), local_header_offset: u64) -> Result<u64> {
     reader.seek(SeekFrom::Start(local_header_offset))?;
     let mut hdr = [0u8; 30];
     reader
@@ -747,6 +792,85 @@ fn locate_entry_data_offset(reader: &mut VolumeReader, local_header_offset: u64)
     Ok(local_header_offset + 30 + name_len + extra_len)
 }
 
+// For the snapshot route, the central member must also identify the exact
+// same local header/name and unencrypted Store/Deflate method. Do not treat
+// another arbitrary XML part in the selected ZIP as its main document.
+fn locate_snapshot_member(reader:&mut (impl Read+Seek),entry:&ParsedEntry,canonical:&str)->Result<(u64,bool)>{
+    let corrupt=||ArchiveError::CorruptArchive("Snapshot member header mismatch".into());
+    reader.seek(SeekFrom::Start(entry.local_header_offset))?;
+    let mut hdr=[0u8;30];reader.read_exact(&mut hdr)?;
+    let sig=u32::from_le_bytes(hdr[..4].try_into().unwrap());
+    let flags=u16::from_le_bytes(hdr[6..8].try_into().unwrap());
+    let method=u16::from_le_bytes(hdr[8..10].try_into().unwrap());
+    let crc=u32::from_le_bytes(hdr[14..18].try_into().unwrap());
+    let mut compressed=u32::from_le_bytes(hdr[18..22].try_into().unwrap()) as u64;
+    let mut expanded=u32::from_le_bytes(hdr[22..26].try_into().unwrap()) as u64;
+    let len=u16::from_le_bytes(hdr[26..28].try_into().unwrap()) as usize;
+    let extra_len=u16::from_le_bytes(hdr[28..30].try_into().unwrap()) as usize;
+    if sig!=SIG_LOCAL_FILE_HEADER||flags!=entry.flags||flags&FLAG_ENCRYPTED!=0||method!=entry.method||len!=canonical.len(){return Err(corrupt())}
+    let mut name=vec![0u8;len];reader.read_exact(&mut name)?;
+    if name!=canonical.as_bytes(){return Err(ArchiveError::CorruptArchive("Snapshot member name mismatch".into()))}
+    let mut extra=vec![0u8;extra_len];reader.read_exact(&mut extra)?;
+    let descriptor64=compressed==ZIP64_LIMIT_U32||expanded==ZIP64_LIMIT_U32;
+    let mut zip64_seen=false;
+    let mut n=0;
+    while n<extra.len(){
+        if extra.len()-n<4{return Err(corrupt())}
+        let id=u16::from_le_bytes(extra[n..n+2].try_into().unwrap());
+        let size=u16::from_le_bytes(extra[n+2..n+4].try_into().unwrap()) as usize;
+        n+=4;
+        let payload=extra.get(n..n+size).ok_or_else(corrupt)?;
+        if id==EXTRA_WINZIP_AES{return Err(corrupt())}
+        if id==EXTRA_ZIP64 {
+            if zip64_seen{return Err(corrupt())}
+            zip64_seen=true;
+            let mut off=0;
+            if expanded==ZIP64_LIMIT_U32{
+                expanded=u64::from_le_bytes(payload.get(off..off+8).ok_or_else(corrupt)?.try_into().unwrap());off+=8;
+            }
+            if compressed==ZIP64_LIMIT_U32{
+                compressed=u64::from_le_bytes(payload.get(off..off+8).ok_or_else(corrupt)?.try_into().unwrap());
+            }
+        }
+        n+=size;
+    }
+    if descriptor64&&!zip64_seen{return Err(corrupt())}
+    if flags&FLAG_DATA_DESCRIPTOR==0 {
+        if crc!=entry.crc32||compressed!=entry.compressed_size||expanded!=entry.uncompressed_size{return Err(corrupt())}
+    }else if (crc!=0&&crc!=entry.crc32)||(compressed!=0&&compressed!=entry.compressed_size)||(expanded!=0&&expanded!=entry.uncompressed_size){
+        return Err(corrupt())
+    }
+    let offset=entry.local_header_offset.checked_add(30+len as u64+extra_len as u64).ok_or_else(corrupt)?;
+    Ok((offset,descriptor64))
+}
+
+// Ordinary streaming ZIPs may omit local CRC/sizes and optionally use a
+// signature on the post-data descriptor. Verify the descriptor's actual
+// CRC/sizes; never treat an arbitrary extra-field tag as authenticated data.
+fn validate_snapshot_descriptor(reader:&mut (impl Read+Seek),offset:u64,entry:&ParsedEntry,wide:bool)->Result<()>{
+    let corrupt=||ArchiveError::CorruptArchive("Snapshot data descriptor mismatch".into());
+    let matches=|bytes:&[u8]|->bool{
+        if u32::from_le_bytes(bytes[..4].try_into().unwrap())!=entry.crc32{return false}
+        let (compressed,expanded)=if wide{
+            (u64::from_le_bytes(bytes[4..12].try_into().unwrap()),u64::from_le_bytes(bytes[12..20].try_into().unwrap()))
+        }else{
+            (u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as u64,u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as u64)
+        };
+        compressed==entry.compressed_size&&expanded==entry.uncompressed_size
+    };
+    let len=if wide{20}else{12};
+    let mut bytes=[0u8;20];
+    reader.seek(SeekFrom::Start(offset))?;
+    reader.read_exact(&mut bytes[..len]).map_err(|_|corrupt())?;
+    if matches(&bytes[..len]){return Ok(())}
+    if u32::from_le_bytes(bytes[..4].try_into().unwrap())==SIG_DATA_DESCRIPTOR{
+        reader.seek(SeekFrom::Start(offset.checked_add(4).ok_or_else(corrupt)?))?;
+        reader.read_exact(&mut bytes[..len]).map_err(|_|corrupt())?;
+        if matches(&bytes[..len]){return Ok(())}
+    }
+    Err(corrupt())
+}
+
 fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>> {
     parse_central_directory_bounded(reader, None)
 }
@@ -754,8 +878,11 @@ fn parse_central_directory(reader: &mut VolumeReader) -> Result<Vec<ParsedEntry>
 /// Interactive operations use a tighter metadata memory ceiling and cooperate
 /// with cancellation during both reads and parsing.
 fn parse_central_directory_bounded(reader: &mut VolumeReader, cancel: Option<&CancelToken>) -> Result<Vec<ParsedEntry>> {
+    let total_len=reader.total_len();
+    parse_directory_reader(reader,total_len,cancel)
+}
+fn parse_directory_reader(reader:&mut (impl Read+Seek),total_len:u64,cancel:Option<&CancelToken>)->Result<Vec<ParsedEntry>>{
     if cancel.is_some_and(CancelToken::is_cancelled) { return Err(ArchiveError::Cancelled); }
-    let total_len = reader.total_len();
     if total_len < 22 {
         return Err(ArchiveError::CorruptArchive("File too small to be a ZIP archive".into()));
     }
@@ -901,6 +1028,7 @@ fn parse_central_directory_bounded(reader: &mut VolumeReader, cancel: Option<&Ca
             is_dir,
             method,
             actual_method,
+            flags,
             crc32,
             compressed_size: comp_size,
             uncompressed_size: uncomp_size,
@@ -980,4 +1108,170 @@ fn emit_extract_progress(
         blocks_completed,
         blocks_total,
     });
+}
+
+#[cfg(test)]
+mod snapshot_integrity_tests {
+    use super::*;
+    const MEMBER:&str="word/document.xml";
+    const TEXT:&[u8]=b"synthetic member";
+    fn w16(out:&mut Vec<u8>,n:u16){out.extend(n.to_le_bytes())}
+    fn w32(out:&mut Vec<u8>,n:u32){out.extend(n.to_le_bytes())}
+    fn w64(out:&mut Vec<u8>,n:u64){out.extend(n.to_le_bytes())}
+    // Small independent Store ZIP: no writer helpers share the code under test.
+    fn fixture(descriptor:Option<bool>,wide:bool,bad_local:bool,bad_descriptor:bool,forged_aes:bool)->Vec<u8>{
+        let mut b=Vec::new();
+        let size=TEXT.len() as u32;
+        let crc=crc32fast::hash(TEXT);
+        let claimed_crc=if forged_aes{0}else{crc};
+        let flags=FLAG_UTF8|if descriptor.is_some(){FLAG_DATA_DESCRIPTOR}else{0};
+        let mut extra=Vec::new();
+        if wide{
+            w16(&mut extra,EXTRA_ZIP64);w16(&mut extra,16);
+            let header_size=if descriptor.is_some(){0}else{size as u64};
+            w64(&mut extra,header_size);w64(&mut extra,header_size);
+        }
+        let mut aes=Vec::new();
+        if forged_aes{
+            w16(&mut aes,EXTRA_WINZIP_AES);w16(&mut aes,7);w16(&mut aes,2);
+            aes.extend(b"AE");aes.push(3);w16(&mut aes,METHOD_STORE);
+            extra.extend(&aes);
+        }
+        w32(&mut b,SIG_LOCAL_FILE_HEADER);w16(&mut b,if wide{45}else{20});
+        w16(&mut b,flags);w16(&mut b,METHOD_STORE);w16(&mut b,0);w16(&mut b,0);
+        w32(&mut b,if bad_local{1}else if descriptor.is_some(){0}else{claimed_crc});
+        let local_size=if wide{u32::MAX}else if descriptor.is_some(){0}else{size};
+        w32(&mut b,local_size);w32(&mut b,local_size);
+        w16(&mut b,MEMBER.len() as u16);w16(&mut b,extra.len() as u16);b.extend(MEMBER.as_bytes());b.extend(extra);
+        b.extend(TEXT);
+        if let Some(signature)=descriptor{
+            if signature{w32(&mut b,SIG_DATA_DESCRIPTOR)}
+            w32(&mut b,if bad_descriptor{1}else{claimed_crc});
+            if wide{w64(&mut b,size as u64);w64(&mut b,size as u64)}
+            else{w32(&mut b,size);w32(&mut b,size)}
+        }
+        let central=b.len() as u32;
+        w32(&mut b,SIG_CENTRAL_DIR_HEADER);w16(&mut b,20);w16(&mut b,if wide{45}else{20});
+        w16(&mut b,flags);w16(&mut b,METHOD_STORE);w16(&mut b,0);w16(&mut b,0);
+        w32(&mut b,claimed_crc);w32(&mut b,size);w32(&mut b,size);
+        w16(&mut b,MEMBER.len() as u16);w16(&mut b,aes.len() as u16);
+        w16(&mut b,0);w16(&mut b,0);w16(&mut b,0);w32(&mut b,0);w32(&mut b,0);
+        b.extend(MEMBER.as_bytes());b.extend(aes);
+        let cd_size=b.len() as u32-central;
+        w32(&mut b,SIG_EOCD);w16(&mut b,0);w16(&mut b,0);w16(&mut b,1);w16(&mut b,1);
+        w32(&mut b,cd_size);w32(&mut b,central);w16(&mut b,0);b
+    }
+    #[test]fn snapshot_valid_signed_unsigned_descriptors_and_zip64(){
+        for wide in [false,true]{
+            for dd in [None,Some(false),Some(true)]{
+                assert_eq!(preview_zip_snapshot(&fixture(dd,wide,false,false,false),MEMBER,&CancelToken::new(),1024).unwrap(),TEXT);
+            }
+        }
+    }
+    #[test]fn snapshot_rejects_descriptor_header_flag_and_crc_forgery(){
+        for wide in [false,true]{
+            for dd in [None,Some(false),Some(true)]{
+                assert!(preview_zip_snapshot(&fixture(dd,wide,true,false,false),MEMBER,&CancelToken::new(),1024).is_err());
+                if dd.is_some(){
+                    assert!(preview_zip_snapshot(&fixture(dd,wide,false,true,false),MEMBER,&CancelToken::new(),1024).is_err());
+                    let mut wrong=fixture(dd,wide,false,false,false);wrong[6]&=!(FLAG_DATA_DESCRIPTOR as u8);
+                    assert!(preview_zip_snapshot(&wrong,MEMBER,&CancelToken::new(),1024).is_err());
+                }
+            }
+        }
+    }
+    #[test]fn forged_plain_aes_never_waives_crc_in_snapshot_or_existing_preview(){
+        let bytes=fixture(None,false,false,false,true);
+        assert!(preview_zip_snapshot(&bytes,MEMBER,&CancelToken::new(),1024).is_err());
+        let d=tempfile::tempdir().unwrap();let path=d.path().join("forged.zip");
+        std::fs::write(&path,bytes).unwrap();
+        assert!(preview_zip(&path,MEMBER,None,&CancelToken::new()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod worker_tests {
+    use super::*;
+    use fluxzip_core::{ArchiveEngine, CompressionSettings};
+
+    #[test]
+    fn zip_worker_budget_follows_actual_indexed_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let small = dir.path().join("small.bin");
+        let large = dir.path().join("large.bin");
+        let small_bytes = vec![3; 4096];
+        // Bounded pseudo-random data avoids enormous compression ratios.
+        let large_bytes: Vec<u8> = (0..3_000_000u32).map(|i| (i.wrapping_mul(2654435761) >> 17) as u8).collect();
+        fs::write(&small, &small_bytes).unwrap();
+        fs::write(&large, &large_bytes).unwrap();
+        let engine = crate::ParallelZipEngine::new();
+        let token = CancelToken::new();
+        let settings = CompressionSettings { threads: 2, block_size: 1024 * 1024, ..Default::default() };
+        let small_zip = dir.path().join("small.zip");
+        let mixed_zip = dir.path().join("mixed.zip");
+        engine.compress(&[small.clone()], &small_zip, &settings, &token, None).unwrap();
+        engine.compress(&[small, large], &mixed_zip, &settings, &token, None).unwrap();
+        let small_entries = parse_central_directory(&mut VolumeReader::open(&small_zip).unwrap()).unwrap();
+        let mixed_entries = parse_central_directory(&mut VolumeReader::open(&mixed_zip).unwrap()).unwrap();
+        assert_eq!(indexed_worker_count(&small_entries, usize::MAX), 0);
+        assert_eq!(indexed_worker_count(&mixed_entries, usize::MAX), 3);
+        assert_eq!(indexed_worker_count(&mixed_entries, 1), 1);
+        let mut encrypted = mixed_entries.clone();
+        for entry in &mut encrypted { entry.encrypted = true; }
+        assert_eq!(indexed_worker_count(&encrypted, usize::MAX), 0);
+        // Even an adversarial or accidental oversized request cannot create
+        // more workers than useful blocks. Verify streaming and indexed data.
+        engine.test(&small_zip, None, usize::MAX, &token, None).unwrap();
+        engine.test(&mixed_zip, None, usize::MAX, &token, None).unwrap();
+        let output_dir = dir.path().join("out");
+        let opts = ExtractOptions { output_dir: output_dir.clone(), include: vec![], threads: usize::MAX, password: None, overwrite: OverwritePolicy::Error };
+        engine.extract(&mixed_zip, &opts, &token, None).unwrap();
+        assert_eq!(fs::read(output_dir.join("small.bin")).unwrap(), small_bytes);
+        assert_eq!(fs::read(output_dir.join("large.bin")).unwrap(), large_bytes);
+        assert!(matches!(engine.extract(&mixed_zip, &opts, &token, None), Err(ArchiveError::AlreadyExists(_))));
+        token.cancel();
+        assert!(matches!(engine.test(&mixed_zip, None, usize::MAX, &token, None), Err(ArchiveError::Cancelled)));
+        assert_eq!(fs::read(output_dir.join("large.bin")).unwrap(), large_bytes);
+    }
+    #[test]
+    fn malformed_index_does_not_create_or_truncate_destination() {
+        let d=tempfile::tempdir().unwrap();
+        let data=d.path().join("input.bin");
+        let archive=d.path().join("fixture.zip");
+        let bytes:Vec<u8>=(0..3_000_000u32).map(|i|(i.wrapping_mul(2654435761)>>17) as u8).collect();
+        fs::write(&data,bytes).unwrap();
+        let engine=crate::ParallelZipEngine::new();let token=CancelToken::new();
+        let settings=CompressionSettings{threads:2,block_size:1024*1024,..Default::default()};
+        engine.compress(&[data],&archive,&settings,&token,None).unwrap();
+        let mut contents=fs::read(&archive).unwrap();
+        let eocd=contents.windows(4).rposition(|w|w==SIG_EOCD.to_le_bytes()).unwrap();
+        let central=u32::from_le_bytes(contents[eocd+16..eocd+20].try_into().unwrap()) as usize;
+        assert_eq!(&contents[central..central+4],&SIG_CENTRAL_DIR_HEADER.to_le_bytes());
+        let name_len=u16::from_le_bytes(contents[central+28..central+30].try_into().unwrap()) as usize;
+        let extra_len=u16::from_le_bytes(contents[central+30..central+32].try_into().unwrap()) as usize;
+        let mut pos=central+46+name_len;let end=pos+extra_len;
+        let mut changed=false;
+        while pos+4<=end{
+            let id=u16::from_le_bytes(contents[pos..pos+2].try_into().unwrap());
+            let len=u16::from_le_bytes(contents[pos+2..pos+4].try_into().unwrap()) as usize;
+            if id==EXTRA_FLUXZIP_BLOCKS{
+                let first=pos+4+6;
+                let old=u32::from_le_bytes(contents[first..first+4].try_into().unwrap());
+                contents[first..first+4].copy_from_slice(&(old+1).to_le_bytes());
+                changed=true;break
+            }
+            pos+=4+len;
+        }
+        assert!(changed);
+        fs::write(&archive,&contents).unwrap();
+        let output_dir=d.path().join("out");
+        fs::create_dir(&output_dir).unwrap();
+        let target=output_dir.join("input.bin");
+        let opts=ExtractOptions{output_dir,include:vec![],threads:usize::MAX,password:None,overwrite:OverwritePolicy::Overwrite};
+        let check=||assert!(matches!(engine.extract(&archive,&opts,&token,None),Err(ArchiveError::CorruptArchive(ref e)) if e.contains("Invalid block index")));
+        check();assert!(!target.exists());
+        fs::write(&target,b"keep original").unwrap();
+        check();assert_eq!(fs::read(target).unwrap(),b"keep original");
+    }
+
 }

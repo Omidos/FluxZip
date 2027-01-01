@@ -223,6 +223,29 @@ pub(crate) struct LegacyReservation {
     id: String,
     lease: Option<JobLease>,
 }
+/// Scoped cancellation capability for an internal, invisible operation.
+#[cfg(target_os="linux")]
+#[derive(Clone)]
+pub(crate) struct LegacyCancellation { registry: Arc<JobRegistry>, id: String }
+#[cfg(target_os="linux")]
+impl LegacyCancellation {
+    pub(crate) fn cancel(&self) -> Result<(),JobError> { self.registry.cancel(&self.id).map(|_|()) }
+}
+#[cfg(target_os="linux")]
+impl LegacyReservation {
+    pub(crate) fn cancellation(&self)->LegacyCancellation { LegacyCancellation {registry:self.registry.clone(),id:self.id.clone()} }
+    pub(crate) fn token(&self)->&CancelToken { self.lease.as_ref().expect("live legacy reservation").token() }
+    pub(crate) fn begin_verified_commit(&self)->Result<(),JobError>{
+        let lease=self.lease.as_ref().ok_or(JobError::InvalidPhase)?;
+        lease.begin_verification()?;lease.begin_commit()?;Ok(())
+    }
+    pub(crate) fn finish_verified_success(&mut self)->Result<(),JobError>{
+        self.lease.take().ok_or(JobError::InvalidPhase)?.finish_success().map(|_|())
+    }
+    pub(crate) fn finish_verified_cancelled(&mut self)->Result<(),JobError>{
+        self.lease.take().ok_or(JobError::InvalidPhase)?.finish_cancelled().map(|_|())
+    }
+}
 impl Drop for LegacyReservation {
     fn drop(&mut self) {
         drop(self.lease.take());

@@ -70,3 +70,8 @@ orientation, alpha-aware resize and encode run locally in the Rust backend.
 See docs/licenses/image-resize/NOTICE.md and the included license texts
 for image and all seven new pinned transitive packages. Existing dependency
 versions are unchanged by this addition.
+
+## quick-xml 0.42.0
+The bounded offline DOCX main-part text reader uses quick-xml's UTF-8 pull-event reader without optional entity resolution, encoding or serialization features.
+Project: https://github.com/tafia/quick-xml
+MIT License (Copyright (c) 2016 Johann Tuffe); see docs/licenses/quick-xml.txt.

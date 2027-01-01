@@ -25,6 +25,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fluxzip-core = { path = "../../../crates/core" }
 fluxzip-router = { path = "../../../crates/router" }
 tempfile = "3"
+# Already locked XML event parser; no serde/custom entity resolver or encoding feature.
+quick-xml = { version = "=0.42.0", default-features = false }
 # Already locked OS RNG for opaque native selection/job capabilities.
 getrandom = "=0.4.4"
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
@@ -47,3 +49,4 @@ windows-sys = { version = "=0.61.2", features = ["Win32_UI_Shell", "Win32_System
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.7", features = ["fs", "process", "std"] }
 sha2 = "=0.11.3"
+fluxzip-zip-engine = { path = "../../../crates/zip-engine" }

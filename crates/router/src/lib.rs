@@ -42,6 +42,11 @@ impl FluxZipRouter {
         Ok(listing)
     }
 
+    /// Native ZIP-only preview of an already authorized bounded snapshot.
+    pub fn preview_zip_snapshot(bytes:&[u8],canonical:&str,cancel:&CancelToken,max_output:u64)->Result<Vec<u8>>{
+        ParallelZipEngine::preview_snapshot(bytes,canonical,cancel,max_output)
+    }
+
     pub fn preview_entry(&self, archive: &Path, canonical: &str, password: Option<&str>, cancel: &CancelToken) -> Result<Vec<u8>> {
         let name = fluxzip_core::safety::vfs_name(canonical)?;
         if name != canonical || name.is_empty() { return Err(ArchiveError::InvalidInput("Choose an exact virtual file path".into())); }

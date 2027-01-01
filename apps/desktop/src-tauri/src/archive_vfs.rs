@@ -5,6 +5,9 @@
 #[path="media_snapshot.rs"]
 mod media_snapshot;
 #[cfg(target_os="linux")]
+#[path="office_preview.rs"]
+mod office_preview;
+#[cfg(target_os="linux")]
 #[path="media_preview.rs"]
 mod media_preview;
 #[cfg(target_os="linux")]
@@ -243,6 +246,17 @@ pub fn preview_file(path: &Path, cancel: &CancelToken) -> Result<FilePreview> {
     // audio types to the Linux descriptor-pinned snapshot. Other media
     // containers/platforms stay unavailable rather than falling back.
     let ext=path.extension().and_then(|v|v.to_str()).map(str::to_ascii_lowercase);
+    if ext.as_deref().is_some_and(|ext|matches!(ext,"docx"|"docm"|"xlsx"|"xlsm"|"pptx"|"pptm")){
+        #[cfg(target_os="linux")]
+        {
+            if ext.as_deref()!=Some("docx"){return Err(ArchiveError::Unsupported("Office text preview supports conventional DOCX files only".into()))}
+            let data=media_snapshot::read(path,cancel)?;
+            let text=office_preview::docx_text(&data,cancel)?;
+            return Ok(FilePreview{kind:"office_text",name:path.file_name().unwrap_or_default().to_string_lossy().into_owned(),mime_type:"text/plain",size_bytes:data.len() as u64,text:Some(text),bytes:None});
+        }
+        #[cfg(not(target_os="linux"))]
+        return Err(ArchiveError::Unsupported("DOCX text preview is currently supported on Linux only".into()));
+    }
     if ext.as_deref().is_some_and(|ext|matches!(ext,"wav"|"mp3"|"ogg"|"oga"|"ogv"|"opus"|"mp4"|"m4a"|"m4v"|"webm")){
         #[cfg(target_os="linux")]
         {
