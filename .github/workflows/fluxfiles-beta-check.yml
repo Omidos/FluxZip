@@ -74,6 +74,10 @@ jobs:
           node tests/update.cjs
           node tests/check_markdown_preview.mjs
           node tests/check_sqlite_preview.mjs
+          ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/startPreferences.ts
+          node tests/startPreferences.cjs "$out/startPreferences.js"
+          ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/copyQueue.ts
+          node tests/copyQueue.cjs "$out"
           python tests/check_android_prepare.py
       - name: Stage pinned bundled archive engine
         run: python scripts/prepare-7zip.py

@@ -220,10 +220,6 @@ pub async fn preview_image_resize(window:WebviewWindow,state:State<'_,ImageResiz
 #[derive(Clone,Serialize)]
 #[serde(rename_all="camelCase")]
 struct ImageProgress {session_id:String,done:usize,total:usize,row:ImageRow}
-// Transitional lock compatible with f50232c. No resize can overlap operations
-// that use current AppState.active_cancel, until shared per-resource jobs replace it.
-struct GlobalOperation(Arc<Mutex<Option<CancelToken>>>);
-impl Drop for GlobalOperation{fn drop(&mut self){if let Ok(mut guard)=self.0.lock(){*guard=None;}}}
 struct Running(Arc<Mutex<Inner>>,String);
 impl Drop for Running{fn drop(&mut self){if let Ok(mut state)=self.0.lock(){if let Some(s)=state.session.as_mut().filter(|s|s.id==self.1){s.running=None; s.previewed=None; s.preview_ready.clear(); s.pending_cancel=false;}}}}
 
@@ -231,9 +227,11 @@ impl Drop for Running{fn drop(&mut self){if let Ok(mut state)=self.0.lock(){if l
 pub async fn run_image_resize(app:AppHandle,window:WebviewWindow,state:State<'_,ImageResizeState>,app_state:State<'_,crate::AppState>,session_id:String,options:Sizing)->Result<Vec<ImageRow>,String>{
     let guard=claim(&state)?;let session=get_session(&state,&window,&session_id)?;let options=ResizeOptions::try_from(options)?;
     if session.previewed!=Some(options){return Err("Preview the current resize settings first".into());}
-    let token=CancelToken::new();let slot=app_state.active_cancel.clone();
-    {let mut active=slot.lock().map_err(|_|"File operation lock unavailable")?;if active.is_some(){return Err("Another file operation is active; finish it before resizing".into());}*active=Some(token.clone());}
-    let global=GlobalOperation(slot);
+    // Reserve the same opaque domain as all legacy writes. The guard owns
+    // the old cancel token and stays inside the actual blocking worker.
+    let global=app_state.jobs.reserve_legacy_operation(app_state.active_cancel.clone(),None)
+        .map_err(|e|crate::jobs_ipc::dispatch_error(e).message)?;
+    let token=global.token().clone();
     {let mut inner=state.inner.lock().map_err(|_|"Image session lock unavailable")?;let current=inner.session.as_mut().filter(|s|s.id==session_id).ok_or("Selection ended")?;if current.pending_cancel{token.cancel();}current.running=Some(token.clone());}
     let running=Running(state.inner.clone(),session_id.clone());
     tauri::async_runtime::spawn_blocking(move||{

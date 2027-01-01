@@ -110,6 +110,7 @@ try:
         e=call('POST',prefix+'/elements',{'using':'css selector','value':selector})[idx-1]['element-6066-11e4-a52e-4f735466cecf'];call('POST',prefix+'/element/'+e+'/click',{})
     if startup_fixture:
         wait_text('unique-open-with-member.txt')
+        assert not visible('dialog.native-file-browser[open]'), 'OS archive association must override file-manager startup'
         print('PASS installed archive startup with Unicode and spaces')
         sys.exit(0)
     with tempfile.TemporaryDirectory(prefix='fluxzip-gui-') as tmp:
@@ -117,7 +118,10 @@ try:
         fixture={'År 2027.txt':b'hello'*1000,'Mapp med mellanrum/ö.txt':b'\x00\x01'*10000}
         for name,data in fixture.items(): (source/name).write_bytes(data)
         # Force Swedish through the visible setting if the UI follows the runner's locale.
-        wait_text('FluxZip')
+        wait_text('FluxFiles')
+        eventually(lambda:visible('dialog.native-file-browser[open]'))
+        click('dialog.native-file-browser[open] button[aria-label=\"Stäng\"], dialog.native-file-browser[open] button[aria-label=\"Close\"]')
+        eventually(lambda:not visible('dialog.native-file-browser[open]'))
         if not js('return document.body.innerText.includes("Skapa arkiv")'):
             click('button[aria-label="Byt till svenska"]')
         text_button('Skapa arkiv')

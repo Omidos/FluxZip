@@ -1,4 +1,5 @@
 import "./fileActions.css";
+import { CopyQueuePanel } from "./CopyQueuePanel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { android, DEMO_INPUTS, DEMO_LISTING, getStorageAccess, isTauri, pickFolder, requestStorageAccess } from "../api";
 import { formatBytes, isArchiveExtension } from "../format";
@@ -17,6 +18,8 @@ import { menuSelection, quickTarget } from "./fileActions";
 import { QuickAccess } from "./QuickAccess";
 import { validQuickLocations, withPinned, type QuickLocation } from "./quickLocations";
 import { startCompress, startExtract, cancelOperation } from "../api";
+import { FILE_LAYOUT_KEY, MAX_LAYOUT_TABS, readLayout, initialTabs, defaultPanePath, snapshotLayout, type StartPreference } from "../startPreferences";
+import { StartPreferenceSelect } from "./StartPreferenceSelect";
 
 export type FileMode = "browse" | "compress" | "open";
 interface Directory {
@@ -38,12 +41,14 @@ function archiveSupported(name:string,fullFormats:boolean) {
 function errorText(e:unknown) {
   return e && typeof e==="object" && "message" in e ? String(e.message) : String(e);
 }
-export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onDirectoryChange, close, add, open, extract, system }: {
+export function Files({ sv, mode, fullFormats, initialPath, initialSelected, startPreference, onStartPreferenceChange, onDirectoryChange, close, add, open, extract, system }: {
   sv: boolean;
   mode: FileMode;
   fullFormats:boolean;
   initialPath?:string|null;
   initialSelected?:string[];
+  startPreference?:StartPreference;
+  onStartPreferenceChange?:(value:StartPreference)=>void;
   onDirectoryChange?:(path:string)=>void;
   extract?:(path:string)=>void;
   close: () => void;
@@ -57,7 +62,11 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const [search,setSearch] = useState<[string,string]>(["",""]);
   const [errors,setErrors] = useState<[string,string]>(["",""]);
   const [loading,setLoading] = useState<[boolean,boolean]>([false,false]);
-  const [active,setActive] = useState<PaneId>(0);
+  const linux = !android && !/Windows|Macintosh|Mac OS X/i.test(navigator.userAgent);
+  const persistLayout=!android&&isTauri()&&mode==="browse";
+  const [initialLayout]=useState(()=>{let saved:string|null=null;if(persistLayout)try{saved=localStorage.getItem(FILE_LAYOUT_KEY);}catch{/* optional */}return readLayout(saved,linux);});
+  const [restored]=useState(()=>initialTabs(initialLayout,initialPath));
+  const [active,setActive] = useState<PaneId>(restored.activePane);
   const [appearance,setAppearance]=useState(()=>{
     try {const value=localStorage.getItem("fluxzip-file-style");return value==="windows"||value==="macos"?value:"auto";}catch{return "auto";}
   });
@@ -69,15 +78,14 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   });
   const [job,setJob]=useState<{target:string;percent:number}|null>(null);
   const busy=useRef(false);
-  const [dual,setDual] = useState(false);
-  const linux = !android && !/Windows|Macintosh|Mac OS X/i.test(navigator.userAgent);
-  const [grid,setGrid] = useState(linux);
+  const [dual,setDual] = useState(initialLayout.dual);
+  const [grid,setGrid] = useState(initialLayout.grid);
   const [desktopSearch,setDesktopSearch] = useState(false);
   const [desktopPath,setDesktopPath] = useState(false);
-  const [tabs,setTabs]=useState<[BrowserTab[],BrowserTab[]]>([[{id:1,path:null}],[{id:2,path:null}]]);
-  const [activeTabs,setActiveTabs]=useState<[number,number]>([1,2]);
-  const tabCounter=useRef(2);
-  const activeTabRef=useRef<[number,number]>([1,2]);
+  const [tabs,setTabs]=useState<[BrowserTab[],BrowserTab[]]>(restored.tabs);
+  const [activeTabs,setActiveTabs]=useState<[number,number]>(restored.activeTabs);
+  const tabCounter=useRef(restored.counter);
+  const activeTabRef=useRef<[number,number]>([...restored.activeTabs]);
   const tabHistory=useRef(new Map<number,{items:string[];pos:number}>());
   const [manage,setManage]=useState<ManageAction|null>(null);
   const [batch,setBatch]=useState<InputSummary[]|null>(null);
@@ -94,6 +102,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const selectionAnchor=useRef<string|null>(null);
   const [quickLocations,setQuickLocations] = useState<QuickLocation[]>([]);
   const [quickLoading,setQuickLoading] = useState(false);
+  const [quickReady,setQuickReady]=useState(false);
   const [quickMessage,setQuickMessage] = useState("");
   const [volumes,setVolumes]=useState<Array<{path:string;name:string}>>([]);
   const [pathEntry,setPathEntry] = useState("");
@@ -114,6 +123,8 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const setAt=<T,>(set:(u:(p:[T,T])=>[T,T])=>void,i:PaneId,value:T)=>set(p=>i===0?[value,p[1]]:[p[0],value]);
   const load=useCallback(async (path:string|null=null,pane:PaneId=0) => {
     const id=++seq.current[pane];
+    // Fail closed on navigation, even before a requested directory responds.
+    if(!android&&mode==="browse"){setAt(setDirs,pane,undefined);setSelected([]);setContext(null);selectionAnchor.current=null;}
     setAt(setLoading,pane,true);setAt(setErrors,pane,"");
     try {
       let next:Directory;
@@ -129,6 +140,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
         next=await invoke<Directory>("browse_files",{path});
       }
       if(id!==seq.current[pane])return;
+      if(!android&&mode==="browse"&&!next.access)throw new Error("Folder unavailable");
       setAt(setDirs,pane,next);setAt(setSearch,pane,"");
       if(!android)setTabs(old=>{const list=old[pane].map(t=>t.id===activeTabRef.current[pane]?{...t,path:next.path}:t);return pane===0?[list,old[1]]:[old[0],list];});
       if(!android&&!skipHistory.current&&history.current[pane][historyPos.current[pane]]!==next.path){history.current[pane]=history.current[pane].slice(0,historyPos.current[pane]+1).concat(next.path);historyPos.current[pane]++;}
@@ -136,11 +148,16 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     } catch(e) {
       if(id===seq.current[pane]&&!String(e).startsWith("cancelled"))setAt(setErrors,pane,errorText(e));
     } finally {if(id===seq.current[pane])setAt(setLoading,pane,false);}
-  },[]);
+  },[mode]);
   useEffect(()=>{
-    const el=dialog.current!;el.showModal();if(android)el.querySelector<HTMLElement>("h2")?.focus();void load(initialPath??null);
+    const el=dialog.current!;el.showModal();if(android)el.querySelector<HTMLElement>("h2")?.focus();
+    const left=restored.tabs[0].find(tab=>tab.id===restored.activeTabs[0]);
+    void load(initialPath??defaultPanePath(0,left),0);
+    if(initialLayout.dual&&!android){
+      const right=restored.tabs[1].find(tab=>tab.id===restored.activeTabs[1]);void load(defaultPanePath(1,right),1);
+    }
     if(!android&&isTauri())void import("@tauri-apps/api/core").then(({invoke})=>invoke<Array<{path:string;name:string}>>("list_file_locations")).then(setVolumes).catch(()=>{});
-    return ()=>{el.close();};
+    return ()=>{seq.current[0]++;seq.current[1]++;el.close();};
   },[load,initialPath]);
   useEffect(()=>{
     if(!android)return;
@@ -168,13 +185,17 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     // path. Android may still browse a granted SAF tree using its system picker.
     if(!isTauri()||(android&&!allAccess)){setQuickLocations([]);setQuickLoading(false);setQuickMessage("");return;}
     let stopped=false;
-    setQuickLoading(true);setQuickMessage("");
+    setQuickLoading(true);setQuickMessage("");setQuickReady(false);
     void import("@tauri-apps/api/core").then(({invoke})=>invoke<unknown>("list_quick_locations")).then(value=>{
-      if(!stopped)setQuickLocations(validQuickLocations(value));
+      if(!stopped){setQuickLocations(validQuickLocations(value));setQuickReady(true);}
     }).catch(error=>{if(!stopped){setQuickLocations([]);setQuickMessage(errorText(error));}})
       .finally(()=>{if(!stopped)setQuickLoading(false);});
     return()=>{stopped=true};
   },[allAccess]);
+  useEffect(()=>{
+    if(!persistLayout||!quickReady)return;
+    try{localStorage.setItem(FILE_LAYOUT_KEY,JSON.stringify(snapshotLayout(dual,grid,active,tabs,activeTabs,quickLocations)));}catch{/* optional */}
+  },[persistLayout,quickReady,dual,grid,active,tabs,activeTabs,quickLocations]);
   const toggle=(path:string)=>setSelected(prev=>prev.includes(path)?prev.filter(p=>p!==path):[...prev,path]);
   const rows=(pane:PaneId)=>{
     const entries=dirs[pane]?.entries.filter(e=>(mode!=="open"||e.isDir||archiveSupported(e.name,fullFormats))&&e.name.toLocaleLowerCase().includes(search[pane].toLocaleLowerCase()))??[];
@@ -191,7 +212,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const finishFileAction=async(path?:string)=>{const prev=fileAction?.file.path;setFileAction(null);setContext(null);if(prev)setSelected(current=>current.flatMap(p=>p===prev?(path?[path]:[]):[p]));await load(activeDir?.path??null,active);};
   const setDualMode=()=>{
     if(dual){setDual(false);setActive(0);}
-    else{setDual(true);void load("home",1);}
+    else{setDual(true);const right=tabs[1].find(tab=>tab.id===activeTabs[1]);void load(defaultPanePath(1,right),1);}
   };
   const navigate=(path:string|null)=>{setMobileMenu(null);setShowPath(false);setContext(null);void load(path,0);};
   const openSystemLocation=async()=>{setMobileMenu(null);try{if(android)await load("choose",active);else {const path=await pickFolder();if(path)void load(path,active);}}catch(e){setAt(setErrors,active,errorText(e));}};
@@ -281,6 +302,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
       <>
         <button onClick={()=>{setMobileMenu(null);mode==="open"?open():system(false)}}><Icon name="file" size={21}/>{mode==="open"?(sv?"Systemväljare":"System picker"):(sv?"Välj filer (systemväljare)":"Select files (system picker)")}</button>
         {mode!=="open"&&<button onClick={()=>{setMobileMenu(null);system(true)}}><Icon name="folder" size={21}/>{sv?"Välj mapp (systemväljare)":"Select folder (system picker)"}</button>}
+        {mode==="browse"&&startPreference&&onStartPreferenceChange&&<StartPreferenceSelect sv={sv} value={startPreference} onChange={onStartPreferenceChange}/>}
         {mode==="browse"&&<button onClick={()=>{setMobileMenu(null);open()}}><Icon name="archive" size={21}/>{sv?"Öppna arkiv":"Open archive"}</button>}
         {mode==="browse"&&canChooseCurrent&&<><button onClick={()=>{setMobileMenu(null);setManage({kind:"create_folder",path:mobileDir!.path});}}><Icon name="folder" size={21}/>{sv?"Ny mapp":"New folder"}</button><button onClick={()=>{setMobileMenu(null);setManage({kind:"create_file",path:mobileDir!.path});}}><Icon name="file" size={21}/>{sv?"Ny fil":"New file"}</button>{clipboard&&<button onClick={()=>{setMobileMenu(null);setManage({kind:clipboard.moving?"move":"copy",path:clipboard.paths[0],paths:clipboard.paths,destination:mobileDir!.path});}}><Icon name="download" size={21}/>{sv?"Klistra in":"Paste"}</button>}</>}
         {mode==="browse"&&selected.length>1&&!selected.some(p=>p.startsWith("tree/"))&&<button onClick={()=>{setMobileMenu(null);setBatch(mobileRows.filter(r=>selected.includes(r.path)));}}><Icon name="edit" size={21}/>{sv?"Byt namn på flera":"Batch rename"}</button>}
@@ -331,9 +353,10 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     if(tab.id===activeTabRef.current[pane])return;
     rememberTab(pane);activeTabRef.current[pane]=tab.id;setAt(setActiveTabs,pane,tab.id);
     const saved=tabHistory.current.get(tab.id);history.current[pane]=saved?[...saved.items]:[];historyPos.current[pane]=saved?.pos??-1;
-    setSelected([]);setContext(null);void load(tab.path,pane);
+    setSelected([]);setContext(null);void load(defaultPanePath(pane,tab),pane);
   };
   const createTab=(pane:PaneId)=>{
+    if(tabs[pane].length>=MAX_LAYOUT_TABS)return;
     const tab={id:++tabCounter.current,path:dirs[pane]?.path??null};
     setTabs(old=>{const list=[...old[pane],tab];return pane===0?[list,old[1]]:[old[0],list];});switchTab(pane,tab);
   };
@@ -432,7 +455,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
       if(event.key==="F3"||((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==="d")){event.preventDefault();setDualMode();return;}
       if(event.key.length===1&&event.key!==" "&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();setDesktopSearch(true);setAt(setSearch,pane,search[pane]+event.key);}
     }}>
-      {tabs[pane].length>1&&<div className="native-tabs" role="tablist">{tabs[pane].map(tab=><span key={tab.id} className={`native-tab ${activeTabs[pane]===tab.id?"active":""}`}><button role="tab" aria-selected={activeTabs[pane]===tab.id} onClick={()=>switchTab(pane,tab)} title={tab.path??""}>{tab.path?.split(/[\\/]/).filter(Boolean).at(-1)??(sv?"Ny flik":"New tab")}</button><button onClick={()=>closeTab(pane,tab.id)} aria-label={sv?"Stäng flik":"Close tab"}><Icon name="x" size={12}/></button></span>)}<button className="native-tool" aria-label={sv?"Ny flik":"New tab"} onClick={()=>createTab(pane)}><Icon name="plus" size={17}/></button></div>}
+      {tabs[pane].length>1&&<div className="native-tabs" role="tablist">{tabs[pane].map(tab=><span key={tab.id} className={`native-tab ${activeTabs[pane]===tab.id?"active":""}`}><button role="tab" aria-selected={activeTabs[pane]===tab.id} onClick={()=>switchTab(pane,tab)} title={tab.path??""}>{tab.path?.split(/[\\/]/).filter(Boolean).at(-1)??(sv?"Ny flik":"New tab")}</button><button onClick={()=>closeTab(pane,tab.id)} aria-label={sv?"Stäng flik":"Close tab"}><Icon name="x" size={12}/></button></span>)}<button className="native-tool" aria-label={sv?"Ny flik":"New tab"} disabled={tabs[pane].length>=MAX_LAYOUT_TABS} onClick={()=>createTab(pane)}><Icon name="plus" size={17}/></button></div>}
       {dual&&d?.access&&<nav className="native-pane-path" title={d.path}>{d.path}</nav>}
       {desktopSearch&&active===pane&&<div className="native-filter"><Icon name="search"/><input type="search" className="text-input" value={search[pane]} onChange={e=>setAt(setSearch,pane,e.target.value)} aria-label={sv?"Filtrera mapp":"Filter folder"} placeholder={sv?"Filtrera mapp":"Filter folder"}/><button className="icon-btn" onClick={()=>{setAt(setSearch,pane,"");setDesktopSearch(false);}} aria-label={sv?"Rensa sökning":"Clear search"}><Icon name="x"/></button></div>}
       {errors[pane]&&<p role="alert" className="error-text">{errors[pane]}</p>}
@@ -509,7 +532,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
         <Icon name="sort" size={17}/><select aria-label={sv?"Sortera":"Sort"} value={sort} onChange={e=>setSort(e.target.value as Sort)}><option value="name">{sv?"Namn":"Name"}</option><option value="modified">{sv?"Ändrad":"Modified"}</option><option value="size">{sv?"Storlek":"Size"}</option><option value="type">{sv?"Typ":"Type"}</option></select>
         {tool("chevronDown",sv?"Vänd sortering":"Reverse sort",()=>setReverse(!reverse),false,reverse)}
         {tool(grid?"list":"grid",grid?(sv?"Lista":"List"):(sv?"Rutnät":"Grid"),()=>setGrid(!grid))}
-        {mode==="browse"&&tool("plus",sv?"Ny flik":"New tab",()=>createTab(active))}
+        {mode==="browse"&&tool("plus",sv?"Ny flik":"New tab",()=>createTab(active),tabs[active].length>=MAX_LAYOUT_TABS)}
         {mode==="browse"&&<button className="native-tool" title={sv?"Dubbelpanel":"Split view"} aria-label={sv?"Dubbelpanel":"Split view"} aria-pressed={dual} onClick={setDualMode}><PanelLeftClose size={19}/></button>}
         {tool("x",sv?"Stäng":"Close",close)}
       </div>
@@ -518,6 +541,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
       <strong>{job.target}</strong><progress value={job.percent} max={100}/>
       <button onClick={()=>void cancelOperation()}>{sv?"Avbryt":"Cancel"}</button>
     </dialog>}
+    {mode==="browse"&&isTauri()&&!android&&<CopyQueuePanel sv={sv}/>}
     <div className="desktop-browser-frame native-frame">
       <nav className="desktop-places native-places" aria-label={sv?"Enheter och utseende":"Devices and appearance"}>
         {isTauri()&&activeDir?.access&&activeDir.path&&<button className="native-place" onClick={()=>{
@@ -525,6 +549,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
           const next=pinned.includes(path)?pinned.filter(p=>p!==path):[...pinned,path];
           try{localStorage.setItem("fluxzip-pinned",JSON.stringify(next));setPinned(next);}catch(error){setAt(setErrors,active,errorText(error));}
         }}>{pinned.includes(activeDir.path)?(sv?"Lossa mapp":"Unpin folder"):(sv?"Fäst mapp":"Pin folder")}</button>}
+        {mode==="browse"&&startPreference&&onStartPreferenceChange&&<StartPreferenceSelect sv={sv} value={startPreference} onChange={onStartPreferenceChange}/>}
         <label className="native-style-picker">{sv?"Utseende":"Appearance"}
           <select value={appearance} onChange={event=>{
             const value=event.target.value;setAppearance(value);

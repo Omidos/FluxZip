@@ -1,4 +1,6 @@
 import { Files, type FileMode } from "./components/Files";
+import { START_VIEW_KEY, readStartPreference, resolveStartup, lookupStartupArchive, type StartPreference } from "./startPreferences";
+import { StartPreferenceSelect } from "./components/StartPreferenceSelect";
 import { useEffect, useState, useRef, type CSSProperties } from "react";
 import {
   android,
@@ -96,7 +98,11 @@ export function App() {
   const preview = !isTauri();
   const initialLangParam = readInitialParam("lang");
   const initialThemeParam = readInitialParam("theme");
-  const initialViewParam = readInitialParam("view");
+  const initialViewParam = preview?readInitialParam("view"):null;
+  const [preferredStart,setPreferredStart]=useState<StartPreference>(()=>{try{return readStartPreference(localStorage.getItem(START_VIEW_KEY));}catch{return "files";}});
+  const [startupPending,setStartupPending]=useState(!preview&&!android);
+  const startupArchive=useRef<Promise<string|null>|null>(null);
+  const changeStartPreference=(value:StartPreference)=>{setPreferredStart(value);if(!preview)try{localStorage.setItem(START_VIEW_KEY,value);}catch{/* preference is optional */}};
 
   const [lang, setLang] = useState<Lang>(() => {
     if (initialLangParam === "en" || initialLangParam === "sv") return initialLangParam;
@@ -173,7 +179,7 @@ export function App() {
   }
   const [showSettings,setShowSettings]=useState(false);
   const [nativePalette,setNativePalette]=useState<{light:Record<string,string>;dark:Record<string,string>}|null>(null);
-  const [files, setFiles] = useState<FileMode | null>(null);
+  const [files, setFiles] = useState<FileMode | null>(()=>!preview&&android&&preferredStart==="files"?"browse":null);
   const [browserPath,setBrowserPath] = useState<string|null>(null);
   const openFiles=(mode:FileMode,path:string|null=null)=>{setBrowserPath(path??(mode==="compress"?lastCompressionPath.current:null));setFiles(mode);};
   const [destination, setDestination] = useState<string[] | null>(null);
@@ -209,6 +215,7 @@ export function App() {
   const reset = () => {
     setInputs(preview?DEMO_INPUTS:[]);setSelectionSources([]);lastCompressionPath.current=null;if(android){setListing(null);void clearStagedInputs().catch(()=>{});}
     setDraft(newCompressDraft());setConflict(null);setLastExtract(null);setArchivePassword("");setView("start");
+    setBrowserPath(null);setFiles(!preview&&preferredStart==="files"?"browse":null);
   };
   if(!fullFormats){
     t.formatSupportNote="ZIP · 7z · TAR.ZST";
@@ -392,23 +399,36 @@ export function App() {
     }
   };
 
-  // Opening a registered archive file launches the existing archive screen.
+  // Native associations override the preferred startup screen.
   useEffect(()=>{
-    if(!isTauri()||android)return;
-    void import("@tauri-apps/api/core").then(({invoke})=>invoke<string|null>("take_startup_archive")).then(path=>{if(path)void handleOpenArchive(path);}).catch(()=>{});
+    if(preview||android)return;
+    let active=true;
+    startupArchive.current??=lookupStartupArchive(()=>import("@tauri-apps/api/core").then(({invoke})=>invoke<string|null>("take_startup_archive")));
+    void startupArchive.current.then(async path=>{
+      if(!active)return;
+      const target=resolveStartup(true,preferredStart,path);
+      if(target.kind==="archive-file")await handleOpenArchive(target.path);
+      else if(target.kind==="files"){setBrowserPath(null);setFiles("browse");}
+    }).catch(error=>{
+      if(!active)return;
+      setOpState({status:"error",mode:"test",message:sv?`Kunde inte öppna startvyn: ${String(error)}`:`Could not open startup view: ${String(error)}`});setView("operation");
+    }).finally(()=>{if(active)setStartupPending(false);});
+    return()=>{active=false;};
   },[]);
   useEffect(()=>{
-    if(!isTauri()||android||view!=="start")return;
+    if(!isTauri()||android||view!=="start"||startupPending||reading||(files&&files!=="browse")||showSettings||conflict||secretPrompt||destination)return;
     let disposed=false;
     let off:(()=>void)|undefined;
     import("@tauri-apps/api/webview").then(({getCurrentWebview})=>getCurrentWebview().onDragDropEvent(({payload})=>{
-      if(payload.type!=="drop")return;
+      if(disposed||payload.type!=="drop"||document.querySelectorAll("dialog[open]").length>(files==="browse"?1:0))return;
       const paths=payload.paths;
+      if(!paths.length)return;
+      setFiles(null);
       if(paths.length===1&&isArchiveExtension(paths[0]))void select(()=>handleOpenArchive(paths[0]));
       else void select(()=>addInputs(paths));
     })).then(unlisten=>{if(disposed)unlisten();else off=unlisten;}).catch(()=>{});
     return()=>{disposed=true;off?.();};
-  },[view,system.hasSevenzip]);
+  },[view,system.hasSevenzip,startupPending,reading,files,showSettings,conflict,secretPrompt,destination]);
   const isCollision=(err:unknown)=>typeof err==="object"&&err!==null&&"code" in err&&["already_exists","destination_exists"].includes(String(err.code));
   const errorMessage=(err:unknown)=>typeof err==="object"&&err!==null&&"message" in err?String(err.message):String(err);
   const inspectCollision=async(req:CompressRequest)=>{
@@ -587,6 +607,7 @@ export function App() {
       {android&&showSettings&&<dialog className="file-dialog md-settings" ref={el=>{if(el&&!el.open){el.showModal();el.querySelector<HTMLElement>("h2")?.focus();}}} onCancel={e=>{e.preventDefault();setShowSettings(false);}} aria-label={sv?"Inställningar":"Settings"}>
         <header className="md-screen-bar"><button className="icon-btn" aria-label={sv?"Tillbaka":"Back"} onClick={()=>setShowSettings(false)}><Icon name="arrowLeft" size={24}/></button><h2 tabIndex={-1}>{sv?"Inställningar":"Settings"}</h2></header>
         <div className="md-settings-body">
+          {!preview&&<StartPreferenceSelect sv={sv} value={preferredStart} onChange={changeStartPreference}/>}
           <h3>{sv?"Utseende":"Appearance"}</h3>
           {([['system',sv?"Systemets tema":"System default"],['light',sv?"Ljust":"Light"],['dark',sv?"Mörkt":"Dark"]] as const).map(([v,label])=><label key={v} className="md-radio-row"><span>{label}</span><input type="radio" name="theme" checked={theme===v} onChange={()=>setTheme(v)}/></label>)}
           <label className="md-switch-row"><span className="md-list-copy"><strong>{sv?"Systemets färger":"System colors"}</strong><small>{sv?"Följ bakgrundsbildens färgpalett på Android 12+":"Use Android 12+ wallpaper colors"}</small></span><input type="checkbox" role="switch" checked={systemColors} onChange={e=>setSystemColors(e.target.checked)} aria-label={sv?"Systemets färger":"System colors"}/></label>
@@ -597,7 +618,7 @@ export function App() {
           <ReferenceBenchmarks sv={sv}/>
         </div>
       </dialog>}
-      {files && <Files sv={sv} mode={files} fullFormats={fullFormats} initialPath={browserPath} initialSelected={files==="compress"?(android?selectionSources.map(x=>x.source):inputs.map(x=>x.path)):[]} onDirectoryChange={p=>{if(files==="compress")lastCompressionPath.current=p;}} close={() => setFiles(null)}
+      {files && <Files key={files} sv={sv} mode={files} startPreference={preview?undefined:preferredStart} onStartPreferenceChange={changeStartPreference} fullFormats={fullFormats} initialPath={browserPath} initialSelected={files==="compress"?(android?selectionSources.map(x=>x.source):inputs.map(x=>x.path)):[]} onDirectoryChange={p=>{if(files==="compress")lastCompressionPath.current=p;}} close={() => setFiles(null)}
         open={path => { setFiles(null); select(() => handleOpenArchive(path)); }}
         extract={path => { setFiles(null); select(() => handleOpenArchive(path,undefined,true)); }}
         add={paths => { setFiles(null); select(() => addInputs(paths,files)); }}
@@ -634,10 +655,10 @@ export function App() {
         <div className="op-actions"><button className="btn ghost" onClick={() => setDestination(null)}>{t.cancelBtn}</button>
           <button className="btn primary" disabled={android?!extractPath:!/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(extractPath)} onClick={()=>{setDestination(null);void handleExtract(destination,extractPath);}}><Icon name="download"/>{sv?"Packa upp":"Extract"}</button></div>
       </dialog>}
-      {reading && <div className="read-overlay" role="status"><div>
-        <span className="md-loading-spinner" aria-hidden="true"/>{sv ? "Läser filer…" : "Reading files…"}<progress />
+      {(reading||startupPending) && <div className="read-overlay" role="status"><div>
+        <span className="md-loading-spinner" aria-hidden="true"/>{startupPending?(sv?"Öppnar startvyn…":"Opening startup view…"):(sv?"Läser filer…":"Reading files…")}<progress />
       </div></div>}
-      <header className="app-header">
+      <header className="app-header" ref={element=>{if(element)element.inert=startupPending;}}>
         <button className="brand" disabled={running} onClick={reset}>
           <img className="brand-app-icon" src="./fluxzip-icon.svg" alt="" aria-hidden="true"/>
           <span className="brand-text">
@@ -713,7 +734,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="app-main">
+      <main className="app-main" ref={element=>{if(element)element.inert=startupPending;}}>
         {updateMessage && (
           <div className="update-toast" role="status">
             <Icon name="check" size={14} />
@@ -797,6 +818,8 @@ export function App() {
             system={system}
             isPreview={preview}
             sv={sv}
+            startPreference={preview?undefined:preferredStart}
+            onStartPreferenceChange={changeStartPreference}
             onBrowse={()=>openFiles("browse")}
             onCreate={() => preview?setView("compress"):openFiles("compress")}
             onOpen={() => preview ? handleOpenArchive() : openFiles("open")}
