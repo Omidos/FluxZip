@@ -48,4 +48,5 @@ with tempfile.TemporaryDirectory() as tmp:
             "android.permission.INTERNET", "android.permission.MANAGE_EXTERNAL_STORAGE"
         ]
         assert doc.find("application/activity").get(key) == ".MainActivity"
+        assert doc.find("application").get("{http://schemas.android.com/apk/res/android}label") == "FluxFiles"
     print("PASS Android initialization: actual activity replacement, storage plugin, idempotent permission.")

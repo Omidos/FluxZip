@@ -1,0 +1,5 @@
+.native-quick-look .media-preview{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column;justify-content:center;align-items:center;padding:clamp(12px,3vw,24px);gap:12px;overflow:auto}
+.native-quick-look .media-preview-player{display:flex;flex:1;min-height:0;width:100%;flex-direction:column;justify-content:center;align-items:center;gap:12px}
+.native-quick-look .media-preview audio{width:min(100%,520px)}
+.native-quick-look .media-preview p{margin:0;text-align:center;overflow-wrap:anywhere}
+.native-quick-look .media-preview-note{flex:none;color:var(--text-muted);font-size:12px}

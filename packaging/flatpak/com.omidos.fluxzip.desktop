@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=FluxZip
-GenericName=Archive Manager
-GenericName[sv]=Arkivhanterare
+Name=FluxFiles
+GenericName=File and Archive Manager
+GenericName[sv]=Fil- och arkivhanterare
 Comment=Compress, browse and extract files
 Comment[sv]=Komprimera, bläddra i och packa upp filer
 Icon=com.omidos.fluxzip

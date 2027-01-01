@@ -3,15 +3,15 @@
   <id>com.omidos.fluxzip</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>FluxZip</name>
+  <name>FluxFiles</name>
   <summary>Compress, browse and extract archives</summary>
   <summary xml:lang="sv">Komprimera, bläddra i och packa upp arkiv</summary>
   <developer id="com.omidos">
     <name>Omidos</name>
   </developer>
   <description>
-    <p>FluxZip is an offline archive manager for opening, creating and extracting archives. Browse files directly, select a compression format, choose a destination and review the result.</p>
-    <p xml:lang="sv">FluxZip är en arkivhanterare för att öppna, skapa och packa upp arkiv utan internetanslutning. Bläddra bland filer, välj komprimeringsformat och destination och granska resultatet.</p>
+    <p>FluxFiles is an offline file and archive manager for opening, creating and extracting archives. Browse files directly, select a compression format, choose a destination and review the result.</p>
+    <p xml:lang="sv">FluxFiles är en fil- och arkivhanterare för att öppna, skapa och packa upp arkiv utan internetanslutning. Bläddra bland filer, välj komprimeringsformat och destination och granska resultatet.</p>
     <p>Includes ZIP and ZIP64, 7z and TAR.ZST support, light and dark themes, a built-in file browser and Swedish and English interfaces. Additional archive formats are provided by the bundled 7-Zip companion.</p>
   </description>
   <launchable type="desktop-id">com.omidos.fluxzip.desktop</launchable>

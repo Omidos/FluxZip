@@ -1,6 +1,12 @@
 //! Read-only archive tree and bounded native file previews. No files are extracted
 //! to user directories. Virtual paths cannot be used as local filesystem paths.
 
+#[cfg(target_os="linux")]
+#[path="media_snapshot.rs"]
+mod media_snapshot;
+#[cfg(target_os="linux")]
+#[path="media_preview.rs"]
+mod media_preview;
 use fluxzip_core::{ArchiveError, ArchiveFormat, CancelToken, Result};
 use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT, vfs_name, vfs_validate};
 use fluxzip_router::FluxZipRouter;
@@ -219,6 +225,24 @@ pub fn preview_bytes(name: &str, bytes: Vec<u8>) -> Result<FilePreview> {
 
 pub fn preview_file(path: &Path, cancel: &CancelToken) -> Result<FilePreview> {
     if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
+    // Before the existing generic reader opens a pathname, route approved
+    // audio types to the Linux descriptor-pinned snapshot. Other media
+    // containers/platforms stay unavailable rather than falling back.
+    let ext=path.extension().and_then(|v|v.to_str()).map(str::to_ascii_lowercase);
+    if ext.as_deref().is_some_and(|ext|matches!(ext,"wav"|"mp3"|"ogg"|"oga"|"ogv"|"opus"|"mp4"|"m4a"|"m4v"|"webm")){
+        #[cfg(target_os="linux")]
+        {
+            let ext=ext.as_deref().unwrap_or_default();
+            if !matches!(ext,"wav"|"mp3"){return Err(ArchiveError::InvalidInput("Local audio preview supports PCM WAV and MP3 only; other media containers are not enabled".into()))}
+            let data=media_snapshot::read(path,cancel)?;
+            let mut result=FilePreview{kind:"unsupported",name:path.file_name().unwrap_or_default().to_string_lossy().into_owned(),mime_type:"application/octet-stream",size_bytes:data.len() as u64,text:None,bytes:None};
+            if let Some((mime,bytes))=media_preview::preview(ext,&data){result.kind="audio";result.mime_type=mime;result.bytes=Some(bytes);}
+            if cancel.is_cancelled(){return Err(ArchiveError::Cancelled)}
+            return Ok(result);
+        }
+        #[cfg(not(target_os="linux"))]
+        return Err(ArchiveError::InvalidInput("Local audio preview is currently supported on Linux only".into()));
+    }
     let original = regular_metadata(path)?;
     if original.len() > PREVIEW_BYTE_LIMIT {
         return Err(ArchiveError::InvalidInput("Preview supports regular files up to 4 MiB".into()));
@@ -368,6 +392,27 @@ mod tests {
         png.extend_from_slice(&u32::MAX.to_be_bytes());
         png.extend_from_slice(&u32::MAX.to_be_bytes());
         assert_eq!(describe_bytes("huge.png".into(),png).kind,"unsupported");
+    }
+
+    #[cfg(target_os="linux")]
+    #[test]
+    fn local_media_preview_bounded_read_only_and_signature_checked(){
+        let temp=tempfile::tempdir().unwrap();let root=temp.path().canonicalize().unwrap();
+        let file=root.join("silent.WAV");
+        let mut wave=b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x04\0\0\0".to_vec();wave.extend([0u8;4]);fs::write(&file,&wave).unwrap();
+        let token=CancelToken::new();let preview=preview_file(&file,&token).unwrap();
+        assert_eq!(preview.kind,"audio");assert_eq!(preview.mime_type,"audio/wav");
+        assert_eq!(preview.bytes.as_deref(),Some(wave.as_slice()));assert_eq!(fs::read(&file).unwrap(),wave);
+        let stream=preview_bytes("silent.WAV",wave.clone()).unwrap();assert_eq!(stream.kind,"unsupported");assert!(stream.bytes.is_none());
+        for ext in ["mp4","m4a","m4v","ogg","oga","ogv","opus","webm"]{
+            let path=root.join(format!("not-enabled.{ext}"));
+            // No content read / path lookup for unsupported media containers.
+            let error=preview_file(&path,&token).unwrap_err();assert!(matches!(error,ArchiveError::InvalidInput(_)));
+        }
+        let fake=root.join("fake.mp3");fs::write(&fake,b"#EXTM3U\nhttps://example.invalid").unwrap();
+        let rejected=preview_file(&fake,&token).unwrap();assert_eq!(rejected.kind,"unsupported");assert!(rejected.bytes.is_none());
+        token.cancel();assert!(matches!(preview_file(&file,&token),Err(ArchiveError::Cancelled)));
+        assert_eq!(fs::read(&file).unwrap(),wave);
     }
 
     #[test]
