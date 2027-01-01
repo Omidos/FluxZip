@@ -24,6 +24,9 @@ pub enum ArchiveError {
     #[error("Destination already exists: {0}")]
     AlreadyExists(String),
 
+    #[error("Another operation is running.")]
+    Busy,
+
     #[error("Operation cancelled")]
     Cancelled,
 
@@ -57,6 +60,7 @@ impl ArchiveError {
             ArchiveError::CorruptArchive(_) => "corrupt_archive",
             ArchiveError::Unsupported(_) => "unsupported",
             ArchiveError::AlreadyExists(_) => "already_exists",
+            ArchiveError::Busy => "busy",
             ArchiveError::Cancelled => "cancelled",
             ArchiveError::BackendUnavailable(_) => "backend_unavailable",
             ArchiveError::Other(_) => "error",
