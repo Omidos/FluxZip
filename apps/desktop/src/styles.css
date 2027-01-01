@@ -2212,3 +2212,29 @@ html,body,#root {height:100%; overflow:hidden}
   border-radius: 8px;
   border: 1px solid var(--native-line, var(--border));
 }
+
+.update-sha-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.9;
+}
+.update-sha-copy {
+  appearance: none;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: inherit;
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.update-sha-copy:hover {
+  background: rgba(128, 128, 128, 0.12);
+}
+.update-verify-cmd {
+  opacity: 0.72;
+}
