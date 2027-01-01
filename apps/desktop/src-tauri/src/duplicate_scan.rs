@@ -38,7 +38,7 @@ mod linux {
     const MAX_COMPARISON:usize=4_000;
     const MAX_GROUPS:usize=2_000;
 
-    fn resolve()->ResolveFlags {
+    pub(crate) fn resolve()->ResolveFlags {
         ResolveFlags::BENEATH|ResolveFlags::NO_SYMLINKS|ResolveFlags::NO_XDEV|ResolveFlags::NO_MAGICLINKS
     }
 
@@ -48,7 +48,7 @@ mod linux {
             0xef53|0x58465342|0x9123683e|0xf2f52010|0x01021994|0x794c7630|0x858458f6))
     }
 
-    fn protected(name:&str)->bool {
+    pub(crate) fn protected(name:&str)->bool {
         let n=name.to_lowercase();
         [".ssh",".gnupg",".password-store",".mozilla",".git",".aws",".kube",".docker",
          "login data","cookies","keychain","credentials",".env"].contains(&n.as_str())
@@ -56,7 +56,7 @@ mod linux {
         || [".pem",".key",".p12",".pfx"].iter().any(|suffix|n.ends_with(suffix))
     }
 
-    fn owned(stat:&Stat,uid:u32)->bool { stat.st_uid==uid&&stat.st_mode&0o022==0 }
+    pub(crate) fn owned(stat:&Stat,uid:u32)->bool { stat.st_uid==uid&&stat.st_mode&0o022==0 }
 
     #[derive(Debug,Clone,Copy,PartialEq,Eq)]
     struct Fingerprint {
@@ -77,7 +77,8 @@ mod linux {
     impl AuthorizedRoot {
         pub(crate) fn pick(path:&Path)->Result<Self,String>{let uid=geteuid().as_raw();if uid==0{return Err("Do not run comparison elevated.".into())} open_root(path,uid)}
         pub(crate) fn display(&self)->&str{&self.display}
-        fn revalidate(&self,uid:u32)->Result<(),String>{let current=open_root(Path::new(&self.display),uid)?;let a=fs::fstat(&self.fd).map_err(|_|"Selection changed.")?;let b=fs::fstat(&current.fd).map_err(|_|"Selection changed.")?;if a.st_ino!=b.st_ino||a.st_dev!=b.st_dev{return Err("Selection changed.".into())} Ok(())}
+        pub(crate) fn fd(&self)->&OwnedFd{&self.fd}
+        pub(crate) fn revalidate(&self,uid:u32)->Result<(),String>{let current=open_root(Path::new(&self.display),uid)?;let a=fs::fstat(&self.fd).map_err(|_|"Selection changed.")?;let b=fs::fstat(&current.fd).map_err(|_|"Selection changed.")?;if a.st_ino!=b.st_ino||a.st_dev!=b.st_dev{return Err("Selection changed.".into())} Ok(())}
     }
     #[derive(Debug,Clone)]
     struct Entry { root:usize, relative:String, fp:Fingerprint }
@@ -430,4 +431,4 @@ mod linux {
 }
 
 #[cfg(target_os="linux")]
-pub(crate) use linux::{analyze_authorized, AuthorizedRoot};
+pub(crate) use linux::{analyze_authorized, AuthorizedRoot, resolve, protected, owned};

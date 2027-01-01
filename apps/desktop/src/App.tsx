@@ -1,3 +1,4 @@
+import { AdvancedSearchLauncher } from "./components/AdvancedSearchLauncher";
 import { DuplicateFinderLauncher } from "./components/DuplicateFinderLauncher";
 import { CleanDiskLauncher } from "./components/CleanDiskLauncher";
 import { Files, type FileMode } from "./components/Files";
@@ -700,6 +701,7 @@ export function App() {
             {android && <span><Icon name="folder" size={23}/></span>}
             {sv ? "Filer" : "Files"}
           </button>
+          {!android&&<AdvancedSearchLauncher sv={sv} disabled={running} os={system.os}/>}
           {!android&&<DuplicateFinderLauncher sv={sv} disabled={running} os={system.os}/>}
           {!android&&<CleanDiskLauncher sv={sv} disabled={running} os={system.os}/>}
         </nav>

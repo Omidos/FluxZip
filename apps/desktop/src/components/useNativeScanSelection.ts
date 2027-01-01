@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 /** Renderer holds only an opaque one-shot token. Native code owns consent and
  * the authoritative expiry. Local timer removes stale labels; errors fail
  * closed and require explicit reselection rather than silently retrying. */
-export function useNativeScanSelection(kind:"duplicate"|"clean_disk",onExpire:()=>void){
+export function useNativeScanSelection(kind:"duplicate"|"clean_disk"|"search",onExpire:()=>void){
   const token=useRef<string|null>(null);
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const live=useRef(false);
