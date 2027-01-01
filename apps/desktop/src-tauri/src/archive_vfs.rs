@@ -7,6 +7,14 @@ mod media_snapshot;
 #[cfg(target_os="linux")]
 #[path="media_preview.rs"]
 mod media_preview;
+#[cfg(target_os="linux")]
+#[path="archive_session.rs"]
+mod archive_session;
+#[cfg(target_os="linux")]
+pub(crate) use archive_session::{ArchiveSessions,SESSION_CHANGED};
+#[cfg(not(target_os="linux"))]
+#[derive(Default)]
+pub(crate) struct ArchiveSessions;
 use fluxzip_core::{ArchiveError, ArchiveFormat, CancelToken, Result};
 use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT, vfs_name, vfs_validate};
 use fluxzip_router::FluxZipRouter;
@@ -28,6 +36,8 @@ pub struct ArchiveVfsEntry {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveVfsIndex {
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub session:Option<String>,
     pub entries: Vec<ArchiveVfsEntry>,
     pub encrypted: bool,
     pub format: ArchiveFormat,
@@ -71,6 +81,10 @@ pub fn list_archive_vfs(router: &FluxZipRouter, archive: &Path, password: Option
     let original = regular_metadata(archive)?;
     let listing = router.list_for_vfs(archive, password, cancel)?;
     verify_same_file(archive, &original)?;
+    index_listing(listing,cancel)
+}
+
+fn index_listing(listing:fluxzip_core::ArchiveListing,cancel:&CancelToken)->Result<ArchiveVfsIndex>{
     vfs_validate(listing.entries.iter().map(|e| (e.path.as_str(), e.is_dir)))?;
     let mut nodes = BTreeMap::<String, ArchiveVfsEntry>::new();
     for entry in listing.entries {
@@ -99,7 +113,7 @@ pub fn list_archive_vfs(router: &FluxZipRouter, archive: &Path, password: Option
     }
     let mut entries: Vec<_> = nodes.into_values().collect();
     entries.sort_by(|a,b| a.parent.cmp(&b.parent).then_with(|| b.is_dir.cmp(&a.is_dir)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    Ok(ArchiveVfsIndex { entries, encrypted: listing.encrypted, format: listing.format })
+    Ok(ArchiveVfsIndex { session:None,entries, encrypted: listing.encrypted, format: listing.format })
 }
 
 #[derive(Debug, Serialize)]

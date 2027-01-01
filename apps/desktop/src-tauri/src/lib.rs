@@ -49,7 +49,7 @@ async fn share_file(app:AppHandle,path:String)->Result<(),String>{
 }
 
 use fluxzip_core::{
-    ArchiveEngine, ArchiveFormat, ArchiveListing, CancelToken, CompressionSettings, ExtractOptions,
+    ArchiveEngine, ArchiveError, ArchiveFormat, ArchiveListing, CancelToken, CompressionSettings, ExtractOptions,
     HardwareInfo, OperationSummary, OverwritePolicy, ProgressEvent, detect_hardware,
 };
 use fluxzip_router::FluxZipRouter;
@@ -446,10 +446,30 @@ fn take_startup_archive(state: State<'_, AppState>) -> Option<String> {
     state.startup_archive.lock().ok()?.take()
 }
 
+fn map_archive_session_error(error:ArchiveError)->CommandError{
+    #[cfg(target_os="linux")]
+    if matches!(&error,ArchiveError::InvalidInput(message) if message==archive_vfs::SESSION_CHANGED){
+        return CommandError{code:"archive_changed".into(),message:archive_vfs::SESSION_CHANGED.into()}
+    }
+    map_err(error)
+}
+
 #[tauri::command]
-async fn archive_vfs_index(app:AppHandle,state: State<'_, AppState>, path: String, password: Option<String>, request_id:String) -> Result<archive_vfs::ArchiveVfsIndex, CommandError> {
+fn close_archive_session(window:tauri::WebviewWindow,sessions:State<'_,archive_vfs::ArchiveSessions>,session:String)->bool{
+    #[cfg(target_os="linux")]
+    {sessions.revoke(window.label(),&session)}
+    #[cfg(not(target_os="linux"))]
+    {let _=(window,sessions,session);false}
+}
+
+#[tauri::command]
+async fn archive_vfs_index(app:AppHandle,window:tauri::WebviewWindow,sessions:State<'_,archive_vfs::ArchiveSessions>,state: State<'_, AppState>, path: String, password: Option<String>, request_id:String) -> Result<archive_vfs::ArchiveVfsIndex, CommandError> {
     let router=state.router.clone();
     let token=CancelToken::new();
+    #[cfg(target_os="linux")]
+    let ticket=sessions.begin(window.label(),&request_id,token.clone()).map_err(map_archive_session_error)?;
+    #[cfg(not(target_os="linux"))]
+    let _=(window,sessions);
     let slot=state.preview_cancel.clone();
     {
         let mut guard=slot.lock().map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?;
@@ -460,16 +480,26 @@ async fn archive_vfs_index(app:AppHandle,state: State<'_, AppState>, path: Strin
         #[cfg(target_os = "android")]
         android::validate_direct_file_path(&app,Path::new(&path))?;
         #[cfg(not(target_os = "android"))] let _=app;
-        archive_vfs::list_archive_vfs(&router,Path::new(&path),password.as_deref(),&token)
+        #[cfg(target_os="linux")]
+        {ticket.index(&router,Path::new(&path),password.as_deref(),&token)}
+        #[cfg(not(target_os="linux"))]
+        {archive_vfs::list_archive_vfs(&router,Path::new(&path),password.as_deref(),&token)}
     }).await;
     if let Ok(mut guard)=slot.lock(){if guard.as_ref().is_some_and(|(id,_)|id==&request_id){*guard=None;}}
-    result.map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?.map_err(map_err)
+    result.map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?.map_err(map_archive_session_error)
 }
 
 #[tauri::command]
-async fn quick_look(app:AppHandle,state: State<'_, AppState>, path: String, entry: Option<String>, password: Option<String>, request_id:String) -> Result<archive_vfs::FilePreview, CommandError> {
+async fn quick_look(app:AppHandle,window:tauri::WebviewWindow,sessions:State<'_,archive_vfs::ArchiveSessions>,state: State<'_, AppState>, path: String, entry: Option<String>, password: Option<String>, request_id:String,archive_session:Option<String>) -> Result<archive_vfs::FilePreview, CommandError> {
     let router=state.router.clone();
     let token=CancelToken::new();
+    #[cfg(target_os="linux")]
+    let ticket=if entry.is_some(){
+        let id=archive_session.as_deref().ok_or_else(||CommandError{code:"archive_changed".into(),message:archive_vfs::SESSION_CHANGED.into()})?;
+        Some(sessions.acquire(window.label(),id,Path::new(&path),&request_id,token.clone()).map_err(map_archive_session_error)?)
+    }else{None};
+    #[cfg(not(target_os="linux"))]
+    let _=(window,sessions,archive_session);
     let slot=state.preview_cancel.clone();
     {
         let mut guard=slot.lock().map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?;
@@ -484,12 +514,17 @@ async fn quick_look(app:AppHandle,state: State<'_, AppState>, path: String, entr
         }
         #[cfg(not(target_os = "android"))] let _=app;
         match entry {
-            Some(entry)=>archive_vfs::preview_archive_entry(&router,Path::new(&path),&entry,password.as_deref(),&token),
+            Some(entry)=>{
+                #[cfg(target_os="linux")]
+                {ticket.ok_or_else(||ArchiveError::InvalidInput(archive_vfs::SESSION_CHANGED.into()))?.preview(&router,&entry,password.as_deref(),&token)}
+                #[cfg(not(target_os="linux"))]
+                {archive_vfs::preview_archive_entry(&router,Path::new(&path),&entry,password.as_deref(),&token)}
+            },
             None=>archive_vfs::preview_file(Path::new(&path),&token),
         }
     }).await;
     if let Ok(mut guard)=slot.lock(){if guard.as_ref().is_some_and(|(id,_)|id==&request_id){*guard=None;}}
-    result.map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?.map_err(map_err)
+    result.map_err(|e|CommandError{code:"error".into(),message:e.to_string()})?.map_err(map_archive_session_error)
 }
 
 #[tauri::command]
@@ -543,6 +578,7 @@ pub fn run() {
         .manage(image_resize_commands::ImageResizeState::default())
         .manage(duplicate_commands::DuplicateScanControl::default())
         .manage(advanced_search_commands::AdvancedSearchControl::default())
+        .manage(archive_vfs::ArchiveSessions::default())
         .manage(clean_disk_commands::CleanDiskControl::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -587,6 +623,7 @@ pub fn run() {
             image_resize_commands::close_image_resize,
             pause_file_operation,
             archive_vfs_index,
+            close_archive_session,
             quick_look,
             sqlite_preview_page,
             cancel_preview,

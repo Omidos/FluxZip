@@ -4,7 +4,7 @@
 use fluxzip_core::{ArchiveError,CancelToken,Result};
 use fluxzip_core::safety::PREVIEW_BYTE_LIMIT;
 use rustix::{fd::{AsRawFd,OwnedFd},fs::{self,FileType,Mode,OFlags,Stat}};
-use std::{fs::File,io::Read,os::unix::ffi::OsStrExt,path::{Component,Path}};
+use std::{fs::File,io::Read,os::unix::ffi::OsStrExt,path::{Component,Path,PathBuf},sync::{Arc,Mutex}};
 
 fn denied()->ArchiveError{ArchiveError::InvalidInput("Choose an ordinary local media file with no links; selection must remain unchanged".into())}
 fn check(cancel:&CancelToken)->Result<()>{if cancel.is_cancelled(){Err(ArchiveError::Cancelled)}else{Ok(())}}
@@ -22,7 +22,7 @@ impl Fingerprint{
             mtime:(s.st_mtime as i64,s.st_mtime_nsec as i64),ctime:(s.st_ctime as i64,s.st_ctime_nsec as i64)})
     }
 }
-fn path_handle(path:&Path,cancel:&CancelToken)->Result<(OwnedFd,Fingerprint)>{
+fn optional_path_handle(path:&Path,cancel:&CancelToken)->Result<Option<(OwnedFd,Fingerprint)>>{
     check(cancel)?;
     let raw=path.as_os_str().as_bytes();
     if raw.len()>4096 || raw.first()!=Some(&b'/') || raw[1..].split(|b|*b==b'/').any(|p|p.is_empty()||p==b"."||p==b"..") {return Err(denied())}
@@ -40,11 +40,23 @@ fn path_handle(path:&Path,cancel:&CancelToken)->Result<(OwnedFd,Fingerprint)>{
         if !local(&dir){return Err(denied())}
     }
     let Some(Component::Normal(name))=parts.last() else{return Err(denied())};
-    let handle=fs::openat(&dir,*name,OFlags::PATH|OFlags::NOFOLLOW|OFlags::CLOEXEC,Mode::empty()).map_err(|_|denied())?;
+    let handle=match fs::openat(&dir,*name,OFlags::PATH|OFlags::NOFOLLOW|OFlags::CLOEXEC,Mode::empty()){
+        Ok(handle)=>handle,
+        Err(rustix::io::Errno::NOENT)=>return Ok(None),
+        Err(_)=>return Err(denied()),
+    };
     let st=fs::fstat(&handle).map_err(|_|denied())?;
     let identity=Fingerprint::from(&st).ok_or_else(denied)?;
     if !local(&handle){return Err(denied())}
-    Ok((handle,identity))
+    Ok(Some((handle,identity)))
+}
+fn path_handle(path:&Path,cancel:&CancelToken)->Result<(OwnedFd,Fingerprint)>{
+    optional_path_handle(path,cancel)?.ok_or_else(denied)
+}
+/// Probe a generated sibling path without following ancestor or leaf links,
+/// opening content, or reaching non-local filesystem namespaces.
+pub(super) fn exists_regular(path:&Path,cancel:&CancelToken)->Result<bool>{
+    optional_path_handle(path,cancel).map(|handle|handle.is_some())
 }
 fn unchanged(path:&Path, file:&File,pinned:&OwnedFd,identity:Fingerprint,cancel:&CancelToken)->Result<()>{
     check(cancel)?;
@@ -54,17 +66,41 @@ fn unchanged(path:&Path, file:&File,pinned:&OwnedFd,identity:Fingerprint,cancel:
     if opened!=Some(identity)||held!=Some(identity)||current!=identity{return Err(denied())}
     Ok(())
 }
+fn open_content(pinned:&OwnedFd)->Result<File>{
+    let proc_fd=fs::open("/proc/self/fd",OFlags::PATH|OFlags::DIRECTORY|OFlags::CLOEXEC,Mode::empty()).map_err(|_|denied())?;
+    if !fs::fstatfs(&proc_fd).is_ok_and(|s|s.f_type==fs::PROC_SUPER_MAGIC){return Err(denied())}
+    let descriptor=pinned.as_raw_fd().to_string();
+    let fd=fs::openat(&proc_fd,descriptor.as_str(),OFlags::RDONLY|OFlags::NONBLOCK|OFlags::CLOEXEC,Mode::empty()).map_err(|_|denied())?;
+    Ok(File::from(fd))
+}
+/// Hold the actual verified content File. Drop the redundant O_PATH fd.
+pub(super) struct PinnedFile{path:PathBuf,identity:Fingerprint,file:Arc<Mutex<File>>}
+impl PinnedFile{
+    pub(super) fn open(path:&Path,cancel:&CancelToken)->Result<Self>{
+        let (pinned,identity)=path_handle(path,cancel)?;
+        let file=open_content(&pinned)?;
+        unchanged(path,&file,&pinned,identity,cancel)?;
+        Ok(Self{path:path.to_owned(),identity,file:Arc::new(Mutex::new(file))})
+    }
+    pub(super) fn path(&self)->&Path{&self.path}
+    pub(super) fn link_count(&self)->u64{self.identity.links}
+    pub(super) fn handle(&self)->Arc<Mutex<File>>{self.file.clone()}
+    pub(super) fn verify(&self,cancel:&CancelToken)->Result<()>{
+        check(cancel)?;
+        let file=self.file.lock().map_err(|_|denied())?;
+        let opened=fs::fstat(&*file).ok().and_then(|s|Fingerprint::from(&s));
+        let (_,current)=path_handle(&self.path,cancel)?;
+        if opened!=Some(self.identity)||current!=self.identity{return Err(denied())}
+        Ok(())
+    }
+}
 pub(super) fn read(path:&Path,cancel:&CancelToken)->Result<Vec<u8>>{
     read_observed(path,cancel,||{})
 }
 fn read_observed(path:&Path,cancel:&CancelToken,mut observer:impl FnMut())->Result<Vec<u8>>{
     let (pinned,identity)=path_handle(path,cancel)?;
     if identity.len>PREVIEW_BYTE_LIMIT{return Err(ArchiveError::InvalidInput("Local audio preview supports files up to 4 MiB".into()))}
-    let proc_fd=fs::open("/proc/self/fd",OFlags::PATH|OFlags::DIRECTORY|OFlags::CLOEXEC,Mode::empty()).map_err(|_|denied())?;
-    if !fs::fstatfs(&proc_fd).is_ok_and(|s|s.f_type==fs::PROC_SUPER_MAGIC){return Err(denied())}
-    let descriptor=pinned.as_raw_fd().to_string();
-    let fd=fs::openat(&proc_fd,descriptor.as_str(),OFlags::RDONLY|OFlags::NONBLOCK|OFlags::CLOEXEC,Mode::empty()).map_err(|_|denied())?;
-    let mut file=File::from(fd);
+    let mut file=open_content(&pinned)?;
     unchanged(path,&file,&pinned,identity,cancel)?;
     let mut bytes=Vec::with_capacity(identity.len as usize);
     let mut chunk=[0u8;64*1024];

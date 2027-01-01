@@ -17,8 +17,8 @@ assert.equal(plan([row("a.txt")],{prefix:"x"}).reason,"selection");
 assert.equal(plan([row("a$.txt"),row("b$.txt")],{find:"$",replace:"$&"}).changes[0].after,"a$&.txt");
 for(const invalid of ["CON.txt","LPT1.txt","..","a/xx","a\0b","a. ","a?","x".repeat(256)])assert.equal(portableRenameLeaf(invalid),false,invalid);
 assert.equal(portableRenameLeaf("År 2027.pdf"),true);
-for(const alias of ["COM¹.txt","Com².zip","com³","LPT¹","lpt².tar.gz","lPt³.pdf","CONIN$.txt","conout$.zip","CON .txt","COM0.txt"]) assert.equal(portableRenameLeaf(alias),false,alias);
-for(const ordinary of ["COM10.txt","LPT10.txt","COM⁴.txt","CONIN$-copy.txt","CONOUT$backup.txt","COM1-study.txt"]) assert.equal(portableRenameLeaf(ordinary),true,ordinary);
+for(const alias of ["COM¹.txt","Com².zip","com³","LPT¹","lpt².tar.gz","lPt³.pdf","CONIN$.txt","conout$.zip","CON .txt","COM0.txt","conın$.txt","CONın$.zip"]) assert.equal(portableRenameLeaf(alias),false,alias);
+for(const ordinary of ["COM10.txt","LPT10.txt","COM⁴.txt","CONIN$-copy.txt","CONOUT$backup.txt","COM1-study.txt","conın$-copy.txt","CÖN.txt"]) assert.equal(portableRenameLeaf(ordinary),true,ordinary);
 assert.equal(plan([row("a.txt"),row("b.txt")],{find:"a",replace:"COM¹"}).reason,"invalid-name");
 
-console.log("37 batch rename assertions passed");
+console.log("41 batch rename assertions passed");

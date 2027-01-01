@@ -16,7 +16,7 @@ for(const k of ["window","document","navigator","localStorage","HTMLElement","HT
 win.requestAnimationFrame=cb=>setTimeout(cb,0);globalThis.requestAnimationFrame=win.requestAnimationFrame;globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 if(!win.HTMLDialogElement.prototype.showModal)win.HTMLDialogElement.prototype.showModal=function(){this.setAttribute("open","")};
 if(!win.HTMLDialogElement.prototype.close)win.HTMLDialogElement.prototype.close=function(){this.removeAttribute("open")};
-let id=0;const calls=[];const indexed=[];let deferred=null;
+let id=0;let sessionCount=0;const calls=[];const indexed=[];let deferred=null;let nativeSession=null;let forceChanged=false;
 const row=(name,parent="",encrypted=false,isDir=false)=>({name,path:parent?parent+"/"+name:name,parent,isDir,sizeBytes:isDir?0:4,encrypted});
 const first={format:"zip",encrypted:true,entries:[row("Folder","",false,true),row("alpha.txt"),row("secret.txt","",true),row("inside.txt","Folder")]};
 const second={format:"seven_zip",encrypted:false,entries:[row("new.txt")]};
@@ -25,13 +25,18 @@ window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:"main"},currentWebvie
  invoke:async(cmd,args={})=>{
    calls.push({cmd,args});
    if(cmd==="archive_vfs_index"){
-     if(args.path==="/fixture/first.zip")return first;
-     if(args.path==="/fixture/second.7z")return new Promise(resolve=>{deferred=()=>resolve(second)});
-     if(args.path==="/fixture/headers.7z"){if(args.password!=="fixture-only-pass")throw {message:"Incorrect password"};return {...second,encrypted:true,entries:[row("locked.txt","",true)]}}
-     return second;
+     const session="fixture-session-"+(++sessionCount);nativeSession=session;
+     if(args.path==="/fixture/first.zip")return {...first,session};
+     if(args.path==="/fixture/second.7z")return new Promise(resolve=>{deferred=()=>resolve({...second,session})});
+     if(args.path==="/fixture/headers.7z"){if(args.password!=="fixture-only-pass")throw {message:"Incorrect password"};return {...second,session,encrypted:true,entries:[row("locked.txt","",true)]}}
+     return {...second,session};
    }
-   if(cmd==="quick_look")return {kind:"text",name:args.entry,text:"Synthetic archive member."};
-   return null;
+   if(cmd==="close_archive_session"){if(args.session===nativeSession)nativeSession=null;return true}
+   if(cmd==="quick_look"){
+      assert.equal(args.archiveSession,nativeSession,"preview must carry exact native index session");
+      if(forceChanged){forceChanged=false;nativeSession=null;throw {code:"archive_changed",message:"Archive selection changed or expired"}}
+      return {kind:"text",name:args.entry,text:"Synthetic archive member."};
+   }return null;
  }};
 const out=path.join(temp,"bundle.mjs");
 await build({stdin:{contents:`export {ArchiveBrowser} from "./src/components/ArchiveBrowser.tsx";export {default as React} from "react";export {createRoot} from "react-dom/client";export {act} from "react";`,resolveDir:app,sourcefile:"fixture.tsx"},bundle:true,format:"esm",platform:"browser",outfile:out,loader:{".css":"empty",".svg":"empty"},plugins:[{name:"skip-pdf-assets",setup(b){b.onResolve({filter:/\?url$/},()=>({path:"asset",namespace:"empty"}));b.onLoad({filter:/.*/,namespace:"empty"},()=>({contents:'export default "";',loader:"js"}));}}],define:{"process.env.NODE_ENV":'"development"'}});
@@ -64,5 +69,13 @@ await click(document.querySelector(".archive-browser-error button"));assert.ok(f
 // An abandoned old metadata request must not repopulate the new view.
 await render("/fixture/second.7z");const late=deferred;await render("/fixture/first.zip");assert.ok(findRow("alpha.txt"));
 await act(async()=>{late();await settle()});assert.ok(findRow("alpha.txt"));assert.ok(![...document.querySelectorAll(".native-archive-row")].some(row=>row.textContent.includes("new.txt")));assert.equal(indexed.at(-1),"/fixture/first.zip");
-await act(async()=>root.unmount());
-console.log("PASS actual React archive browser: focused member activation, hidden selection cleared, encrypted member password prompt/retry, path change clears stale rows/preview/password, stale async response rejected, scoped format note.");win.close();process.exit(0);
+// Native replacement/expiry error must clear current rows, password and
+// preview rather than silently re-open the changed path.
+const invalidated=nativeSession;forceChanged=true;await focus(findRow("alpha.txt"));await key(findRow("alpha.txt"),"Enter");
+assert.ok(!document.querySelector(".native-quick-look"));assert.ok(!document.querySelector(".native-archive-row"));
+assert.ok(document.body.textContent.includes("Reindex before previewing"));
+assert.ok(calls.some(c=>c.cmd==="close_archive_session"&&c.args.session===invalidated));
+await click(document.querySelector(".archive-browser-error button"));assert.ok(findRow("alpha.txt"));assert.notEqual(nativeSession,invalidated);
+const last=nativeSession;await act(async()=>root.unmount());await settle();
+assert.ok(calls.some(c=>c.cmd==="close_archive_session"&&c.args.session===last));
+console.log("PASS actual React archive browser: focused member activation, hidden selection cleared, encrypted member password prompt/retry, path change clears stale rows/preview/password, stale async response rejected, scoped format note, native session expiry/reindex and close revocation.");win.close();process.exit(0);

@@ -5,7 +5,7 @@ import {formatBytes} from "../format";
 import {Icon} from "./Icon";
 import {QuickLook,previewRequestId} from "./QuickLook";
 type Row={name:string;path:string;isDir:boolean;entry?:ArchiveEntry;sizeBytes?:number;encrypted?:boolean};
-type VfsIndex={entries:Array<{path:string;name:string;parent:string;isDir:boolean;sizeBytes:number;modified?:string;encrypted:boolean}>,encrypted:boolean,format:string};
+type VfsIndex={entries:Array<{path:string;name:string;parent:string;isDir:boolean;sizeBytes:number;modified?:string;encrypted:boolean}>,encrypted:boolean,format:string,session?:string};
 function portable(raw:string):string|null {
  const path=raw.replaceAll("\\","/");
  const parts=path.split("/").filter(Boolean);
@@ -48,14 +48,28 @@ export function ArchiveBrowser({sv,path,onClose,onDetails,onIndexed}:{onIndexed?
  const [pending,setPending]=useState(false);
  const token=useRef(0);
  const request=useRef<string|null>(null);
+ const archiveSession=useRef<string|null>(null);
+ const expiryTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ const revokeSession=(session:string)=>void import("@tauri-apps/api/core").then(({invoke})=>invoke("close_archive_session",{session})).catch(()=>{});
+ function clearSession(){
+   if(expiryTimer.current!==null){clearTimeout(expiryTimer.current);expiryTimer.current=null}
+   const previous=archiveSession.current;archiveSession.current=null;if(previous)revokeSession(previous);
+ }
+ function invalidateSession(session:string){
+   if(archiveSession.current!==session)return;
+   clearSession();token.current++;setLoadedPath(null);setListing(null);setIndex(null);setPrefix("");setFilter("");setSelected(null);setPreview(null);setPassword("");setNotice("");setError(sv?"Arkivet ändrades eller sessionen upphörde. Läs in arkivet igen innan du förhandsvisar.":"Archive changed or session expired. Reindex before previewing.");
+ }
  async function read(pw?:string){
-  const n=++token.current;const requestId=previewRequestId();request.current=requestId;
+  clearSession();const n=++token.current;const requestId=previewRequestId();request.current=requestId;
   setAttemptPath(path);setPending(true);setError("");setNotice("");setLoadedPath(null);setListing(null);setIndex(null);setPrefix("");setFilter("");setSelected(null);setPreview(null);
-  try{if(isTauri()){const {invoke}=await import("@tauri-apps/api/core");if(token.current!==n||currentPath.current!==path)return;const data=await invoke<VfsIndex>("archive_vfs_index",{path,password:pw||null,requestId});if(token.current!==n||currentPath.current!==path)return;setIndex(data);setLoadedPath(path);onIndexed?.(path);}else{const data=await listArchive(path,pw);if(token.current!==n||currentPath.current!==path)return;setListing(data);setLoadedPath(path);}}
-  catch(e){if(token.current===n&&currentPath.current===path)setError((e as {message?:string})?.message??String(e))}
+  try{if(isTauri()){const {invoke}=await import("@tauri-apps/api/core");if(token.current!==n||currentPath.current!==path)return;const data=await invoke<VfsIndex>("archive_vfs_index",{path,password:pw||null,requestId});if(token.current!==n||currentPath.current!==path){if(data.session)revokeSession(data.session);return;}
+    archiveSession.current=data.session??null;
+    if(data.session){const id=data.session;expiryTimer.current=setTimeout(()=>invalidateSession(id),300_000)}
+    setIndex(data);setLoadedPath(path);onIndexed?.(path);}else{const data=await listArchive(path,pw);if(token.current!==n||currentPath.current!==path)return;setListing(data);setLoadedPath(path);}}
+  catch(e){if(token.current===n&&currentPath.current===path){if((e as {code?:string})?.code==="archive_changed")setPassword("");setError((e as {message?:string})?.message??String(e))}}
   finally{if(token.current===n&&currentPath.current===path)setPending(false);}
  }
- useEffect(()=>{const dialog=ref.current!;dialog.showModal();setPassword("");void read();return()=>{token.current++;dialog.close();const requestId=request.current;if(isTauri()&&requestId)void import("@tauri-apps/api/core").then(({invoke})=>invoke("cancel_preview",{requestId})).catch(()=>{});};},[path]);
+ useEffect(()=>{const dialog=ref.current!;dialog.showModal();setPassword("");void read();return()=>{token.current++;clearSession();dialog.close();const requestId=request.current;if(isTauri()&&requestId)void import("@tauri-apps/api/core").then(({invoke})=>invoke("cancel_preview",{requestId})).catch(()=>{});};},[path]);
  useEffect(()=>{if(notice&&!preview)passwordInput.current?.focus()},[notice,preview]);
  const ready=loadedPath===path;
  const encrypted=ready&&Boolean(index?.encrypted||listing?.encrypted||index?.entries.some(row=>row.encrypted)||listing?.entries.some(row=>row.encrypted));
@@ -92,6 +106,7 @@ export function ArchiveBrowser({sv,path,onClose,onDetails,onIndexed}:{onIndexed?
   {attemptPath===path&&pending&&<progress aria-label={sv?"Läser metadata":"Reading metadata"}/>}
   {attemptPath===path&&error&&<div className="archive-browser-error"><p role="alert">{error}</p><label>{sv?"Lösenord (vid behov)":"Password (if needed)"}<input ref={passwordInput} type="password" autoComplete="off" className="text-input" value={password} onChange={e=>{setPassword(e.target.value);setNotice("")}}/></label><button className="btn primary" onClick={()=>void read(password)}>{sv?"Försök igen":"Retry"}</button></div>}
   {encrypted&&!error&&<label className="archive-password">{sv?"Arkivlösenord (endast denna visning)":"Archive password (this view only)"}<input ref={passwordInput} type="password" autoComplete="off" className="text-input" value={password} onChange={e=>{setPassword(e.target.value);setNotice("")}}/></label>}
+  {ready&&isTauri()&&!index?.session&&<small className="archive-preview-cost">{sv?"Arkivets identitet kontrolleras per åtgärd på denna plattform. Läs in det igen efter filändringar.":"Archive identity is checked per operation on this platform. Reindex after file changes."}</small>}
   {ready&&(format==="seven_zip"||format==="7z"||format==="tar_zst"||format==="tar.zst")&&<small className="archive-preview-cost">{sv?"Förhandsvisning kan behöva läsa tidigare arkivdata och tar ibland längre tid. Säkerhetsgränser gäller.":"Preview may need to read preceding archive data and can take longer. Safety limits apply."}</small>}
   {notice&&ready&&<p role="status" className="archive-preview-cost">{notice}</p>}
   {ready&&(listing||index)&&<div className="native-archive-rows" tabIndex={0} aria-label={sv?"Arkivinnehåll":"Archive contents"} onKeyDown={rowsKey}>
@@ -99,6 +114,6 @@ export function ArchiveBrowser({sv,path,onClose,onDetails,onIndexed}:{onIndexed?
     {rows.map(row=><button type="button" className={`native-archive-row ${visibleSelected?.path===row.path?"selected":""}`} key={row.path} onFocus={()=>setSelected(row.path)} onClick={e=>{e.currentTarget.focus({preventScroll:true});setSelected(row.path);}} onDoubleClick={()=>activate(row)} onKeyDown={e=>rowKey(e,row)} aria-pressed={visibleSelected?.path===row.path}><Icon name={row.isDir?"folder":"file"} size={21}/><span>{row.name}</span><small>{row.isDir?"—":formatBytes(row.sizeBytes??row.entry?.uncompressed_size??0)}{row.encrypted&&" 🔒"}</small></button>)}
   </div>}
   <footer className="native-footer"><span>{rows.length} {sv?"objekt":"items"}</span>{visibleSelected&&<button className="native-footer-action" onClick={()=>activate(visibleSelected)}><Icon name={visibleSelected.isDir?"folder":"file"} size={17}/>{visibleSelected.isDir?(sv?"Öppna mapp":"Open folder"):(sv?"Förhandsvisa":"Preview")}</button>}<button className="native-footer-action" onClick={onDetails}><Icon name="archive"/>{sv?"Arkivåtgärder / packa upp":"Archive actions / extract"}</button></footer>
-  {ready&&preview&&rows.some(row=>row.path===preview.path)&&<QuickLook key={JSON.stringify([path,preview.path])} sv={sv} path={path} entry={preview.entry?.path??preview.path} name={preview.name} password={password} onClose={()=>setPreview(null)} onNavigate={direction=>{const files=rows.filter(r=>!r.isDir);const index=files.findIndex(r=>r.path===preview.path);if(files[index+direction]){const next=files[index+direction];if(next.encrypted&&!password){setPreview(null);activate(next)}else{setSelected(next.path);setPreview(next)}}}}/>}
+  {ready&&preview&&rows.some(row=>row.path===preview.path)&&<QuickLook key={JSON.stringify([path,preview.path,index?.session])} sv={sv} path={path} archiveSession={index?.session} onArchiveInvalid={invalidateSession} entry={preview.entry?.path??preview.path} name={preview.name} password={password} onClose={()=>setPreview(null)} onNavigate={direction=>{const files=rows.filter(r=>!r.isDir);const index=files.findIndex(r=>r.path===preview.path);if(files[index+direction]){const next=files[index+direction];if(next.encrypted&&!password){setPreview(null);activate(next)}else{setSelected(next.path);setPreview(next)}}}}/>}
  </dialog>;
 }

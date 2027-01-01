@@ -482,10 +482,13 @@ impl<R: Read> Read for VfsScanReader<'_, R> {
 }
 
 fn scan_tar_zst_vfs(archive: &Path, canonical: Option<&str>, cancel: &CancelToken) -> Result<(ArchiveListing, Option<Vec<u8>>)> {
+    if cancel.is_cancelled(){return Err(ArchiveError::Cancelled)}
+    scan_tar_zst_open(archive,File::open(archive)?,canonical,cancel)
+}
+pub fn scan_tar_zst_open(archive:&Path,file:File,canonical:Option<&str>,cancel:&CancelToken)->Result<(ArchiveListing,Option<Vec<u8>>)>{
     use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT, VFS_NODE_LIMIT, vfs_name, vfs_validate};
     if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
     let result = (|| {
-        let file = File::open(archive)?;
         let archive_size = file.metadata()?.len();
         let mut decoder = zstd::stream::read::Decoder::new(BufReader::new(file))?;
         decoder.window_log_max(27)?;

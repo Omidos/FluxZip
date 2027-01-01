@@ -42,7 +42,9 @@ pub fn list_zip(path: &Path) -> Result<ArchiveListing> {
 }
 
 pub fn list_zip_vfs(path: &Path, cancel: &CancelToken) -> Result<ArchiveListing> {
-    let mut reader = VolumeReader::open(path)?;
+    list_zip_vfs_reader(path,VolumeReader::open(path)?,cancel)
+}
+pub fn list_zip_vfs_reader(path:&Path,mut reader:VolumeReader,cancel:&CancelToken)->Result<ArchiveListing>{
     let parsed = parse_central_directory_bounded(&mut reader, Some(cancel))?;
     listing_from_entries(path, parsed)
 }
@@ -93,9 +95,12 @@ fn listing_from_entries(path: &Path, parsed: Vec<ParsedEntry>) -> Result<Archive
 /// Decode exactly one member in memory. Uses the same open volume reader for metadata
 /// and data, does not trust a previously cached listing, and never creates files.
 pub fn preview_zip(archive: &Path, canonical: &str, password: Option<&str>, cancel: &CancelToken) -> Result<Vec<u8>> {
+    if cancel.is_cancelled(){return Err(ArchiveError::Cancelled)}
+    preview_zip_reader(VolumeReader::open(archive)?,canonical,password,cancel)
+}
+pub fn preview_zip_reader(mut reader:VolumeReader,canonical:&str,password:Option<&str>,cancel:&CancelToken)->Result<Vec<u8>>{
     use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT, vfs_name, vfs_validate};
     if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
-    let mut reader = VolumeReader::open(archive)?;
     let archive_bytes = reader.total_len();
     let entries = parse_central_directory_bounded(&mut reader, Some(cancel))?;
     vfs_validate(entries.iter().map(|e| (e.path.as_str(), e.is_dir)))?;

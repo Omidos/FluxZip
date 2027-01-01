@@ -91,7 +91,8 @@ fn non_root(path: &Path) -> Result<()> {
 // ISO-8859-1 superscript 1, 2 and 3 are also reserved COM/LPT digits.
 #[cfg(any(windows, test))]
 fn windows_reserved_alias(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    // Match the portable UI alias guard: Unicode uppercase maps dotless i to I.
+    let stem = name.split('.').next().unwrap_or("").trim().to_uppercase();
     matches!(stem.as_str(), "CON" | "NUL" | "PRN" | "AUX" | "CONIN$" | "CONOUT$")
         || stem.strip_prefix("COM").or_else(||stem.strip_prefix("LPT"))
             .is_some_and(|digit| matches!(digit, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
@@ -1246,12 +1247,12 @@ mod tests {
     use super::*;
     #[test]
     fn windows_reserved_device_aliases_are_case_insensitive_and_extension_independent() {
-        for alias in ["COM¹.txt","Com².zip","com³","LPT¹","lpt².tar.gz","lPt³.pdf","CONIN$.txt","conout$.zip","CON .txt","COM0.txt"] {
+        for alias in ["COM¹.txt","Com².zip","com³","LPT¹","lpt².tar.gz","lPt³.pdf","CONIN$.txt","conout$.zip","CON .txt","COM0.txt","conın$.txt","CONın$.zip"] {
             assert!(windows_reserved_alias(alias),"{alias}");
             #[cfg(windows)]
             assert!(local_name(alias).is_err(),"{alias}");
         }
-        for ordinary in ["COM10.txt","LPT10.txt","COM⁴.txt","CONIN$-copy.txt","CONOUT$backup.txt","COM1-study.txt"] {
+        for ordinary in ["COM10.txt","LPT10.txt","COM⁴.txt","CONIN$-copy.txt","CONOUT$backup.txt","COM1-study.txt","conın$-copy.txt","CÖN.txt"] {
             assert!(!windows_reserved_alias(ordinary),"{ordinary}");
             #[cfg(windows)]
             assert!(local_name(ordinary).is_ok(),"{ordinary}");

@@ -1,0 +1,20 @@
+.native-quick-look .flux-presentation-shell{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden}
+.flux-presentation-shell .flux-presentation-body{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden}
+.flux-presentation-body[hidden]{display:none!important}
+.flux-present-button{white-space:nowrap;flex-shrink:0}
+.native-quick-look.flux-presenting[open]{inset:0;width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:#000;color:#fff;overflow:hidden}
+.native-quick-look.flux-presenting .flux-presentation-shell,.flux-presentation-shell:fullscreen{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;background:#000;color:#fff;overflow:hidden}
+.flux-presentation-shell:fullscreen::backdrop{background:#000}
+.flux-presenting .flux-presentation-body,.flux-presentation-shell:fullscreen .flux-presentation-body{justify-content:center;align-items:stretch}
+.native-quick-look.flux-presenting .flux-presentation-body img,.flux-presentation-shell:fullscreen .flux-presentation-body img{display:block;flex:1;width:100%;height:100%;max-width:100%;max-height:100%;min-height:0;object-fit:contain;align-self:center}
+.flux-presenting .pdf-preview,.flux-presentation-shell:fullscreen .pdf-preview{background:#000;color:#fff}
+.flux-presenting .pdf-canvas-wrap,.flux-presentation-shell:fullscreen .pdf-canvas-wrap{display:flex;align-items:center;justify-content:center;flex:1;min-height:0;overflow:hidden;padding:0}
+.flux-presenting .pdf-canvas-wrap canvas,.flux-presentation-shell:fullscreen .pdf-canvas-wrap canvas{display:block;flex:none;width:auto;height:auto;max-height:100%;max-width:100%;object-fit:contain;box-shadow:none}
+.flux-presentation-tools{display:flex;flex:0 0 auto;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:6px 12px;background:#111;color:#fff;border-top:1px solid #444}
+.flux-presentation-tools p{margin:0;font-size:12px}
+.flux-presentation-tools button,.flux-presenting .pdf-pagination button{background:#222!important;color:#fff!important;border-color:#666!important}
+.flux-presentation-tools button:focus-visible,.flux-presenting .pdf-pagination button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.flux-presentation-shell.flux-blackout{justify-content:flex-end;background:#000}
+.flux-presentation-shell.flux-blackout .flux-presentation-tools{background:#000;border-top:0;opacity:.85}
+@media (prefers-reduced-motion:reduce){.flux-presentation-shell *{transition:none!important;animation:none!important}}
+.native-quick-look .flux-presentation-body>img{max-height:100%}

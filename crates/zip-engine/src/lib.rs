@@ -11,6 +11,7 @@ use fluxzip_core::{
     OperationSummary, ProgressCallback, Result,
 };
 use std::path::{Path, PathBuf};
+use std::{fs::File,sync::{Arc,Mutex}};
 
 /// FluxZip's native multi-threaded ZIP / Zip64 engine.
 #[derive(Debug, Default, Clone)]
@@ -25,6 +26,12 @@ impl ParallelZipEngine {
     }
     pub fn preview_entry(&self, archive: &Path, canonical: &str, password: Option<&str>, cancel: &CancelToken) -> Result<Vec<u8>> {
         reader::preview_zip(archive, canonical, password, cancel)
+    }
+    pub fn list_for_vfs_pinned(&self,archive:&Path,files:Vec<Arc<Mutex<File>>>,cancel:&CancelToken)->Result<ArchiveListing>{
+        reader::list_zip_vfs_reader(archive,volumes::VolumeReader::from_pinned(files)?,cancel)
+    }
+    pub fn preview_entry_pinned(&self,files:Vec<Arc<Mutex<File>>>,canonical:&str,password:Option<&str>,cancel:&CancelToken)->Result<Vec<u8>>{
+        reader::preview_zip_reader(volumes::VolumeReader::from_pinned(files)?,canonical,password,cancel)
     }
 }
 

@@ -2,6 +2,7 @@ use fluxzip_core::{ArchiveError, OverwritePolicy, Result};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc,Mutex};
 
 /// Atomic output writer supporting both single-file output and split volumes (`.zip.001`, `.002`, ...).
 /// Writes to temporary `.fluxzip.tmp` files and renames them on `commit()`. Dropping without `commit()`
@@ -161,6 +162,7 @@ pub struct VolumeReader {
     total_len: u64,
     pos: u64,
     open_part: Option<(usize, File)>,
+    pinned: Option<Vec<Arc<Mutex<File>>>>,
 }
 
 impl VolumeReader {
@@ -185,7 +187,21 @@ impl VolumeReader {
             total_len: offset,
             pos: 0,
             open_part: None,
+            pinned: None,
         })
+    }
+
+    /// Reuse verified content handles, never reopen a pathname.
+    pub fn from_pinned(files:Vec<Arc<Mutex<File>>>) -> Result<Self> {
+        if files.is_empty() || files.len()>999 { return Err(ArchiveError::InvalidInput("Invalid pinned ZIP volumes".into())); }
+        let mut parts=Vec::with_capacity(files.len());let mut offset=0u64;
+        for file in &files {
+            let metadata=file.lock().map_err(|_|ArchiveError::Other("Archive handle lock failed".into()))?.metadata()?;
+            if !metadata.is_file(){return Err(ArchiveError::InvalidInput("Expected a regular archive handle".into()))}
+            let len=metadata.len();parts.push((PathBuf::new(),offset,len,metadata));
+            offset=offset.checked_add(len).ok_or_else(||ArchiveError::CorruptArchive("Split volume size overflow".into()))?;
+        }
+        Ok(Self{parts,total_len:offset,pos:0,open_part:None,pinned:Some(files)})
     }
 
     pub fn total_len(&self) -> u64 {
@@ -253,9 +269,14 @@ impl Read for VolumeReader {
         let avail = (*len - local_offset) as usize;
         let to_read = buf.len().min(avail);
 
-        let file = self.ensure_open(idx)?;
-        file.seek(SeekFrom::Start(local_offset))?;
-        let n = file.read(&mut buf[..to_read])?;
+        let n=if let Some(files)=&self.pinned {
+            // Shared cursor: seek and read under one lock.
+            let mut file=files[idx].lock().map_err(|_|io::Error::other("Archive handle lock failed"))?;
+            file.seek(SeekFrom::Start(local_offset))?;file.read(&mut buf[..to_read])?
+        }else{
+            let file=self.ensure_open(idx)?;
+            file.seek(SeekFrom::Start(local_offset))?;file.read(&mut buf[..to_read])?
+        };
         self.pos += n as u64;
         Ok(n)
     }

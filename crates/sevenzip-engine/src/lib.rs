@@ -66,6 +66,20 @@ impl SevenZipEngine {
         }
     }
 
+    pub fn list_for_vfs_open(&self,format:ArchiveFormat,archive:&Path,file:std::fs::File,password:Option<&str>,cancel:&CancelToken)->Result<ArchiveListing>{
+        match format{
+            ArchiveFormat::SevenZip=>native_7z::list_7z_open(archive,file,password,cancel),
+            ArchiveFormat::TarZst=>tar_zst::scan_tar_zst_open(archive,file,None,cancel).map(|(listing,_)|listing),
+            _=>Err(ArchiveError::Unsupported("Virtual filesystem supports ZIP, 7z and TAR.ZST".into())),
+        }
+    }
+    pub fn preview_entry_open(&self,format:ArchiveFormat,archive:&Path,file:std::fs::File,canonical:&str,password:Option<&str>,cancel:&CancelToken)->Result<Vec<u8>>{
+        match format{
+            ArchiveFormat::SevenZip=>native_7z::preview_7z_open(file,canonical,password,cancel),
+            ArchiveFormat::TarZst=>tar_zst::scan_tar_zst_open(archive,file,Some(canonical),cancel).map(|(_,bytes)|bytes.expect("validated preview")),
+            _=>Err(ArchiveError::Unsupported("Preview supports ZIP, 7z and TAR.ZST".into())),
+        }
+    }
     pub fn binary_path(&self) -> Option<&Path> {
         self.binary.as_deref()
     }

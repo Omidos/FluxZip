@@ -52,6 +52,23 @@ impl FluxZipRouter {
         }
     }
 
+    /// Native VFS: all actual bytes come from pinned content handles.
+    pub fn list_for_vfs_pinned(&self,archive:&Path,format:ArchiveFormat,files:&[std::sync::Arc<std::sync::Mutex<std::fs::File>>],password:Option<&str>,cancel:&CancelToken)->Result<ArchiveListing>{
+        if cancel.is_cancelled(){return Err(ArchiveError::Cancelled)}
+        let listing=if format==ArchiveFormat::Zip{
+            self.zip.list_for_vfs_pinned(archive,files.to_vec(),cancel)?
+        }else{self.sevenzip.list_for_vfs_open(format,archive,pinned_single(files)?,password,cancel)?};
+        fluxzip_core::safety::vfs_validate(listing.entries.iter().map(|e|(e.path.as_str(),e.is_dir)))?;
+        if cancel.is_cancelled(){return Err(ArchiveError::Cancelled)}
+        Ok(listing)
+    }
+    pub fn preview_entry_pinned(&self,archive:&Path,format:ArchiveFormat,files:&[std::sync::Arc<std::sync::Mutex<std::fs::File>>],canonical:&str,password:Option<&str>,cancel:&CancelToken)->Result<Vec<u8>>{
+        let name=fluxzip_core::safety::vfs_name(canonical)?;
+        if name!=canonical||name.is_empty(){return Err(ArchiveError::InvalidInput("Choose an exact virtual file path".into()))}
+        if cancel.is_cancelled(){return Err(ArchiveError::Cancelled)}
+        if format==ArchiveFormat::Zip{self.zip.preview_entry_pinned(files.to_vec(),canonical,password,cancel)}
+        else{self.sevenzip.preview_entry_open(format,archive,pinned_single(files)?,canonical,password,cancel)}
+    }
     pub fn has_sevenzip(&self) -> bool {
         self.sevenzip.binary_path().is_some()
     }
@@ -59,6 +76,14 @@ impl FluxZipRouter {
     pub fn sevenzip_path(&self) -> Option<&Path> {
         self.sevenzip.binary_path()
     }
+}
+
+// Caller serializes operations per session. Clone shares cursor; reset it.
+fn pinned_single(files:&[std::sync::Arc<std::sync::Mutex<std::fs::File>>])->Result<std::fs::File>{
+    use std::io::{Seek,SeekFrom};
+    if files.len()!=1{return Err(ArchiveError::Unsupported("Pinned 7z/TAR.ZST preview requires one archive file".into()))}
+    let mut handle=files[0].lock().map_err(|_|ArchiveError::Other("Archive handle lock failed".into()))?.try_clone()?;
+    handle.seek(SeekFrom::Start(0))?;Ok(handle)
 }
 
 impl ArchiveEngine for FluxZipRouter {

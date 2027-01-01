@@ -510,11 +510,15 @@ pub fn list_7z_native(archive: &Path, password: Option<&str>) -> Result<ArchiveL
 /// Match a native 7z member by canonical name. No external process, temporary
 /// extraction, wildcard selector, or unchecked memory allocation is involved.
 pub fn preview_7z_native(archive: &Path, canonical: &str, password: Option<&str>, cancel: &CancelToken) -> Result<Vec<u8>> {
+    if cancel.is_cancelled(){return Err(ArchiveError::Cancelled)}
+    preview_7z_open(File::open(archive)?,canonical,password,cancel)
+}
+pub fn preview_7z_open(file:File,canonical:&str,password:Option<&str>,cancel:&CancelToken)->Result<Vec<u8>>{
     use fluxzip_core::safety::{PREVIEW_BYTE_LIMIT, vfs_name, vfs_validate};
     use std::collections::HashSet;
     if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
     let has_password = password.is_some_and(|p| !p.is_empty());
-    let mut reader = ArchiveReader::new_with_memory_limit(File::open(archive)?, make_password(password), 128 * 1024)
+    let mut reader = ArchiveReader::new_with_memory_limit(file, make_password(password), 128 * 1024)
         .map_err(|e| map_sz_error(e, has_password))?;
     reader.set_thread_count(1);
     let sz = reader.archive();
@@ -595,9 +599,13 @@ fn validate_vfs_7z_entry(file: &SzArchiveEntry) -> Result<()> {
 }
 
 pub fn list_7z_vfs(archive: &Path, password: Option<&str>, cancel: &CancelToken) -> Result<ArchiveListing> {
+    if cancel.is_cancelled(){return Err(ArchiveError::Cancelled)}
+    list_7z_open(archive,File::open(archive)?,password,cancel)
+}
+pub fn list_7z_open(archive:&Path,file:File,password:Option<&str>,cancel:&CancelToken)->Result<ArchiveListing>{
     if cancel.is_cancelled() { return Err(ArchiveError::Cancelled); }
     let has_password = password.is_some_and(|p| !p.is_empty());
-    let reader = ArchiveReader::new_with_memory_limit(File::open(archive)?, make_password(password), 128 * 1024)
+    let reader = ArchiveReader::new_with_memory_limit(file, make_password(password), 128 * 1024)
         .map_err(|e| map_sz_error(e, has_password))?;
     let sz = reader.archive();
     for e in &sz.files {
