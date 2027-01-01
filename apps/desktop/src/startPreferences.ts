@@ -26,6 +26,24 @@ export function readGeometry(value:unknown):PaneGeometry {
  const r=value&&typeof value==="object"?value as Partial<PaneGeometry>:{};
  return {swapped:r.swapped===true,split:bounded(r.split,PANE_MIN,PANE_MAX,50),sidebar:typeof r.sidebar==="number"&&Number.isFinite(r.sidebar)?bounded(r.sidebar,SIDEBAR_MIN,SIDEBAR_MAX,214):null};
 }
+// A saved wide-window preference may be larger than the current viewport.
+// Derive the visible width once for CSS, keyboard and ARIA; use it on the next
+// user adjustment. Merely resizing the window does not erase the preference.
+export type FileAppearance="auto"|"windows"|"macos";
+export type DesktopAppearance="linux"|"windows"|"macos";
+export function sidebarLayout(viewportWidth:number,requested:number|null,appearance:FileAppearance,detected:DesktopAppearance){
+ const viewport=Number.isFinite(viewportWidth)?Math.max(0,viewportWidth):1200;
+ const max=Math.max(SIDEBAR_MIN,Math.min(SIDEBAR_MAX,Math.floor(viewport*0.35)));
+ const style=appearance==="auto"?detected:appearance;
+ const fallback=viewport<=850?165:style==="windows"?214:style==="macos"?190:238;
+ return {min:SIDEBAR_MIN,max,width:bounded(requested,SIDEBAR_MIN,max,Math.min(fallback,max))};
+}
+// Deliberately reserve room for icon + filename. Measure the pane itself, not
+// the outer window; the narrower side of a 25/75 split can be ~100 pixels.
+export type PaneColumns="name"|"size"|"date"|"full";
+export function paneColumns(width:number):PaneColumns{
+ return !Number.isFinite(width)||width<236?"name":width<391?"size":width<561?"date":"full";
+}
 export function paneOrder(dual:boolean,swapped:boolean):PaneId[]{return dual?(swapped?[1,0]:[0,1]):[0];}
 // Divider width is 10 CSS pixels. Pointer position represents its centre.
 export function splitAt(pointer:number,left:number,width:number,previous:number):number {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 // Optional local test harness dependency; does not add a production package.
 // Set FLUXFILES_HAPPY_DOM_MODULE to the installed package's index.js path.
@@ -95,6 +95,97 @@ await openMenu('alpha.txt');pickResult='/fixture/dest';await click(menuItem('Mov
 await openMenu('alpha.txt');await click(menuItem('Cut'));await click(document.querySelector('[aria-label="Paste"]'));dialog=document.querySelector('.native-manage-dialog');assert.ok(dialog.textContent.includes('(1/2)'));await click(button('Cancel','.native-manage-dialog button'));
 await openMenu('alpha.txt');await click(menuItem('Compress…'));assert.deepEqual(opened.at(-1),{add:['/fixture/source/alpha.txt','/fixture/source/beta.txt']});
 await act(async()=>root.unmount());
+// Independent layout regression: keyboard steps and announced width match the
+// effective CSS width, not an inaccessible desktop preference above its cap.
+const viewport=async(width)=>{await act(async()=>{win.happyDOM.setViewport({width,height:800});win.dispatchEvent(new win.Event('resize'));await settle()})};
+await viewport(850);localStorage.setItem('fluxfiles-file-layout-v1',JSON.stringify({dual:true,grid:false,activePane:0,places:[[null],['documents']],selected:[0,0]}));
+// The DOM harness has no layout engine. Feed measured pane widths through the
+// exact ResizeObserver callback; CSS tracks are tested separately below.
+const observers=new Set();globalThis.ResizeObserver=class {
+ constructor(callback){this.callback=callback;this.nodes=new Set();observers.add(this)}
+ observe(node){this.nodes.add(node)}
+ disconnect(){this.nodes.clear();observers.delete(this)}
+};
+const responsive=createRoot(rootEl);await act(async()=>{responsive.render(React.createElement(Files,props));await settle()});
+const measured=async(left,right)=>{const actual=[...document.querySelectorAll('.native-pane')];for(const [i,pane] of actual.entries())pane.getBoundingClientRect=()=>({width:i===0?left:right});await act(async()=>{for(const observer of observers)observer.callback([],observer);await settle()})};
+const columns=()=>[...document.querySelectorAll('.native-pane')].map(p=>p.getAttribute('data-pane-columns'));
+await measured(133,399);assert.deepEqual(columns(),['name','date']);
+await measured(205,615);assert.deepEqual(columns(),['name','full']);
+await measured(236,390);assert.deepEqual(columns(),['size','size']);
+await measured(391,560);assert.deepEqual(columns(),['date','date']);
+await measured(561,125);assert.deepEqual(columns(),['full','name']);
+assert.ok(document.querySelector('.native-pane .native-name[title="alpha.txt"] .file-art'));
+// Load the production stylesheet into the same DOM engine. Fresh clones avoid
+// Happy DOM's descendant computed-style cache on ancestor attribute changes.
+const productionStyle=document.createElement('style');productionStyle.textContent=readFileSync(path.join(app,'src/styles.css'),'utf8');document.head.append(productionStyle);
+const styleCases=[['name',99,'minmax(0,1fr)',[false,false,false]],['name',133,'minmax(0,1fr)',[false,false,false]],['name',205,'minmax(0,1fr)',[false,false,false]],['size',236,'minmax(0,1fr) 72px',[false,false,true]],['date',391,'minmax(0,1fr) 100px 72px',[true,false,true]],['full',561,'minmax(0,1fr) 120px 100px 100px',[true,true,true]]];
+for(const platform of ['cutefish','windows','macos'])for(const [density,width,tracks,visible] of styleCases){
+ const fixture=document.createElement('div');fixture.className=platform;
+ const shell=document.createElement('div');shell.className='native-file-browser';fixture.append(shell);
+ const content=document.createElement('div');content.className='native-content';shell.append(content);
+ const pane=document.querySelector('.native-pane[data-pane-id="0"]').cloneNode(true);pane.setAttribute('data-pane-columns',density);content.append(pane);document.body.append(fixture);
+ const expected=platform==='macos'&&density==='full'?'minmax(0,1fr) 120px 85px 100px':tracks;
+ const row=pane.querySelector('.native-name[title="alpha.txt"]').closest('.file-entry');
+ const style=(element)=>win.getComputedStyle(element);
+ assert.equal(style(pane.querySelector('.native-column-header')).gridTemplateColumns,expected);
+ assert.equal(style(row).gridTemplateColumns,expected);
+ for(const [i,col] of ['native-date','native-type-col','native-size-col'].entries()){
+  assert.equal(style(row.querySelector('.'+col)).display!=='none',visible[i]);
+  assert.equal(style(pane.querySelector('.native-column-header .'+col)).display!=='none',visible[i]);
+ }
+ const fixed=[...expected.matchAll(/(\d+)px/g)].reduce((sum,m)=>sum+Number(m[1]),0);
+ // Allow list/row gutters, borders and scrollbar before the 24px icon.
+ assert.ok(width-fixed-(density==='name'?24:56)>=44,'positive filename plus icon budget');
+ assert.ok(row.querySelector('.native-name .file-art'));
+ fixture.remove();
+}
+
+await click(document.querySelector('[aria-label="Grid"]'));assert.ok(document.querySelector('.native-pane .file-grid .native-name[title="alpha.txt"] .file-art'));assert.deepEqual(columns(),['full','name']);
+const gridShell=document.createElement('div');gridShell.className='native-file-browser';const gridContent=document.createElement('div');gridContent.className='native-content';gridShell.append(gridContent);const gridPane=document.querySelector('.native-pane[data-pane-id="0"]').cloneNode(true);gridPane.setAttribute('data-pane-columns','name');gridContent.append(gridPane);document.body.append(gridShell);
+assert.equal(win.getComputedStyle(gridPane.querySelector('.native-file-list.file-grid')).gridTemplateColumns,'repeat(auto-fill,minmax(min(125px,100%),1fr))');
+assert.equal(win.getComputedStyle(gridPane.querySelector('.file-grid .file-art')).maxWidth,'100%');gridShell.remove();productionStyle.remove();
+await click(document.querySelector('[aria-label="List"]'));assert.ok(document.querySelector('.native-pane .native-file-list:not(.file-grid) .native-name[title="alpha.txt"] .file-art'));
+const side=()=>document.querySelector('.native-layout-sidebar');
+const sideWidth=()=>document.querySelector('.native-resizable-frame').style.getPropertyValue('--flux-sidebar');
+await key(side(),'End');assert.equal(side().getAttribute('aria-valuemax'),'297');assert.equal(side().getAttribute('aria-valuenow'),'297');assert.equal(sideWidth(),'297px');
+await key(side(),'ArrowLeft');assert.equal(side().getAttribute('aria-valuenow'),'285');assert.equal(sideWidth(),'285px');
+assert.equal(JSON.parse(localStorage.getItem('fluxfiles-file-layout-v1')).geometry.sidebar,285);
+let sideCapture=null;side().setPointerCapture=id=>{sideCapture=id};side().hasPointerCapture=id=>sideCapture===id;side().releasePointerCapture=()=>{sideCapture=null};
+document.querySelector('.native-resizable-frame').getBoundingClientRect=()=>({left:0,width:850});
+const sidePointer=async(type,x)=>{await act(async()=>{side().dispatchEvent(new win.PointerEvent(type,{bubbles:true,cancelable:true,pointerId:12,clientX:x,button:0}));await settle()})};
+await sidePointer('pointerdown',290);await sidePointer('pointermove',1000);assert.equal(sideWidth(),'297px');assert.equal(side().getAttribute('aria-valuenow'),'297');await sidePointer('pointerup',1000);
+await key(side(),'ArrowLeft');assert.equal(sideWidth(),'285px');
+await viewport(641);assert.equal(side().getAttribute('aria-valuemax'),'224');assert.equal(side().getAttribute('aria-valuenow'),'224');assert.equal(sideWidth(),'224px');
+assert.equal(JSON.parse(localStorage.getItem('fluxfiles-file-layout-v1')).geometry.sidebar,285,'resize does not overwrite desktop preference');
+await viewport(1200);assert.equal(sideWidth(),'285px');await viewport(641);assert.equal(sideWidth(),'224px');
+await key(side(),'ArrowLeft');assert.equal(side().getAttribute('aria-valuenow'),'212');assert.equal(sideWidth(),'212px');
+await viewport(1200);assert.equal(side().getAttribute('aria-valuemax'),'360');assert.equal(side().getAttribute('aria-valuenow'),'212');
+await viewport(640);assert.equal(document.querySelectorAll('.native-pane').length,2,"narrow viewport preserves both logical panes");
+// The emulator does not evaluate media query layout reliably; inspect the
+// exact breakpoint CSS declarations in addition to the live width state.
+const {default:postcss}=await import(pathToFileURL(path.join(app,'node_modules/postcss/lib/postcss.mjs')).href);
+const cssTree=postcss.parse(productionStyle.textContent);let hidden=false,automatic=false,stacked=false;
+cssTree.walkAtRules('media',rule=>{if(rule.params.replace(/\s/g,'')!=='(max-width:640px)')return;rule.walkRules(r=>{r.walkDecls(d=>{if(r.selector.includes('.native-layout-sidebar')&&d.prop==='display'&&d.value==='none')hidden=true;if(r.selector.includes('.native-resizable-frame > .native-places')&&d.prop==='flex-basis'&&d.value==='auto')automatic=true;if(r.selector.includes('.native-split-content .browser-panes')&&d.prop==='flex-direction'&&d.value==='column')stacked=true;})})});
+assert.ok(hidden&&automatic&&stacked,'640px CSS hides dividers, uses natural sidebar width and stacks panes');
+await viewport(1200);assert.equal(sideWidth(),'212px');
+await act(async()=>responsive.unmount());localStorage.removeItem('fluxfiles-file-layout-v1');
+// Manual appearance changes defaults, without guessing from the platform.
+localStorage.setItem('fluxzip-file-style','macos');localStorage.setItem('fluxfiles-file-layout-v1',JSON.stringify({dual:false,grid:false,activePane:0,places:[[null],[null]],selected:[0,0]}));
+const manual=createRoot(rootEl);await act(async()=>{manual.render(React.createElement(Files,props));await settle()});
+assert.equal(side().getAttribute('aria-valuenow'),'190');assert.equal(sideWidth(),'190px');
+const stylePicker=document.querySelector('.native-style-picker select');
+await act(async()=>{stylePicker.value='windows';stylePicker.dispatchEvent(new win.Event('change',{bubbles:true}));await settle()});
+assert.equal(side().getAttribute('aria-valuenow'),'214');assert.equal(sideWidth(),'214px');
+await viewport(850);assert.equal(side().getAttribute('aria-valuenow'),'165');assert.equal(sideWidth(),'165px');
+await viewport(1200);assert.equal(sideWidth(),'214px');
+// Existing list/grid mode retains filename and glyph DOM and no duplicated rows.
+assert.ok(document.querySelector('.native-file-list:not(.file-grid) .native-name .file-art'));
+await click(document.querySelector('[aria-label="Grid"]'));
+assert.ok(document.querySelector('.native-file-list.file-grid .native-name .file-art'));
+assert.equal(document.querySelectorAll('.native-name[title="alpha.txt"]').length,1);
+await click(document.querySelector('[aria-label="List"]'));
+assert.ok(document.querySelector('.native-file-list:not(.file-grid) .native-name .file-art'));
+await act(async()=>manual.unmount());assert.equal(observers.size,0);delete globalThis.ResizeObserver;localStorage.removeItem('fluxfiles-file-layout-v1');localStorage.removeItem('fluxzip-file-style');
 // Exact F5/F6 dual-pane destination and refresh of both local views.
 localStorage.setItem('fluxfiles-file-layout-v1',JSON.stringify({dual:true,grid:false,activePane:0,places:[[null],['documents']],selected:[0,0]}));
 const dual=createRoot(rootEl);await act(async()=>{dual.render(React.createElement(Files,props));await settle()});
@@ -153,4 +244,4 @@ localStorage.removeItem('fluxfiles-file-layout-v1');
 // The compression chooser cannot trigger file-manager mutation shortcuts.
 const second=createRoot(rootEl);await act(async()=>{second.render(React.createElement(Files,{...props,mode:'compress'}));await settle()});await click(row('alpha.txt'));const el=row('alpha.txt');await key(el,'F2');await key(el,'Delete');await key(el,'c',{ctrlKey:true});await key(el,'v',{ctrlKey:true});assert.equal(document.querySelector('.native-manage-dialog'),null);assert.equal(document.querySelector('.native-batch-rename'),null);
 await act(async()=>second.unmount());
-console.log('PASS actual React context UI: focused row Enter/Space, modifier-safe fallback, native buttons, normal Tab, distinct dual panes, focus/menu keyboard routing, multi-copy/cut selection, cancellation, archive action selection, dual-pane F5/F6 and refresh, visual swap, bounded keyboard/pointer resizing, remount persistence, chooser mutation shortcuts blocked.');win.close();process.exit(0);
+console.log('PASS actual React context UI: focused row Enter/Space, modifier-safe fallback, native buttons, normal Tab, distinct dual panes, focus/menu keyboard routing, multi-copy/cut selection, cancellation, archive action selection, dual-pane F5/F6 and refresh, visual swap, bounded keyboard/pointer resizing, effective sidebar ARIA/appearance/viewport, measured per-pane List/Grid columns and CSS cascade, remount persistence, chooser mutation shortcuts blocked.');win.close();process.exit(0);
