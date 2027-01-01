@@ -1257,6 +1257,7 @@ dependencies = [
  "rayon",
  "sha1",
  "subtle",
+ "tempfile",
  "walkdir",
 ]
 
