@@ -1,3 +1,4 @@
+import "./fileActions.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { android, DEMO_INPUTS, DEMO_LISTING, getStorageAccess, isTauri, pickFolder, requestStorageAccess } from "../api";
 import { formatBytes, isArchiveExtension } from "../format";
@@ -10,6 +11,9 @@ import { BatchRenameDialog } from "./BatchRenameDialog";
 import {ManageFileDialog,type ManageAction} from "./ManageFileDialog";
 import { ChevronLeft, ChevronRight, PanelLeftClose, FolderPlus, FilePlus } from "lucide-react";
 import { ArchiveFileActionDialog,type ArchiveFileAction } from "./ArchiveFileActionDialog";
+
+import { menuSelection, quickTarget } from "./fileActions";
+import { startCompress, startExtract, cancelOperation } from "../api";
 
 export type FileMode = "browse" | "compress" | "open";
 interface Directory {
@@ -51,6 +55,17 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
   const [errors,setErrors] = useState<[string,string]>(["",""]);
   const [loading,setLoading] = useState<[boolean,boolean]>([false,false]);
   const [active,setActive] = useState<PaneId>(0);
+  const [appearance,setAppearance]=useState(()=>{
+    try {const value=localStorage.getItem("fluxzip-file-style");return value==="windows"||value==="macos"?value:"auto";}catch{return "auto";}
+  });
+  const [pinned,setPinned]=useState<string[]>(()=>{
+    try{const saved:unknown=JSON.parse(localStorage.getItem("fluxzip-pinned")??"[]");
+      if(Array.isArray(saved))return saved.filter((v):v is string=>typeof v==="string"&&v.length>0);
+    }catch{}
+    return [];
+  });
+  const [job,setJob]=useState<{target:string;percent:number}|null>(null);
+  const busy=useRef(false);
   const [dual,setDual] = useState(false);
   const linux = !android && !/Windows|Macintosh|Mac OS X/i.test(navigator.userAgent);
   const [grid,setGrid] = useState(linux);
@@ -303,11 +318,43 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     else if(mode==="compress")toggle(e.path);
     else if(isTauri())void import("@tauri-apps/plugin-opener").then(({openPath})=>openPath(e.path)).catch(err=>setAt(setErrors,pane,errorText(err)));
   };
+  const chooseDestination=async(kind:"copy"|"move",paths:string[],pane:PaneId)=>{
+    setContext(null);
+    try {
+      const destination=await pickFolder();
+      if(destination)setManage({kind,path:paths[0],paths,destination});
+    } catch(error){setAt(setErrors,pane,errorText(error));}
+  };
+  const quickArchive=async(row:InputSummary,paths:string[],pane:PaneId,extracting:boolean)=>{
+    if(busy.current)return;
+    setContext(null);
+    const dir=dirs[pane];
+    if(!dir)return;
+    const target=quickTarget(row,extracting,dir.entries);
+    if(!target){setAt(setErrors,pane,sv?"Välj målmapp i arkivdialogen.":"Choose a destination in the archive dialog.");return;}
+    busy.current=true;
+    setJob({target,percent:0});
+    const progress=({percent}:{percent:number})=>setJob({target,percent});
+    try{
+      if(extracting){
+        const {invoke}=await import("@tauri-apps/api/core");
+        const created=await invoke<string|null>("manage_file",{action:"create_folder",path:dir.path,name:target.slice(row.path.length-row.name.length),destination:null,policy:"error"});
+        if(!created)throw new Error(sv?"Kunde inte skapa målmappen.":"Could not create destination folder.");
+        await startExtract({archive:row.path,outputDir:created,include:[],threads:0,password:null,overwrite:"error"},progress);
+      }
+      else await startCompress({inputs:paths,output:target,format:"zip",level:6,threads:0,blockSize:2097152,volumeSize:null,password:null,encryptHeaders:false,overwrite:"error"},progress);
+      setSelected([]);
+      await load(dir.path,pane);
+      const other=pane===0?1:0;
+      if(dual&&dirs[other]?.path===dir.path)await load(dir.path,other);
+    }catch(error){await load(dir.path,pane);setAt(setErrors,pane,errorText(error));}
+    finally{busy.current=false;setJob(null);}
+  };
   const showEntryMenu=(e:InputSummary,pane:PaneId,x:number,y:number)=>{
     if(mode!=="browse")return;
     setActive(pane);
     if(!selected.includes(e.path))setSelected([e.path]);
-    setContextPoint({x:Math.max(4,Math.min(x,window.innerWidth-220)),y:Math.max(4,Math.min(y,window.innerHeight-300))});
+    setContextPoint({x:Math.max(4,Math.min(x,window.innerWidth-220)),y:Math.max(4,Math.min(y,window.innerHeight-440))});
     setContext(e.path);
   };
   const selectEntry=(event:React.MouseEvent,e:InputSummary,pane:PaneId)=>{
@@ -360,10 +407,16 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
               {!grid&&<><span className="native-date">{e.modified?new Date(e.modified).toLocaleDateString("sv-SE"):"—"}</span><span className="native-type-col">{e.isDir?(sv?"Mapp":"Folder"):getType(e)}</span><span className="native-size-col">{e.isDir?"—":formatBytes(e.sizeBytes)}</span></>}
             </button>
             {mode==="compress"&&<label className="native-pick-check"><input type="checkbox" checked={checked} onChange={()=>toggle(e.path)} aria-label={(sv?"Markera ":"Select ")+e.name}/></label>}
-            {mode==="browse"&&context===e.path&&<div className="native-context" role="menu" style={{left:contextPoint.x,top:contextPoint.y}} onClickCapture={event=>{if(event.button!==0){event.preventDefault();event.stopPropagation();}}}>
+            {mode==="browse"&&active===pane&&context===e.path&&<div className="native-context" role="menu" style={{left:contextPoint.x,top:contextPoint.y,maxHeight:`calc(100dvh - ${contextPoint.y+6}px)`}} onClickCapture={event=>{if(event.button!==0){event.preventDefault();event.stopPropagation();}}}>
               <button onClick={()=>{setContext(null);activateEntry(e,pane);}}>{sv?"Öppna":"Open"}</button>{!e.isDir&&!archive&&<button onClick={()=>{setContext(null);setQuickLook({row:e,pane});}}>{sv?"Förhandsvisa":"Quick Look"}</button>}
-              <button onClick={()=>add([e.path])}>{sv?"Komprimera":"Compress"}</button>
-              {archive&&<button onClick={()=> (extract??open)(e.path)}>{sv?"Packa upp":"Extract"}</button>}
+              {isTauri()&&<>
+                <button onClick={()=>void chooseDestination("copy",menuSelection(e,selectedHere),pane)}>{sv?"Kopiera till…":"Copy to…"}</button>
+                <button onClick={()=>void chooseDestination("move",menuSelection(e,selectedHere),pane)}>{sv?"Flytta till…":"Move to…"}</button>
+                <button onClick={()=>void quickArchive(e,menuSelection(e,selectedHere),pane,false)}>{sv?"Skapa ZIP här":"Create ZIP here"}</button>
+                {archive&&selectedHere.length<=1&&<button onClick={()=>void quickArchive(e,[e.path],pane,true)}>{sv?"Packa upp i egen mapp":"Extract to new folder"}</button>}
+              </>}
+              <button onClick={()=>add(menuSelection(e,selectedHere))}>{sv?"Komprimera…":"Compress…"}</button>
+              {archive&&<button onClick={()=> (extract??open)(e.path)}>{sv?"Packa upp…":"Extract…"}</button>}
               {isTauri()&&<><button onClick={()=>{setClipboard({paths:[e.path],moving:false});setContext(null);}}>{sv?"Kopiera":"Copy"}</button><button onClick={()=>{setClipboard({paths:[e.path],moving:true});setContext(null);}}>{sv?"Klipp ut":"Cut"}</button><button onClick={()=>{setContext(null);if(selectedHere.length>1)setBatch(selectedHere);else setManage({kind:"rename",path:e.path,name:e.name});}}>{selectedHere.length>1?(sv?"Byt namn på flera":"Batch rename"):(sv?"Byt namn":"Rename")}</button><button className="danger" onClick={()=>{setContext(null);setManage({kind:"delete",path:e.path});}}>{sv?"Ta bort":"Delete"}</button></>}
               <button onClick={()=>setContext(null)}>{sv?"Stäng":"Close"}</button>
             </div>}
@@ -373,9 +426,9 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
     </section>;
   };
   const tool=(name:IconName,label:string,action:()=>void,disabled=false,pressed?:boolean)=><button type="button" className="native-tool" title={label} aria-label={label} disabled={disabled} aria-pressed={pressed} onClick={action}><Icon name={name} size={19}/></button>;
-  return <dialog className={`file-dialog file-browser native-file-browser ${dual?"dual":""}`} ref={dialog} onCancel={e=>{e.preventDefault();if(batch)setBatch(null);else if(quickLook)setQuickLook(null);else if(archiveBrowser)setArchiveBrowser(null);else if(manage)setManage(null);else if(fileAction)setFileAction(null);else if(context)setContext(null);else close();}} aria-label={title}>
+  return <dialog className={`file-dialog file-browser native-file-browser style-${appearance} ${dual?"dual":""}`} ref={dialog} onCancel={e=>{e.preventDefault();if(batch)setBatch(null);else if(quickLook)setQuickLook(null);else if(archiveBrowser)setArchiveBrowser(null);else if(manage)setManage(null);else if(fileAction)setFileAction(null);else if(context)setContext(null);else close();}} aria-label={title}>
     {fileAction&&<ArchiveFileActionDialog sv={sv} action={fileAction} onClose={()=>setFileAction(null)} onDone={finishFileAction}/>}
-    {manage&&<ManageFileDialog sv={sv} action={manage} onClose={()=>setManage(null)} onDone={()=>{setManage(null);setContext(null);setSelected([]);if(clipboard?.moving)setClipboard(null);void load(activeDir?.path??null,active);}}/>}
+    {manage&&<ManageFileDialog sv={sv} action={manage} onClose={()=>setManage(null)} onDone={()=>{setManage(null);setContext(null);setSelected([]);if(clipboard?.moving&&manage.kind==="move"&&manage.paths===clipboard.paths)setClipboard(null);void load(activeDir?.path??null,active);const other=active===0?1:0;if(dual&&dirs[other]?.path)void load(dirs[other]!.path,other);}}/>}
     {batch&&<BatchRenameDialog sv={sv} rows={batch} onClose={()=>setBatch(null)} onDone={()=>{setBatch(null);setSelected([]);setContext(null);void load(activeDir?.path??null,active);}}/>}
     {archiveBrowser&&<ArchiveBrowser sv={sv} path={archiveBrowser} onClose={()=>setArchiveBrowser(null)} onDetails={()=>{const path=archiveBrowser;setArchiveBrowser(null);open(path);}}/>}
     {quickLook&&<QuickLook sv={sv} path={quickLook.row.path} name={quickLook.row.name} onClose={()=>setQuickLook(null)} onNavigate={direction=>{const files=rows(quickLook.pane).filter(e=>!e.isDir);const index=files.findIndex(e=>e.path===quickLook.row.path);const next=files[index+direction];if(next)setQuickLook({row:next,pane:quickLook.pane});}}/>}
@@ -406,10 +459,29 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, onD
         {tool("x",sv?"Stäng":"Close",close)}
       </div>
     </div>
+    {job&&<dialog className="native-job" aria-label={sv?"Arkivjobb":"Archive job"} ref={node=>{if(node&&!node.open)node.showModal();}} onCancel={event=>{event.preventDefault();event.stopPropagation();}}>
+      <strong>{job.target}</strong><progress value={job.percent} max={100}/>
+      <button onClick={()=>void cancelOperation()}>{sv?"Avbryt":"Cancel"}</button>
+    </dialog>}
     <div className="desktop-browser-frame native-frame">
       <nav className="desktop-places native-places" aria-label={sv?"Snabbåtkomst":"Quick access"}>
         <small className="places-label">{sv?"Snabbåtkomst":"Favorites"}</small>
         {shortcuts.map(([id,label])=><button key={id} className="native-place" aria-current={placePaths[id]&&activeDir?.path===placePaths[id]?"location":undefined} onClick={()=>{setSelected([]);void load(id,active);}}><Icon name={id==="downloads"?"download":id==="home"?"home":id==="pictures"?"fileImage":id==="documents"?"fileText":id==="music"?"fileAudio":id==="videos"?"fileVideo":"folder"} size={19}/><span>{label}</span></button>)}
+        {pinned.map(path=><button key={path} title={path} className="native-place" aria-current={activeDir?.path===path?"location":undefined} onClick={()=>{setSelected([]);void load(path,active);}}><Icon name="folder" size={19}/><span>{path.split(/[\\/]/).filter(Boolean).pop()||path}</span></button>)}
+        {isTauri()&&activeDir?.access&&activeDir.path&&<button className="native-place" onClick={()=>{
+          const path=activeDir.path;
+          const next=pinned.includes(path)?pinned.filter(p=>p!==path):[...pinned,path];
+          try{localStorage.setItem("fluxzip-pinned",JSON.stringify(next));setPinned(next);}catch(error){setAt(setErrors,active,errorText(error));}
+        }}>{pinned.includes(activeDir.path)?(sv?"Lossa mapp":"Unpin folder"):(sv?"Fäst mapp":"Pin folder")}</button>}
+        <label className="native-style-picker">{sv?"Utseende":"Appearance"}
+          <select value={appearance} onChange={event=>{
+            const value=event.target.value;setAppearance(value);
+            try{localStorage.setItem("fluxzip-file-style",value);}catch{}
+          }}>
+            <option value="auto">{sv?"Automatiskt":"Automatic"}</option>
+            <option value="windows">Windows</option><option value="macos">macOS</option>
+          </select>
+        </label>
         <small className="places-label">{sv?"Enheter":"Devices"}</small>
         {volumes.map(v=><button className="native-place" key={v.path} onClick={()=>void load(v.path,active)} aria-current={activeDir?.path===v.path?"location":undefined}><Icon name="drive" size={19}/><span>{v.name}</span></button>)}
         <button className="native-place" onClick={()=>void openSystemLocation()}><Icon name="drive" size={19}/>{sv?"Annan plats":"Other location"}</button>
