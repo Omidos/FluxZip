@@ -94,6 +94,7 @@ impl JobRegistry {
         }
     }
 
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub fn is_idle(&self) -> bool { self.lock().jobs.is_empty() }
 }
 
