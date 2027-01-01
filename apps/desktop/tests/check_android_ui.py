@@ -58,6 +58,10 @@ try:
     view.page().profile().setHttpUserAgent("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/123.0.0.0 Mobile Safari/537.36")
     view.page().scripts().insert(mock);view.show();view.setUrl(QUrl("http://127.0.0.1:4179/?lang=sv&theme=dark"));wait(1200)
     assert js(view,"document.querySelector('.android')!==null")
+    assert js(view,"!!document.querySelector('.mobile-file-browser[open]')")
+    assert not js(view,"calls.some(x=>x.cmd==='request_storage_access')"), "No automatic permission prompt on startup"
+    assert js(view,"!!document.querySelector('.mobile-file-browser button[aria-label=\"Stäng\"]')")
+    js(view,"document.querySelector('.mobile-file-browser button[aria-label=\"Stäng\"]').click()");wait(250)
     click(view,"Skapa arkiv")
     assert js(view,"document.body.textContent.includes('Tillåt åtkomst till alla filer')")
     click(view,"Öppna behörighetsinställning")

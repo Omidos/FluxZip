@@ -1142,6 +1142,7 @@ dependencies = [
  "chrono",
  "fluxzip-core",
  "fluxzip-router",
+ "getrandom 0.4.4",
  "image",
  "rusqlite",
  "serde",

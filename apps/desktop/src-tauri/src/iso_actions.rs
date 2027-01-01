@@ -82,6 +82,9 @@ mod tests {
     }
 }
 
-pub async fn handle(path:String,action:String)->Result<(),String>{
-    tauri::async_runtime::spawn_blocking(move||run(path,action)).await.map_err(|e|e.to_string())?
+pub async fn handle(path:String,action:String,reservation:Option<crate::jobs_dispatch::LegacyReservation>)->Result<(),String>{
+    tauri::async_runtime::spawn_blocking(move||{
+        let _reservation=reservation;
+        run(path,action)
+    }).await.map_err(|e|e.to_string())?
 }

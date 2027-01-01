@@ -4,6 +4,8 @@ import type { SystemInfo } from "../types";
 import { Icon } from "./Icon";
 import { ReferenceBenchmarks } from "./Comparison";
 import { android, isTauri } from "../api";
+import type { StartPreference } from "../startPreferences";
+import { StartPreferenceSelect } from "./StartPreferenceSelect";
 
 interface StartViewProps {
   t: Messages;
@@ -13,6 +15,8 @@ interface StartViewProps {
   onOpen: () => void;
   onBrowse?: () => void;
   sv?: boolean;
+  startPreference?:StartPreference;
+  onStartPreferenceChange?:(value:StartPreference)=>void;
   onPreviewArchive: () => void;
   onPreviewCompress: () => void;
   onPreviewOperation: () => void;
@@ -26,6 +30,7 @@ export function StartView({
   onOpen,
   onBrowse,
   sv,
+  startPreference,onStartPreferenceChange,
   onPreviewArchive,
   onPreviewCompress,
   onPreviewOperation,
@@ -39,6 +44,7 @@ export function StartView({
       <button className="md-home-row" onClick={onOpen}><span className="md-list-icon"><Icon name="download" size={24}/></span><span className="md-list-copy"><strong>{t.openArchive}</strong><small>{sv?"Visa innehåll och packa upp":"View contents and extract"}</small></span><Icon name="chevronRight" size={22}/></button>
       <button className="md-home-row" onClick={onBrowse}><span className="md-list-icon"><Icon name="folder" size={24}/></span><span className="md-list-copy"><strong>{sv?"Mina filer":"My files"}</strong><small>{sv?"Bläddra i lagringen":"Browse device storage"}</small></span><Icon name="chevronRight" size={22}/></button>
     </div>
+    {startPreference&&onStartPreferenceChange&&<StartPreferenceSelect sv={!!sv} value={startPreference} onChange={onStartPreferenceChange}/>}
     <p className="md-home-note"><Icon name="shield" size={18}/>{sv?"Offline. Filerna lämnar inte din enhet.":"Offline. Your files stay on your device."}</p>
   </section>;
 
@@ -78,6 +84,7 @@ export function StartView({
       </div>
 
       <div className="start-footer">
+        {startPreference&&onStartPreferenceChange&&<StartPreferenceSelect sv={!!sv} value={startPreference} onChange={onStartPreferenceChange}/>}
         <div className="status-pills">
           <span className="pill">
             <Icon name="cpu" size={14} />

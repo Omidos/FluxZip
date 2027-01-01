@@ -42,7 +42,7 @@ try:
     time.sleep(.5)
     for w,h,theme in [(360,640,'light'),(393,851,'light'),(412,915,'dark')]:
         view=QWebEngineView();view.resize(w,h);view.page().profile().setHttpUserAgent('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/123.0.0.0 Mobile Safari/537.36');view.page().scripts().insert(mock);view.show();view.setUrl(QUrl(f'http://127.0.0.1:4181/?lang=sv&theme={theme}'));wait(900)
-        textclick(view,'Mina filer','.md-home button')
+        # Native default is now the existing permission-aware Files view.
         assert js(view,"!!document.querySelector('.mobile-file-browser[open]')")
         metrics=json.loads(js(view,"""JSON.stringify((()=>{const l=document.querySelector('.mobile-files').getBoundingClientRect();const rows=[...document.querySelectorAll('.mobile-file-row')];const n=rows.find(e=>e.textContent.includes('backup-2026-12-27')).querySelector('.mobile-file-name');return {width:innerWidth,height:innerHeight,listHeight:l.height,visibleRows:rows.filter(r=>r.getBoundingClientRect().bottom<=l.bottom+1).length,nameHeight:n.getBoundingClientRect().height,lineHeight:parseFloat(getComputedStyle(n).lineHeight),horizontalOverflow:document.querySelector('.mobile-files').scrollWidth>document.querySelector('.mobile-files').clientWidth,buttonWidth:document.querySelector('.mobile-row-more').getBoundingClientRect().width}})())"""))
         # The redesign reserves the Material 64dp top bar, 48dp breadcrumb and

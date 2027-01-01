@@ -29,3 +29,5 @@
 .mobile-file-crumb .quick-access-dropdown {width:min(380px,calc(100vw - 30px));max-height:65dvh;left:0}
 .mobile-file-crumb .quick-access-toggle span {display:none}
 .mobile-file-crumb .quick-access-toggle {min-height:48px;min-width:48px;justify-content:center}
+
+.flux-start-preference{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:13px;font-weight:600}.flux-start-preference select{max-width:100%;padding:7px;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit}.md-home .flux-start-preference,.md-settings-body .flux-start-preference,.mobile-file-menu .flux-start-preference{padding:10px 16px}.start-footer .flux-start-preference{max-width:220px}.native-places .flux-start-preference{padding:8px}

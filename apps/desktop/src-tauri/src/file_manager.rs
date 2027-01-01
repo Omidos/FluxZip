@@ -1,5 +1,7 @@
 //! Direct filesystem operations. No archive member name is accepted as a local path.
 use crate::archive_files::{leaf, metadata, ordinary, unique_name};
+use crate::jobs::{Access, JobError, JobLease, JobRegistry, JobSnapshot, Resource};
+use std::sync::Arc;
 use fluxzip_core::{ArchiveError, CancelToken, Result};
 use std::{
     collections::BTreeMap,
@@ -218,12 +220,26 @@ pub type FileProgress<'a> = &'a (dyn Fn(u64, u64) + Send + Sync);
 struct Progress<'a> {
     cancel: &'a CancelToken,
     callback: Option<FileProgress<'a>>,
+    job: Option<&'a JobLease>,
     done: u64,
     total: u64,
 }
 
 impl Progress<'_> {
-    fn check(&self) -> Result<()> { check_cancel(self.cancel) }
+    fn check(&self) -> Result<()> {
+        if let Some(job) = self.job { job.checkpoint(self.done).map_err(job_archive_error)?; }
+        check_cancel(self.cancel)
+    }
+    fn begin_verification(&self) -> Result<()> {
+        self.check()?;
+        if let Some(job) = self.job { job.begin_verification().map_err(job_archive_error)?; }
+        Ok(())
+    }
+    fn begin_publish(&self) -> Result<()> {
+        self.check()?;
+        if let Some(job) = self.job { job.begin_commit().map_err(job_archive_error)?; }
+        Ok(())
+    }
     fn advance(&mut self, n: u64) {
         self.done = self.done.saturating_add(n);
         if let Some(callback) = self.callback { callback(self.done, self.total); }
@@ -283,12 +299,24 @@ fn copy_to_file(src: &Path, target: &mut fs::File, progress: &mut Progress<'_>) 
 
 fn stage_file(src: &Path, parent: &Path, progress: &mut Progress<'_>) -> Result<NamedTempFile> {
     let mut temp = NamedTempFile::new_in(parent)?;
-    copy_to_file(src, temp.as_file_mut(), progress)?;
+    if let Err(error) = copy_to_file(src, temp.as_file_mut(), progress) {
+        if progress.job.is_some() {
+            return Err(cleanup_file(temp, error));
+        }
+        return Err(error);
+    }
     Ok(temp)
 }
 
 fn publish_file(temp: NamedTempFile, dest: &Path, replace: bool) -> Result<()> {
+    publish_file_bound(temp, dest, replace, None)
+}
+
+/// For job-aware replacements, bind the original agreed target fingerprint
+/// across staging, the last preflight check, and the actual quarantine move.
+fn publish_file_bound(temp: NamedTempFile, dest: &Path, replace: bool, expected: Option<&ReplacementExpectation>) -> Result<()> {
     safe_ancestors(dest)?;
+    if let Some(expected) = expected { expected.check(dest)?; }
     if replace {
         if let Some(m) = metadata(dest)? {
             if !ordinary(&m) || is_link(&m) {
@@ -298,6 +326,7 @@ fn publish_file(temp: NamedTempFile, dest: &Path, replace: bool) -> Result<()> {
             // private recovery slot. If publication fails or the name was
             // changed by another process, restore/retain the original safely.
             let before = checked(dest)?;
+            if let Some(expected) = expected { expected.check_meta(Some(&before))?; }
             let held = quarantine(dest, ".fluxzip-replace-")?;
             let payload = held.join("payload");
             if let Err(e) = ensure_not_changed(&payload, &before) {
@@ -311,6 +340,7 @@ fn publish_file(temp: NamedTempFile, dest: &Path, replace: bool) -> Result<()> {
             }
             return remove_quarantined(held, false);
         }
+        if let Some(expected) = expected { expected.check_meta(None)?; }
     }
     // Even an explicitly requested replace must not clobber a previously absent
     // entry created by a concurrent operation.
@@ -362,6 +392,7 @@ fn copy_directory_mode(src: &Path, target: &Path) -> Result<()> {
 fn stage_tree(src: &Path, parent: &Path, expected: &TreeSnapshot, progress: &mut Progress<'_>) -> Result<TempDir> {
     let staging = tempfile::Builder::new().prefix(".fluxzip-copy-").tempdir_in(parent)?;
     let payload = staging.path().join("payload");
+    let result = (|| -> Result<()> {
     fs::create_dir(&payload)?;
     #[cfg(unix)]
     copy_directory_mode(src, &payload)?;
@@ -384,6 +415,12 @@ fn stage_tree(src: &Path, parent: &Path, expected: &TreeSnapshot, progress: &mut
         }
     }
     verify_snapshot(src, expected, progress.cancel)?;
+    Ok(())
+    })();
+    if let Err(error) = result {
+        if progress.job.is_some() { return Err(cleanup_tree(staging, error)); }
+        return Err(error);
+    }
     Ok(staging)
 }
 
@@ -491,6 +528,21 @@ pub fn transfer_with_progress(
     cancel: &CancelToken,
     callback: Option<FileProgress<'_>>,
 ) -> Result<Option<PathBuf>> {
+    transfer_inner(src, parent, new_name, moving, policy, cancel, callback, None, None)
+}
+
+fn transfer_inner(
+    src: &Path,
+    parent: &Path,
+    new_name: Option<&str>,
+    moving: bool,
+    policy: &str,
+    cancel: &CancelToken,
+    callback: Option<FileProgress<'_>>,
+    job: Option<&JobLease>,
+    replacement: Option<&ReplacementExpectation>,
+) -> Result<Option<PathBuf>> {
+    if moving && job.is_some() { return Err(invalid("Job-aware move is not wired")); }
     check_cancel(cancel)?;
     if !matches!(policy, "error" | "skip" | "keep_both" | "replace") {
         return Err(invalid("Unknown conflict policy"));
@@ -515,6 +567,7 @@ pub fn transfer_with_progress(
         return Err(ArchiveError::AlreadyExists(target.display().to_string()));
     }
     let existing = metadata(&target)?;
+    if let Some(expected) = replacement { expected.check_meta(existing.as_ref())?; }
     let replace = if existing.is_some() {
         match policy {
             "skip" => return Ok(None),
@@ -532,7 +585,7 @@ pub fn transfer_with_progress(
     // or reparse-point trees. Atomic rename then preserves all data and metadata.
     let tree = if m.is_dir() { Some(snapshot(&source, cancel)?) } else { None };
     let total = tree.as_ref().map(|t| t.values().fold(0u64, |sum, s| sum.saturating_add(s.size))).unwrap_or(m.len());
-    let mut progress = Progress { cancel, callback, done: 0, total };
+    let mut progress = Progress { cancel, callback, job, done: 0, total };
     if let Some(cb) = callback { cb(0, total); }
     progress.check()?;
 
@@ -550,18 +603,261 @@ pub fn transfer_with_progress(
             move_tree_cross_device(&source, &target, &expected, &mut progress)?;
         } else {
             let staging = stage_tree(&source, &target_dir, &expected, &mut progress)?;
-            progress.check()?;
+            if job.is_some() {
+                let verify = (|| -> Result<()> {
+                    progress.begin_verification()?;
+                    for (rel, stamp) in &expected {
+                        if !stamp.directory {
+                            verify_staged_bytes(&source.join(rel), &staging.path().join("payload").join(rel), &progress)?;
+                        }
+                    }
+                    verify_snapshot(&source, &expected, cancel)?;
+                    progress.begin_publish()
+                })();
+                if let Err(error) = verify { return Err(cleanup_tree(staging, error)); }
+            } else {
+                progress.check()?;
+            }
             publish_tree(&staging, &target)?;
         }
     } else if moving {
         move_file_staged(&source, &target, replace, &m, &mut progress)?;
     } else {
         let staging = stage_file(&source, &target_dir, &mut progress)?;
-        progress.check()?;
-        publish_file(staging, &target, replace)?;
+        if job.is_some() {
+            let verify = (|| -> Result<()> {
+                progress.begin_verification()?;
+                verify_staged_bytes(&source, staging.path(), &progress)?;
+                ensure_not_changed(&source, &m)?;
+                if let Some(expected) = replacement { expected.check(&target)?; }
+                progress.begin_publish()
+            })();
+            if let Err(error) = verify { return Err(cleanup_file(staging, error)); }
+        } else {
+            progress.check()?;
+        }
+        if job.is_some() {
+            publish_file_bound(staging, &target, replace, replacement)?;
+        } else {
+            publish_file(staging, &target, replace)?;
+        }
     }
     progress.complete();
     Ok(Some(target))
+}
+
+
+#[derive(Clone, Debug)]
+enum ReplacementExpectation {
+    Absent,
+    Existing(Fingerprint),
+}
+impl ReplacementExpectation {
+    fn capture(path: &Path) -> Result<Self> {
+        Ok(match metadata(path)? {
+            Some(m) => Self::Existing(fingerprint(&m)),
+            None => Self::Absent,
+        })
+    }
+    fn check(&self, path: &Path) -> Result<()> {
+        self.check_meta(metadata(path)?.as_ref())
+    }
+    fn check_meta(&self, current: Option<&fs::Metadata>) -> Result<()> {
+        let matches = match (self, current) {
+            (Self::Absent, None) => true,
+            (Self::Existing(expected), Some(m)) => ordinary(m) && !is_link(m) && &fingerprint(m) == expected,
+            _ => false,
+        };
+        if !matches { return Err(invalid("Replacement target changed; reconfirm before retrying")); }
+        Ok(())
+    }
+}
+
+fn job_archive_error(error: JobError) -> ArchiveError {
+    match error {
+        JobError::Cancelled => ArchiveError::Cancelled,
+        other => ArchiveError::Other(format!("File job: {other}")),
+    }
+}
+
+fn cleanup_file(temp: NamedTempFile, error: ArchiveError) -> ArchiveError {
+    let path = temp.path().to_path_buf();
+    match temp.close() {
+        Ok(()) => error,
+        Err(cleanup) => ArchiveError::Other(format!("{error}; staging cleanup failed at {}: {cleanup}", path.display())),
+    }
+}
+
+fn cleanup_tree(temp: TempDir, error: ArchiveError) -> ArchiveError {
+    let path = temp.path().to_path_buf();
+    match temp.close() {
+        Ok(()) => error,
+        Err(cleanup) => ArchiveError::Other(format!("{error}; staging cleanup failed at {}: {cleanup}", path.display())),
+    }
+}
+
+/// Byte-by-byte verification uses bounded buffers and remains cancellable.
+/// Existing size/metadata checks are independently retained.
+fn verify_staged_bytes(source: &Path, staged: &Path, progress: &Progress<'_>) -> Result<()> {
+    let before = checked(source)?;
+    let staged_before = checked(staged)?;
+    if !ordinary(&before) || !ordinary(&staged_before) || before.len() != staged_before.len() {
+        return Err(invalid("Staged copy size mismatch"));
+    }
+    let mut a = fs::File::open(source)?;
+    let mut b = fs::File::open(staged)?;
+    if !same_file(&before, &a.metadata()?) || !same_file(&staged_before, &b.metadata()?) {
+        return Err(invalid("Verification inputs changed before reading"));
+    }
+    let mut ab = vec![0u8; 256 * 1024];
+    let mut bb = vec![0u8; 256 * 1024];
+    loop {
+        progress.check()?;
+        let n = a.read(&mut ab)?;
+        if n == 0 { break; }
+        b.read_exact(&mut bb[..n])?;
+        if ab[..n] != bb[..n] { return Err(invalid("Staged copy verification mismatch")); }
+    }
+    if b.read(&mut bb[..1])? != 0 { return Err(invalid("Staged copy has extra bytes")); }
+    if !same_file(&before, &a.metadata()?) || !same_file(&staged_before, &b.metadata()?) {
+        return Err(invalid("Verification inputs changed during reading"));
+    }
+    ensure_not_changed(source, &before)?;
+    ensure_not_changed(staged, &staged_before)?;
+    Ok(())
+}
+
+#[derive(Debug)]
+pub(crate) enum CopyJobError {
+    Job(JobError),
+    File(ArchiveError),
+}
+impl From<JobError> for CopyJobError {
+    fn from(error: JobError) -> Self { Self::Job(error) }
+}
+impl From<ArchiveError> for CopyJobError {
+    fn from(error: ArchiveError) -> Self { Self::File(error) }
+}
+
+/// Immutable private request binds resource claims to the eventual worker.
+/// Dispatcher owns this request, not the webview. Revalidate permission and
+/// path authority before register and run in the actual native command adapter.
+pub(crate) struct LocalCopyJob {
+    registry: Arc<JobRegistry>,
+    id: String,
+    source: PathBuf,
+    parent: PathBuf,
+    new_name: Option<String>,
+    policy: String,
+    source_stamp: Fingerprint,
+    #[cfg(windows)]
+    windows_identities: std::sync::Mutex<Option<(WindowsRenameIdentity, WindowsRenameIdentity)>>,
+    claims: Vec<Resource>,
+    replacement: Option<ReplacementExpectation>,
+}
+
+impl LocalCopyJob {
+    pub(crate) fn register(
+        registry: Arc<JobRegistry>, source: PathBuf, parent: PathBuf,
+        new_name: Option<String>, policy: String,
+    ) -> std::result::Result<Self, CopyJobError> {
+        let source_meta = checked(&source)?;
+        let source_stamp = fingerprint(&source_meta);
+        non_root(&source)?;
+        let parent = valid_dir(&parent)?;
+        // Windows global locking does not detect external path substitutions.
+        // Keep stable native-selected source and destination object identities.
+        #[cfg(windows)]
+        let (windows_source, _) = windows_identity(&source, &source_meta)?;
+        #[cfg(windows)]
+        let (windows_parent, _) = windows_identity(&parent, &checked(&parent)?)?;
+        let name = local_name(new_name.as_deref().or_else(|| source.file_name().and_then(|n| n.to_str()))
+            .ok_or_else(|| invalid("Choose a non-root UTF-8 path"))?)?;
+        let replacement = if policy == "replace" {
+            Some(ReplacementExpectation::capture(&parent.join(name))?)
+        } else { None };
+        if !matches!(policy.as_str(), "error" | "skip" | "keep_both" | "replace") {
+            return Err(invalid("Unknown conflict policy").into());
+        }
+        let claims = Self::claims(&source, &parent)?;
+        // Until all directories have been preflighted and the outcome is known
+        // (including skip), total is unknown; normal callbacks still receive
+        // the computed total, and snapshots show monotonic logical bytes.
+        let id = registry.register(claims.clone(), None)?.id;
+        Ok(Self { registry, id, source, parent, new_name, policy, source_stamp,
+            #[cfg(windows)] windows_identities: std::sync::Mutex::new(Some((windows_source, windows_parent))),
+            claims, replacement })
+    }
+
+    fn claims(source: &Path, parent: &Path) -> Result<Vec<Resource>> {
+        Ok(vec![Resource::local(source, Access::Read)?,
+                Resource::local(parent, Access::Write)?])
+    }
+
+    pub(crate) fn snapshot(&self) -> std::result::Result<JobSnapshot, JobError> {
+        self.registry.snapshot(&self.id)
+    }
+
+    pub(crate) fn id(&self) -> &str { &self.id }
+
+    pub(crate) fn release_terminal_handles(&self) {
+        #[cfg(windows)]
+        if self.snapshot().is_ok_and(|s| matches!(s.phase, crate::jobs::Phase::Done | crate::jobs::Phase::Failed | crate::jobs::Phase::Cancelled)) {
+            // Terminal is reached only after worker cleanup and commit. There
+            // can be no future start, so retaining file handles serves no
+            // purpose and would unnecessarily hold Windows resources.
+            if let Ok(mut identities)=self.windows_identities.lock() { identities.take(); }
+        }
+    }
+
+    /// Busy means still queued; retry later. The same request cannot execute
+    /// twice. Worker acquires exclusively before touching data.
+    pub(crate) fn run(&self, callback: Option<FileProgress<'_>>)
+        -> std::result::Result<Option<PathBuf>, CopyJobError>
+    {
+        let lease = self.registry.try_start(&self.id)?;
+        let result = (|| -> Result<Option<PathBuf>> {
+            let current_source=checked(&self.source)?;
+            if fingerprint(&current_source) != self.source_stamp ||
+                Self::claims(&self.source, &self.parent)? != self.claims {
+                return Err(invalid("Queued source or destination changed; create a new job"));
+            }
+            let parent=valid_dir(&self.parent)?;
+            #[cfg(windows)]
+            {
+                let (source_identity, _) = windows_identity(&self.source, &current_source)?;
+                let (parent_identity, _) = windows_identity(&parent, &checked(&parent)?)?;
+                let identities=self.windows_identities.lock().map_err(|_|invalid("Native identity lock unavailable"))?;
+                let (selected_source,selected_parent)=identities.as_ref().ok_or_else(||invalid("Native selection expired"))?;
+                if source_identity.id!=selected_source.id || parent_identity.id!=selected_parent.id {
+                    return Err(invalid("Selected source or destination identity changed; reconfirm"));
+                }
+            }
+            #[cfg(not(windows))]
+            let _=parent;
+            let result = transfer_inner(&self.source, &self.parent, self.new_name.as_deref(), false,
+                &self.policy, lease.token(), callback, Some(&lease), self.replacement.as_ref())?;
+            if result.is_none() {
+                // A policy=skip outcome publishes no data. Commit only the
+                // no-op result (None distinguishes skip from copied output).
+                lease.begin_verification().map_err(job_archive_error)?;
+                lease.begin_commit().map_err(job_archive_error)?;
+            }
+            Ok(result)
+        })();
+        match result {
+            Ok(path) => { lease.finish_success()?; Ok(path) }
+            Err(ArchiveError::Cancelled) => {
+                // Job-aware staging functions explicitly close on cancellation.
+                lease.finish_cancelled()?;
+                Err(ArchiveError::Cancelled.into())
+            }
+            Err(error) => {
+                lease.finish_failed()?;
+                Err(error.into())
+            }
+        }
+    }
 }
 
 /// Without affirmative recursive-delete confirmation, refuse nonempty folders.
@@ -1071,12 +1367,12 @@ mod tests {
         fs::create_dir(&dest).unwrap();
         let token = CancelToken::new();
         let expected = snapshot(&source, &token).unwrap();
-        let mut progress = Progress { cancel: &token, total:5, done:0, callback: None };
+        let mut progress = Progress { cancel: &token, total:5, done:0, callback: None, job: None };
         assert!(move_tree_cross_device(&source, &dest, &expected, &mut progress).is_err());
         assert_eq!(fs::read(source.join("x")).unwrap(), b"hello");
         assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
         fs::remove_dir(&dest).unwrap();
-        let mut progress = Progress { cancel: &token, total:5, done:0, callback: None };
+        let mut progress = Progress { cancel: &token, total:5, done:0, callback: None, job: None };
         move_tree_cross_device(&source, &dest, &expected, &mut progress).unwrap();
         assert!(!source.exists());
         assert_eq!(fs::read(dest.join("x")).unwrap(), b"hello");
@@ -1221,5 +1517,188 @@ mod tests {
         assert!(a.is_dir());
         assert_eq!(fs::read(b.join("private")).unwrap(), b"untouched");
         assert!(!b.join("bad").exists());
+    }
+}
+
+#[cfg(test)]
+mod copy_job_tests {
+    use super::*;
+    use crate::jobs::Phase;
+    use std::time::{Duration, Instant};
+
+    fn new_job(reg: &Arc<JobRegistry>, src: &Path, dst: &Path, policy: &str) -> LocalCopyJob {
+        LocalCopyJob::register(reg.clone(), src.to_path_buf(), dst.to_path_buf(), None, policy.into()).unwrap()
+    }
+
+    #[test]
+    fn actual_copy_tree_and_skip_preserve_originals() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let source = sandbox.path().join("source");
+        let target = sandbox.path().join("target");
+        fs::create_dir(&source).unwrap();
+        fs::create_dir(&target).unwrap();
+        fs::create_dir(source.join("nested")).unwrap();
+        fs::write(source.join("nested/é.txt"), b"verified bytes").unwrap();
+        fs::write(source.join("empty"), b"").unwrap();
+        let reg = Arc::new(JobRegistry::default());
+        let job = new_job(&reg, &source, &target, "error");
+        let dest = job.run(None).unwrap().unwrap();
+        assert_eq!(job.snapshot().unwrap().phase, Phase::Done);
+        assert_eq!(fs::read(dest.join("nested/é.txt")).unwrap(), b"verified bytes");
+        assert_eq!(fs::read(source.join("nested/é.txt")).unwrap(), b"verified bytes");
+        assert_eq!(fs::read(dest.join("empty")).unwrap(), b"");
+        assert_eq!(job.snapshot().unwrap().bytes, 14);
+        assert!(matches!(job.run(None), Err(CopyJobError::Job(JobError::InvalidPhase))));
+        let skip = new_job(&reg, &source, &target, "skip");
+        assert!(skip.run(None).unwrap().is_none());
+        assert_eq!(skip.snapshot().unwrap().phase, Phase::Done);
+    }
+
+    #[test]
+    fn stale_queued_source_rejected_and_destination_untouched() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let source = sandbox.path().join("file");
+        let target = sandbox.path().join("target");
+        fs::write(&source, b"old").unwrap();
+        fs::create_dir(&target).unwrap();
+        let reg = Arc::new(JobRegistry::default());
+        let job = new_job(&reg, &source, &target, "error");
+        fs::write(&source, b"changed while queued").unwrap();
+        assert!(matches!(job.run(None), Err(CopyJobError::File(_))));
+        assert_eq!(job.snapshot().unwrap().phase, Phase::Failed);
+        assert!(!target.join("file").exists());
+    }
+
+
+    #[test]
+    fn queued_destination_directory_replacement_cannot_redirect_copy() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let source = sandbox.path().join("file");
+        let target = sandbox.path().join("target");
+        let previous = sandbox.path().join("previous-destination");
+        fs::write(&source,b"private fixture").unwrap();
+        fs::create_dir(&target).unwrap();
+        let reg=Arc::new(JobRegistry::default());
+        let job=new_job(&reg,&source,&target,"error");
+        fs::rename(&target,&previous).unwrap();
+        fs::create_dir(&target).unwrap();
+        assert!(job.run(None).is_err());
+        assert_eq!(job.snapshot().unwrap().phase,Phase::Failed);
+        assert!(fs::read_dir(&target).unwrap().next().is_none());
+        assert!(fs::read_dir(&previous).unwrap().next().is_none());
+        assert_eq!(fs::read(source).unwrap(),b"private fixture");
+    }
+
+    #[test]
+    fn replacement_target_changed_during_staging_is_never_overwritten() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let source = sandbox.path().join("file");
+        let target = sandbox.path().join("target");
+        fs::create_dir(&target).unwrap();
+        let intended = target.join("file");
+        let data = vec![0x33; 512 * 1024];
+        fs::write(&source, &data).unwrap();
+        fs::write(&intended, b"old explicitly selected file").unwrap();
+        let reg = Arc::new(JobRegistry::default());
+        let job = new_job(&reg, &source, &target, "replace");
+        let changed = std::sync::atomic::AtomicBool::new(false);
+        let cb = |done: u64, _: u64| {
+            if done >= 256*1024 && !changed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                // Simulate another process replacing the selected target after
+                // preflight but before the copy's actual publication.
+                fs::remove_file(&intended).unwrap();
+                fs::write(&intended, b"new unconfirmed data").unwrap();
+            }
+        };
+        assert!(matches!(job.run(Some(&cb)), Err(CopyJobError::File(ArchiveError::InvalidInput(_)))));
+        assert_eq!(job.snapshot().unwrap().phase, Phase::Failed);
+        assert_eq!(fs::read(&intended).unwrap(), b"new unconfirmed data");
+        assert_eq!(fs::read(&source).unwrap(), data);
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn replacement_binding_survives_queue_and_unchanged_target_can_be_replaced() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let source = sandbox.path().join("file");
+        let target = sandbox.path().join("target");
+        fs::create_dir(&target).unwrap();
+        let intended = target.join("file");
+        fs::write(&source, b"source").unwrap();
+        let reg = Arc::new(JobRegistry::default());
+        let queued = new_job(&reg, &source, &target, "replace");
+        fs::write(&intended, b"created while queued").unwrap();
+        assert!(matches!(queued.run(None), Err(CopyJobError::File(ArchiveError::InvalidInput(_)))));
+        assert_eq!(fs::read(&intended).unwrap(), b"created while queued");
+        let reconfirmed = new_job(&reg, &source, &target, "replace");
+        assert_eq!(reconfirmed.run(None).unwrap(), Some(intended.clone()));
+        assert_eq!(fs::read(intended).unwrap(), b"source");
+        assert_eq!(fs::read(source).unwrap(), b"source");
+    }
+
+    #[test]
+    fn verification_rejects_same_length_wrong_bytes() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let source = sandbox.path().join("source");
+        let stage = sandbox.path().join("stage");
+        fs::write(&source, b"source").unwrap();
+        fs::write(&stage, b"staged").unwrap();
+        let token = CancelToken::new();
+        let progress = Progress { cancel: &token, callback: None, job: None, done: 6, total: 6 };
+        assert!(matches!(verify_staged_bytes(&source, &stage, &progress), Err(ArchiveError::InvalidInput(_))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn actual_copy_pauses_conflicting_copy_waits_and_disjoint_copy_finishes() {
+        use std::{sync::mpsc, thread};
+        let sandbox = tempfile::tempdir().unwrap();
+        let src_a = sandbox.path().join("source-a");
+        let src_b = sandbox.path().join("source-b");
+        let dst_a = sandbox.path().join("dest-a");
+        let dst_b = sandbox.path().join("dest-b");
+        fs::create_dir(&dst_a).unwrap();
+        fs::create_dir(&dst_b).unwrap();
+        // > one existing 256 KiB chunk; pause after first staging write.
+        let original = vec![0xA5; 1024 * 1024];
+        fs::write(&src_a, &original).unwrap();
+        fs::write(&src_b, b"parallel copy").unwrap();
+        let reg = Arc::new(JobRegistry::default());
+        let a = new_job(&reg, &src_a, &dst_a, "error");
+        let conflict = new_job(&reg, &src_b, &dst_a, "error");
+        let b = new_job(&reg, &src_b, &dst_b, "error");
+        let id = a.id().to_owned();
+        let worker_id = id.clone();
+        let worker_reg = reg.clone();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            let callback = |done: u64, _: u64| {
+                if done == 256 * 1024 {
+                    worker_reg.pause(&worker_id, true).unwrap();
+                    ready_tx.send(()).unwrap();
+                }
+            };
+            assert!(matches!(a.run(Some(&callback)), Err(CopyJobError::File(ArchiveError::Cancelled))));
+            a.snapshot().unwrap()
+        });
+        ready_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        let deadline = Instant::now()+Duration::from_secs(3);
+        while reg.snapshot(&id).unwrap().phase != Phase::Paused {
+            assert!(Instant::now()<deadline, "copy worker didn't acknowledge pause");
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(matches!(conflict.run(None), Err(CopyJobError::Job(JobError::Busy))));
+        assert_eq!(conflict.snapshot().unwrap().phase, Phase::Queued);
+        assert!(!dst_a.join("source-a").exists());
+        let copied = b.run(None).unwrap().unwrap();
+        assert_eq!(fs::read(copied).unwrap(), b"parallel copy");
+        assert_eq!(b.snapshot().unwrap().phase, Phase::Done);
+        reg.cancel(&id).unwrap();
+        assert_eq!(handle.join().unwrap().phase, Phase::Cancelled);
+        assert_eq!(fs::read(&src_a).unwrap(), original);
+        assert!(!dst_a.join("source-a").exists());
+        assert!(fs::read_dir(&dst_a).unwrap().next().is_none(), "temporary copy not removed");
+        let later = conflict.run(None).unwrap().unwrap();
+        assert_eq!(fs::read(later).unwrap(), b"parallel copy");
     }
 }
