@@ -10,6 +10,10 @@ description = "FluxZip — Fast parallel ZIP/Zip64 & 7-Zip archive manager"
 [features]
 # CI/private opt-in only; requires source-built embedded worker bytes.
 pdf-page-worker = []
+# Private opt-in review only; default product has no download IPC.
+download-review = ["dep:reqwest", "dep:tokio"]
+# Private HTTPS NAS review only; relies on existing opt-in download queue.
+webdav-review = ["download-review", "dep:percent-encoding", "dep:roxmltree"]
 
 [lib]
 name = "fluxzip_desktop_lib"
@@ -56,3 +60,9 @@ libc = "=0.2.192"
 rustix = { version = "=1.1.7", features = ["fs", "process", "std"] }
 sha2 = "=0.11.3"
 fluxzip-zip-engine = { path = "../../../crates/zip-engine" }
+# Optional reviewed transport; reuse existing Linux SHA2/rustix dependencies.
+reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "rustls"], optional = true }
+tokio = { version = "=1.55.1", default-features = false, features = ["net"], optional = true }
+
+percent-encoding = { version = "=2.3.2", optional = true }
+roxmltree = { version = "=0.21.1", optional = true }

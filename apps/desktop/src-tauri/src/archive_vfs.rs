@@ -23,7 +23,7 @@ mod media_preview;
 #[path="archive_session.rs"]
 mod archive_session;
 #[cfg(target_os="linux")]
-pub(crate) use archive_session::{ArchiveSessions,SESSION_CHANGED};
+pub(crate) use archive_session::{ArchiveSessions,SESSION_CHANGED,SelectedIso,IsoPreview};
 #[cfg(not(target_os="linux"))]
 #[derive(Default)]
 pub(crate) struct ArchiveSessions;

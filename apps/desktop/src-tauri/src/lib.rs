@@ -5,6 +5,8 @@ mod android;
 mod android_export_plan_fixture;
 #[cfg(not(target_os = "android"))]
 mod desktop_paths;
+#[cfg(not(target_os = "android"))]
+mod desktop_browse;
 mod archive_files;
 mod duplicate_scan;
 mod advanced_search;
@@ -21,9 +23,18 @@ mod quick_locations;
 mod file_manager;
 mod archive_vfs;
 mod disk_image_commands;
+mod iso_view_commands;
 mod jobs;
 mod jobs_dispatch;
 mod jobs_ipc;
+#[cfg(all(target_os = "linux", feature = "download-review"))]
+mod download_engine;
+#[cfg(all(target_os = "linux", feature = "download-review"))]
+mod download_jobs_ipc;
+#[cfg(all(target_os="linux",feature="webdav-review"))]
+mod webdav_engine;
+#[cfg(all(target_os="linux",feature="webdav-review"))]
+mod webdav_jobs_ipc;
 #[cfg(target_os="linux")]
 mod fluxprotect;
 mod fluxprotect_commands;
@@ -96,6 +107,8 @@ struct SystemInfo {
     has_sevenzip: bool,
     sevenzip_path: Option<String>,
     os: String,
+    download_review_available: bool,
+    webdav_review_available: bool,
     hardware: HardwareInfo,
 }
 
@@ -171,6 +184,8 @@ fn get_system_info(state: State<'_, AppState>) -> SystemInfo {
             .sevenzip_path()
             .map(|p| p.to_string_lossy().to_string()),
         os: std::env::consts::OS.to_string(),
+        download_review_available: cfg!(all(target_os = "linux", feature = "download-review")),
+        webdav_review_available: cfg!(all(target_os="linux",feature="webdav-review")),
         hardware,
     }
 }
@@ -593,12 +608,15 @@ pub fn run() {
         app.manage(AppState { router, jobs: jobs_dispatch::JobDispatch::default(), active_cancel: Arc::new(Mutex::new(None)),preview_cancel: Arc::new(Mutex::new(None)),startup_archive: Mutex::new(startup_archive()),file_paused: Arc::new(AtomicBool::new(false)) });
         Ok(())
     });
+    #[cfg(all(target_os="linux",feature="webdav-review"))]
+    let builder=builder.manage(webdav_jobs_ipc::WebDavState::default());
     builder
         .manage(image_resize_commands::ImageResizeState::default())
         .manage(image_pdf_commands::ImagePdfState::default())
         .manage(duplicate_commands::DuplicateScanControl::default())
         .manage(advanced_search_commands::AdvancedSearchControl::default())
         .manage(archive_vfs::ArchiveSessions::default())
+        .manage(iso_view_commands::IsoViewControl::default())
         .manage(clean_disk_commands::CleanDiskControl::default())
         .manage(fluxprotect_commands::FluxProtectControl::default())
         .manage(pdf_page_commands::PdfPageControl::default())
@@ -638,7 +656,6 @@ pub fn run() {
             clean_disk_commands::scan_clean_disk,
             clean_disk_commands::cancel_clean_disk_scan,
             clean_web_commands::clean_web_detect,
-            list_file_locations,
             list_quick_locations,
             share_file,
             iso_action,
@@ -655,6 +672,10 @@ pub fn run() {
             pause_file_operation,
             archive_vfs_index,
             close_archive_session,
+            iso_view_commands::open_selected_iso,
+            iso_view_commands::preview_selected_iso,
+            iso_view_commands::cancel_selected_iso,
+            iso_view_commands::close_selected_iso,
             quick_look,
             sqlite_preview_page,
             cancel_preview,
@@ -671,10 +692,29 @@ pub fn run() {
             cancel_operation,
             jobs_ipc::pick_copy_job,
             jobs_ipc::run_copy_job,
+            jobs_ipc::list_copy_jobs,
             jobs_ipc::snapshot_copy_job,
             jobs_ipc::pause_copy_job,
             jobs_ipc::cancel_copy_job,
             jobs_ipc::forget_copy_job,
+            #[cfg(all(target_os = "linux", feature = "download-review"))]
+            download_jobs_ipc::pick_download_job,
+            #[cfg(all(target_os = "linux", feature = "download-review"))]
+            download_jobs_ipc::run_download_job,
+            #[cfg(all(target_os = "linux", feature = "download-review"))]
+            download_jobs_ipc::list_download_jobs,
+            #[cfg(all(target_os = "linux", feature = "download-review"))]
+            download_jobs_ipc::snapshot_download_job,
+            #[cfg(all(target_os = "linux", feature = "download-review"))]
+            download_jobs_ipc::cancel_download_job,
+            #[cfg(all(target_os = "linux", feature = "download-review"))]
+            download_jobs_ipc::forget_download_job,
+            #[cfg(all(target_os="linux",feature="webdav-review"))]
+            webdav_jobs_ipc::list_webdav_endpoint,
+            #[cfg(all(target_os="linux",feature="webdav-review"))]
+            webdav_jobs_ipc::pick_webdav_job,
+            #[cfg(all(target_os="linux",feature="webdav-review"))]
+            webdav_jobs_ipc::close_webdav_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running FluxZip desktop application");
@@ -795,33 +835,6 @@ async fn manage_file(app: AppHandle, state: State<'_,AppState>, action: String, 
     result.map_err(|e|CommandError{code:"error".into(), message:e.to_string()})?
 }
 
-#[derive(Serialize)]
-struct FileLocation {path:String,name:String}
-
-#[tauri::command]
-async fn list_file_locations()->Result<Vec<FileLocation>,String>{
-    tauri::async_runtime::spawn_blocking(||{
-        let mut paths:Vec<PathBuf>=Vec::new();
-        #[cfg(target_os = "linux")]
-        if let Ok(data)=fs::read_to_string("/proc/self/mountinfo"){
-            for line in data.lines(){
-                if let Some(raw)=line.split_whitespace().nth(4){
-                    let path=PathBuf::from(raw.replace("\\040"," ").replace("\\011","\t").replace("\\134","\\"));
-                    if path.starts_with("/media")||path.starts_with("/run/media")||path.starts_with("/mnt"){
-                        if path.is_dir(){paths.push(path);}
-                    }
-                }
-            }
-        }
-        #[cfg(target_os = "macos")]
-        if let Ok(entries)=fs::read_dir("/Volumes"){for e in entries.flatten(){if e.path().is_dir(){paths.push(e.path());}}}
-        #[cfg(target_os = "windows")]
-        for drive in b'C'..=b'Z' {let p=PathBuf::from(format!("{}:\\",drive as char));if p.is_dir(){paths.push(p);}}
-        paths.sort();paths.dedup();
-        paths.into_iter().map(|p|FileLocation{name:p.file_name().map(|n|n.to_string_lossy().into_owned()).unwrap_or_else(||p.to_string_lossy().into_owned()),path:p.to_string_lossy().into_owned()}).collect::<Vec<_>>()
-    }).await.map_err(|e|e.to_string())
-}
-
 #[tauri::command]
 async fn list_quick_locations(app: AppHandle) -> Result<Vec<quick_locations::QuickLocation>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -844,7 +857,6 @@ async fn browse_files(app: AppHandle, path: Option<String>) -> Result<Directory,
         #[cfg(not(target_os = "android"))]
         {
             use tauri::Manager;
-            let error = |e: std::io::Error| e.to_string();
             let (root, downloads, api) = {
                 use tauri::Manager;
                 let home = app.path().home_dir().map_err(|e| e.to_string())?;
@@ -866,37 +878,18 @@ async fn browse_files(app: AppHandle, path: Option<String>) -> Result<Directory,
                 Some("music") => app.path().audio_dir().map_err(|e| e.to_string())?,
                 Some("videos") => app.path().video_dir().map_err(|e| e.to_string())?,
                 Some(p) => PathBuf::from(p),
-            }
-            .canonicalize()
-            .map_err(error)?;
-
-            let mut entries = vec![];
-            for item in fs::read_dir(&dir).map_err(error)? {
-                let Ok(entry) = item else { continue; };
-                let Ok(kind) = entry.file_type() else {
-                    continue;
-                };
-                if !kind.is_file() && !kind.is_dir() {
-                    continue;
-                }
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let size = if kind.is_file() {
-                    entry.metadata().map(|m| m.len()).unwrap_or(0)
-                } else {
-                    0
-                };
-                entries.push(InputSummary {
-                    path: entry.path().to_string_lossy().into_owned(),
-                    name,
-                    is_dir: kind.is_dir(),
-                    size_bytes: size,
-                    file_count: 0,
-                    modified: modified_at(&entry.path()),
-                    child_count: if kind.is_dir() && entries.len() < 128 { children_count(&entry.path()) } else { None },
-                });
-            }
-            entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
-            let parent = dir.parent().map(Path::to_owned);
+            };
+            // Read only the chosen ordinary directory. Do not interrogate all
+            // drives or recursively count children of the selected folder.
+            let listing=desktop_browse::read_directory(&dir).map_err(|e|e.to_string())?;
+            let entries=listing.entries.into_iter().map(|entry|InputSummary {
+                path:entry.path, name:entry.name, is_dir:entry.is_dir,
+                size_bytes:entry.size, file_count:0,
+                modified:entry.modified.map(|time|chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339()),
+                child_count:None,
+            }).collect();
+            let dir=listing.directory;
+            let parent=dir.parent().map(Path::to_owned);
             Ok(Directory {
                 path: dir,
                 parent,
@@ -958,7 +951,8 @@ fn open_destination(app: AppHandle, path: String, is_archive: bool) -> Result<()
     }
 }
 
-// Bounded immediate child count; unreadable or very large folders are unknown.
+// Android mobile list uses a bounded immediate child count; desktop does not.
+#[cfg(target_os = "android")]
 fn children_count(path: &Path) -> Option<u64> {
     let mut count = 0u64;
     for child in fs::read_dir(path).ok()? {

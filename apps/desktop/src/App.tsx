@@ -623,7 +623,7 @@ export function App() {
           <ReferenceBenchmarks sv={sv}/>
         </div>
       </dialog>}
-      {files && <Files key={files} sv={sv} mode={files} startPreference={preview?undefined:preferredStart} onStartPreferenceChange={changeStartPreference} fullFormats={fullFormats} initialPath={browserPath} initialSelected={files==="compress"?(android?selectionSources.map(x=>x.source):inputs.map(x=>x.path)):[]} onDirectoryChange={p=>{if(files==="compress")lastCompressionPath.current=p;}} close={() => setFiles(null)}
+      {files && <Files key={files} sv={sv} mode={files} downloadReviewAvailable={system.os==="linux"&&system.downloadReviewAvailable===true} webdavReviewAvailable={system.os==="linux"&&system.webdavReviewAvailable===true} startPreference={preview?undefined:preferredStart} onStartPreferenceChange={changeStartPreference} fullFormats={fullFormats} initialPath={browserPath} initialSelected={files==="compress"?(android?selectionSources.map(x=>x.source):inputs.map(x=>x.path)):[]} onDirectoryChange={p=>{if(files==="compress")lastCompressionPath.current=p;}} close={() => setFiles(null)}
         open={path => { setFiles(null); select(() => handleOpenArchive(path)); }}
         extract={path => { setFiles(null); select(() => handleOpenArchive(path,undefined,true)); }}
         add={paths => { setFiles(null); select(() => addInputs(paths,files)); }}

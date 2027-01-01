@@ -7,6 +7,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 
+#[cfg(all(target_os = "linux", feature = "download-review"))]
+#[path = "download_dispatch.rs"]
+mod download_dispatch;
+#[cfg(all(target_os = "linux", feature = "download-review"))]
+pub(crate) use download_dispatch::{DownloadDispatchError, DownloadReceipt};
+
 // Leave one registry slot for legacy operations.
 const MAX_VISIBLE_COPY_JOBS: usize = 255;
 
@@ -27,6 +33,8 @@ impl From<CopyJobError> for DispatchError {
 pub(crate) struct JobDispatch {
     registry: Arc<JobRegistry>,
     owned: Arc<Mutex<BTreeMap<String, OwnedCopy>>>,
+    #[cfg(all(target_os = "linux", feature = "download-review"))]
+    download_owned: Arc<Mutex<BTreeMap<String, Arc<download_dispatch::OwnedDownload>>>>,
     selection_busy: Arc<AtomicBool>,
 }
 
@@ -51,10 +59,17 @@ impl JobDispatch {
             .map_err(|_| DispatchError::Registry(JobError::Busy))?;
         // A provisional picker must not consume the last (legacy) slot.
         // Selection is serialized; visible count cannot increase concurrently.
-        match self.owned.lock() {
-            Ok(map) if map.len() < MAX_VISIBLE_COPY_JOBS => {},
+        let visible=(|| -> Result<usize,DispatchError> {
+            let copies=self.owned.lock().map_err(|_|DispatchError::Unavailable)?.len();
+            #[cfg(all(target_os = "linux", feature = "download-review"))]
+            { let downloads=self.download_owned.lock().map_err(|_|DispatchError::Unavailable)?.len(); Ok(copies+downloads) }
+            #[cfg(not(all(target_os = "linux", feature = "download-review")))]
+            { Ok(copies) }
+        })();
+        match visible {
+            Ok(count) if count < MAX_VISIBLE_COPY_JOBS => {},
             Ok(_) => { self.selection_busy.store(false,Ordering::Release); return Err(JobError::Capacity.into()); },
-            Err(_) => { self.selection_busy.store(false,Ordering::Release); return Err(DispatchError::Unavailable); }
+            Err(e) => { self.selection_busy.store(false,Ordering::Release); return Err(e); }
         }
         let mut nonce=[0u8;16];
         if getrandom::fill(&mut nonce).is_err() {
@@ -103,6 +118,10 @@ impl JobDispatch {
         let mut map=self.owned.lock().map_err(|_| DispatchError::Unavailable)?;
         if map.len() >= MAX_VISIBLE_COPY_JOBS { return Err(JobError::Capacity.into()); }
         if map.contains_key(&capability) { return Err(DispatchError::Unavailable); }
+        #[cfg(all(target_os = "linux", feature = "download-review"))]
+        if self.download_owned.lock().map_err(|_|DispatchError::Unavailable)?.contains_key(&capability) {
+            return Err(DispatchError::Unavailable);
+        }
         map.insert(capability, OwnedCopy { owner: selection.owner.clone(), copy });
         prepared.copy.take();
         Ok(snapshot)
@@ -116,6 +135,17 @@ impl JobDispatch {
         // including a worker unwind, while preserving terminal snapshot history.
         let _release=TerminalHandles(copy.clone());
         copy.run(callback).map_err(Into::into)
+    }
+
+    /// Rehydrate the same trusted owner after a webview reload. Only opaque
+    /// public snapshots; no private paths, internal IDs, or legacy leases.
+    /// A list is read-only and never starts, cancels, or consumes any job.
+    pub(crate) fn list_copies(&self, owner: &str) -> Result<Vec<JobSnapshot>, DispatchError> {
+        if owner != "main" { return Err(DispatchError::Unavailable); }
+        let map = self.owned.lock().map_err(|_| DispatchError::Unavailable)?;
+        map.iter().filter(|(_, entry)| entry.owner == owner)
+            .map(|(cap, entry)| Ok(public_snapshot(entry.copy.snapshot()?, cap)))
+            .collect()
     }
 
     pub(crate) fn snapshot(&self, owner: &str, id: &str) -> Result<JobSnapshot, DispatchError> {
@@ -280,6 +310,32 @@ mod tests {
         let selection=dispatch.begin_selection("main")?;
         let prepared=dispatch.prepare_selected_copy(&selection,source,destination)?;
         dispatch.confirm_selected_copy(&selection,prepared)
+    }
+
+    #[test]
+    fn owner_reload_list_hides_provisional_and_legacy_jobs_and_recovers_terminal() {
+        let sandbox=tempfile::tempdir().unwrap();
+        let src=sandbox.path().join("private-source-name");
+        let dst=sandbox.path().join("private-destination");
+        fs::write(&src,b"fixture").unwrap();fs::create_dir(&dst).unwrap();
+        let dispatch=JobDispatch::default();
+        assert!(dispatch.list_copies("other").is_err());
+        let selection=dispatch.begin_selection("main").unwrap();
+        let prepared=dispatch.prepare_selected_copy(&selection,src.clone(),dst.clone()).unwrap();
+        assert!(dispatch.list_copies("main").unwrap().is_empty());
+        let legacy=dispatch.reserve_legacy().unwrap();
+        assert!(dispatch.list_copies("main").unwrap().is_empty());drop(legacy);
+        let request=dispatch.confirm_selected_copy(&selection,prepared).unwrap();drop(selection);
+        let reloaded=dispatch.clone();let restored=reloaded.list_copies("main").unwrap();
+        assert_eq!(restored.len(),1);assert_eq!(restored[0].id,request.id);assert_eq!(restored[0].phase,Phase::Queued);
+        assert!(!serde_json::to_string(&restored).unwrap().contains("private-"));
+        assert!(fs::read_dir(&dst).unwrap().next().is_none());
+        assert!(reloaded.run_copy("other",&request.id,None).is_err());
+        reloaded.run_copy("main",&request.id,None).unwrap();
+        assert_eq!(fs::read(dst.join("private-source-name")).unwrap(),b"fixture");
+        assert_eq!(reloaded.list_copies("main").unwrap()[0].phase,Phase::Done);
+        reloaded.forget_terminal("main",&request.id).unwrap();
+        assert!(dispatch.list_copies("main").unwrap().is_empty());
     }
 
     #[test]

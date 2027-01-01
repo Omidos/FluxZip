@@ -117,6 +117,12 @@ pub async fn run_copy_job(window: WebviewWindow, state: State<'_, AppState>,
 }
 
 #[tauri::command]
+pub fn list_copy_jobs(window:WebviewWindow,state:State<'_,AppState>)->Result<Vec<JobSnapshot>,CommandError>{
+    let owner=trusted_owner(&window)?;
+    state.jobs.list_copies(&owner).map_err(dispatch_error)
+}
+
+#[tauri::command]
 pub fn snapshot_copy_job(window: WebviewWindow, state: State<'_, AppState>, id: String)
     -> Result<JobSnapshot, CommandError>
 {

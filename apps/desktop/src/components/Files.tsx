@@ -1,5 +1,6 @@
 import "./fileActions.css";
 import { CopyQueuePanel } from "./CopyQueuePanel";
+import { DownloadReviewPanel } from "./DownloadReviewPanel";
 import { DiskImageInspectorLauncher } from "./DiskImageInspector";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { android, DEMO_INPUTS, DEMO_LISTING, getStorageAccess, isTauri, pickFolder, requestStorageAccess } from "../api";
@@ -13,7 +14,7 @@ import { BatchRenameDialog } from "./BatchRenameDialog";
 import { BatchResizeDialog, canResizeImage } from "./BatchResizeDialog";
 import { ImagePdfAction } from "./ImagePdfAction";
 import {ManageFileDialog,type ManageAction} from "./ManageFileDialog";
-import { ChevronLeft, ChevronRight, PanelLeftClose, FolderPlus, FilePlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, PanelLeftClose, FolderPlus, FilePlus, RefreshCw } from "lucide-react";
 import { ArchiveFileActionDialog,type ArchiveFileAction } from "./ArchiveFileActionDialog";
 
 import { menuSelection, quickTarget } from "./fileActions";
@@ -43,9 +44,11 @@ function archiveSupported(name:string,fullFormats:boolean) {
 function errorText(e:unknown) {
   return e && typeof e==="object" && "message" in e ? String(e.message) : String(e);
 }
-export function Files({ sv, mode, fullFormats, initialPath, initialSelected, startPreference, onStartPreferenceChange, onDirectoryChange, close, add, open, extract, system }: {
+export function Files({ sv, mode, downloadReviewAvailable=false, webdavReviewAvailable=false, fullFormats, initialPath, initialSelected, startPreference, onStartPreferenceChange, onDirectoryChange, close, add, open, extract, system }: {
   sv: boolean;
   mode: FileMode;
+  downloadReviewAvailable?:boolean;
+  webdavReviewAvailable?:boolean;
   fullFormats:boolean;
   initialPath?:string|null;
   initialSelected?:string[];
@@ -81,6 +84,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
   const [job,setJob]=useState<{target:string;percent:number}|null>(null);
   const busy=useRef(false);
   const [dual,setDual] = useState(initialLayout.dual);
+  const rightPaneVisible=useRef(initialLayout.dual);
   const [grid,setGrid] = useState(initialLayout.grid);
   const [desktopSearch,setDesktopSearch] = useState(false);
   const [desktopPath,setDesktopPath] = useState(false);
@@ -106,7 +110,8 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
   const [quickLoading,setQuickLoading] = useState(false);
   const [quickReady,setQuickReady]=useState(false);
   const [quickMessage,setQuickMessage] = useState("");
-  const [volumes,setVolumes]=useState<Array<{path:string;name:string}>>([]);
+  const pickingLocation=useRef(false);
+  const [choosingLocation,setChoosingLocation]=useState(false);
   const [pathEntry,setPathEntry] = useState("");
   const [sort,setSort] = useState<Sort>("name");
   const [reverse,setReverse] = useState(false);
@@ -147,7 +152,12 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
   const load=useCallback(async (path:string|null=null,pane:PaneId=0) => {
     const id=++seq.current[pane];
     // Fail closed on navigation, even before a requested directory responds.
-    if(!android&&mode==="browse"){setAt(setDirs,pane,undefined);setSelected([]);setContext(null);selectionAnchor.current=null;}
+    if(!android){
+      setAt(setDirs,pane,undefined);setContext(null);
+      // A compression chooser intentionally retains explicitly selected paths
+      // across folders; only the full browser clears its pane selection.
+      if(mode==="browse"){setSelected([]);selectionAnchor.current=null;}
+    }
     setAt(setLoading,pane,true);setAt(setErrors,pane,"");
     try {
       let next:Directory;
@@ -163,7 +173,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
         next=await invoke<Directory>("browse_files",{path});
       }
       if(id!==seq.current[pane])return;
-      if(!android&&mode==="browse"&&!next.access)throw new Error("Folder unavailable");
+      if(!android&&!next.access)throw new Error("Folder unavailable");
       setAt(setDirs,pane,next);setAt(setSearch,pane,"");
       if(!android)setTabs(old=>{const list=old[pane].map(t=>t.id===activeTabRef.current[pane]?{...t,path:next.path}:t);return pane===0?[list,old[1]]:[old[0],list];});
       if(!android&&!skipHistory.current&&history.current[pane][historyPos.current[pane]]!==next.path){history.current[pane]=history.current[pane].slice(0,historyPos.current[pane]+1).concat(next.path);historyPos.current[pane]++;}
@@ -179,7 +189,6 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
     if(initialLayout.dual&&!android){
       const right=restored.tabs[1].find(tab=>tab.id===restored.activeTabs[1]);void load(defaultPanePath(1,right),1);
     }
-    if(!android&&isTauri())void import("@tauri-apps/api/core").then(({invoke})=>invoke<Array<{path:string;name:string}>>("list_file_locations")).then(setVolumes).catch(()=>{});
     return ()=>{seq.current[0]++;seq.current[1]++;el.close();};
   },[load,initialPath]);
   useEffect(()=>{
@@ -234,11 +243,36 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
   useEffect(()=>{if(dirs[0]?.access)directoryCallback.current?.(dirs[0].path);},[dirs[0]?.path,dirs[0]?.access]);
   const finishFileAction=async(path?:string)=>{const prev=fileAction?.file.path;setFileAction(null);setContext(null);if(prev)setSelected(current=>current.flatMap(p=>p===prev?(path?[path]:[]):[p]));await load(activeDir?.path??null,active);};
   const setDualMode=()=>{
-    if(dual){setDual(false);setActive(0);}
-    else{setDual(true);const right=tabs[1].find(tab=>tab.id===activeTabs[1]);void load(defaultPanePath(1,right),1);}
+    if(rightPaneVisible.current){
+      // Closing a pane abandons its pending picker and any pending navigation.
+      // Advance the sequence even if the same tab is reopened before a result.
+      rightPaneVisible.current=false;seq.current[1]++;
+      setAt(setLoading,1,false);setDual(false);setActive(0);
+    }else{
+      rightPaneVisible.current=true;setDual(true);
+      const right=tabs[1].find(tab=>tab.id===activeTabs[1]);void load(defaultPanePath(1,right),1);
+    }
   };
+  const paneIsCurrent=(pane:PaneId,request:number,tab:number)=>
+    (pane===0||rightPaneVisible.current)&&seq.current[pane]===request&&activeTabRef.current[pane]===tab;
   const navigate=(path:string|null)=>{setMobileMenu(null);setShowPath(false);setContext(null);void load(path,0);};
-  const openSystemLocation=async()=>{setMobileMenu(null);try{if(android)await load("choose",active);else {const path=await pickFolder();if(path)void load(path,active);}}catch(e){setAt(setErrors,active,errorText(e));}};
+  const openSystemLocation=async(pane:PaneId=active)=>{
+    if(pickingLocation.current||(pane===1&&!rightPaneVisible.current))return;
+    setMobileMenu(null);
+    pickingLocation.current=true;setChoosingLocation(true);
+    // Do not navigate an abandoned tab or pane when a native picker returns late.
+    const request=seq.current[pane];
+    const tab=activeTabRef.current[pane];
+    const current=()=>paneIsCurrent(pane,request,tab);
+    try{
+      if(android)await load("choose",pane);
+      else{
+        const path=await pickFolder();
+        if(path&&current())await load(path,pane);
+      }
+    }catch(e){if(current())setAt(setErrors,pane,errorText(e));}
+    finally{pickingLocation.current=false;setChoosingLocation(false);}
+  };
   useEffect(()=>()=>{if(pressTimer.current)clearTimeout(pressTimer.current)},[]);
   // The browser-only static preview keeps its existing example aliases; native
   // clients never fall back to those aliases if the OS query fails.
@@ -285,14 +319,19 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
   };
   const isoAction=async(path:string,action:"mount"|"boot",pane:PaneId)=>{
     setContext(null);
+    const request=seq.current[pane],tab=activeTabRef.current[pane];
+    const current=()=>paneIsCurrent(pane,request,tab);
+    if(!current())return;
     try{
       const {ask}=await import("@tauri-apps/plugin-dialog");
       const message=action==="boot"?(sv?"Starta en betrodd x86-ISO i QEMU med 2 GiB minne, utan nätverk eller hårddisk?":"Boot a trusted x86 ISO in QEMU with 2 GiB RAM, no network or disk?"):(sv?"Montera ISO-filen skrivskyddat i operativsystemet?":"Mount the ISO read-only in the operating system?");
-      if(!await ask(message+"\n"+path,{title:"FluxFiles",kind:"warning"}))return;
+      if(!await ask(message+"\n"+path,{title:"FluxFiles",kind:"warning"})||!current())return;
       const {invoke}=await import("@tauri-apps/api/core");
+      if(!current())return;
       await invoke("iso_action",{path,action});
-      if(action==="mount")setVolumes(await invoke<Array<{path:string;name:string}>>("list_file_locations"));
-    }catch(error){setAt(setErrors,pane,errorText(error));}
+      // The OS owns mounted volumes. Do not start a picker for an abandoned pane.
+      if(action==="mount"&&current())await openSystemLocation(pane);
+    }catch(error){if(current())setAt(setErrors,pane,errorText(error));}
   };
   const archiveContext=mode==="browse"?mobileRows.find(e=>e.path===context&&!e.isDir&&archiveSupported(e.name,fullFormats)):undefined;
   const selecting=selectMode||selected.length>0;
@@ -547,6 +586,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
         <button className="native-tool" title={sv?"Bakåt":"Back"} aria-label={sv?"Bakåt":"Back"} disabled={historyPos.current[active]<=0} onClick={()=>void goHistory(-1)}><ChevronLeft size={20}/></button>
         <button className="native-tool" title={sv?"Framåt":"Forward"} aria-label={sv?"Framåt":"Forward"} disabled={historyPos.current[active]+1>=history.current[active].length} onClick={()=>void goHistory(1)}><ChevronRight size={20}/></button>
         {tool("chevronUp",sv?"Upp en nivå":"Up",()=>void load(activeDir?.parent??null,active),!activeDir?.parent)}
+        {mode==="browse"&&isTauri()&&<button type="button" className="native-tool" title={sv?"Uppdatera mapp":"Refresh folder"} aria-label={sv?"Uppdatera mapp":"Refresh folder"} disabled={!activeDir?.access||loading[active]} onClick={()=>{if(activeDir?.access)void load(activeDir.path,active);}}><RefreshCw size={18} aria-hidden="true" focusable="false"/></button>}
         {quickAccess}
         <div className="native-address" title={activeDir?.path}>
           {!desktopPath&&activeAliases.length>0&&<span className="quick-location-aliases" title={activeDir?.path}>{activeAliases.join(" / ")}</span>}
@@ -577,6 +617,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
       <button onClick={()=>void cancelOperation()}>{sv?"Avbryt":"Cancel"}</button>
     </dialog>}
     {mode==="browse"&&isTauri()&&!android&&<CopyQueuePanel sv={sv}/>}
+    {mode==="browse"&&isTauri()&&!android&&linux&&downloadReviewAvailable&&<DownloadReviewPanel sv={sv} webdavAvailable={webdavReviewAvailable}/>}
     {mode==="browse"&&isTauri()&&!android&&linux&&<DiskImageInspectorLauncher sv={sv}/>}
     <div className="desktop-browser-frame native-frame">
       <nav className="desktop-places native-places" aria-label={sv?"Enheter och utseende":"Devices and appearance"}>
@@ -600,7 +641,7 @@ export function Files({ sv, mode, fullFormats, initialPath, initialSelected, sta
           <button className="native-place" style={{minWidth:0,flex:1}} title={path} onClick={()=>setArchiveBrowser(path)}><Icon name="archive" size={18}/><span>{path.split(/[\\/]/).pop()}</span></button>
           <button className="native-tool" title={sv?"Mata ut":"Eject"} aria-label={(sv?"Mata ut ":"Eject ")+path} onClick={()=>setMounted(old=>old.filter(item=>item!==path))}><Icon name="chevronUp" size={16}/></button>
         </div>)}
-        {volumes.map(v=><button className="native-place" key={v.path} onClick={()=>void load(v.path,active)} aria-current={activeDir?.path===v.path?"location":undefined}><Icon name="drive" size={19}/><span>{v.name}</span></button>)}
+        {isTauri()&&<button type="button" className="native-place" disabled={choosingLocation} onClick={()=>void openSystemLocation()} title={sv?"Välj en redan ansluten enhet eller mapp i systemväljaren":"Select an already connected device or folder in the system picker"}><Icon name="drive" size={19}/><span>{sv?"Öppna enhet…":"Open device…"}</span></button>}
       </nav>
       <div className="desktop-browser-content native-content"><div className="browser-panes">{renderPane(0)}{dual&&renderPane(1)}</div></div>
     </div>

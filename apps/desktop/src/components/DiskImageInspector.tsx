@@ -1,12 +1,13 @@
 import {useState} from "react";
 import {formatBytes} from "../format";
+import {IsoViewerLauncher} from "./IsoViewer";
 type Partition={number:number;startLba:number;lastLba:number;sizeBytes:number;partitionType:string;name:string|null;uniqueGuid:string|null};
 type Report={imageFormat:string;imageBytes:number;virtualBytes:number;sectorBytes:number;partitionTable:string;partitions:Partition[];notes:string[]};
 const PAGE=32;
 export function DiskImageInspectorLauncher({sv}:{sv:boolean}){
  const [open,setOpen]=useState(false);
  const t=(s:string,e:string)=>sv?s:e;
- return <section className="copy-queue" aria-label={t("Diskavbildningar","Disk images")}><button type="button" className="copy-queue-toggle" onClick={()=>setOpen(true)}>{t("Granska diskavbildning","Inspect disk image")}</button>{open&&<DiskImageInspector sv={sv} close={()=>setOpen(false)}/>}</section>
+ return <section className="copy-queue" aria-label={t("Diskavbildningar","Disk images")}><button type="button" className="copy-queue-toggle" onClick={()=>setOpen(true)}>{t("Granska diskavbildning","Inspect disk image")}</button><IsoViewerLauncher sv={sv}/>{open&&<DiskImageInspector sv={sv} close={()=>setOpen(false)}/>}</section>
 }
 function DiskImageInspector({sv,close}:{sv:boolean;close:()=>void}){
  const [busy,setBusy]=useState(false),[report,setReport]=useState<Report|null>(null),[error,setError]=useState(""),[page,setPage]=useState(0);

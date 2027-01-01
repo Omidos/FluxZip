@@ -67,6 +67,23 @@ jobs:
           cargo test --locked --manifest-path apps/desktop/pdf-worker/Cargo.toml --features proof-probes -- --test-threads=1
           python scripts/prepare-pdf-worker.py
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --features pdf-page-worker
+      - name: Linux opt-in download native compile and synthetic tests
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP/fluxfiles-download-review"
+          mkdir -p "$TMPDIR"
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features download-review --lib download_ -- --test-threads=1
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features download-review --lib rejects_untrusted_tls_certificate -- --ignored --test-threads=1
+      - name: Linux combined opt-in PDF and WebDAV native compile and synthetic TLS tests
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP/fluxfiles-webdav-review"
+          mkdir -p "$TMPDIR"
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features pdf-page-worker,webdav-review --lib webdav_engine::tests -- --test-threads=1
       - name: Existing frontend and Android preparation regression checks
         working-directory: apps/desktop
         shell: bash
@@ -88,6 +105,9 @@ jobs:
           node tests/startPreferences.cjs "$out/startPreferences.js"
           ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/copyQueue.ts
           node tests/copyQueue.cjs "$out"
+          ./node_modules/.bin/tsc --skipLibCheck --target es2022 --module commonjs --strict --outDir "$out" src/components/downloadQueue.ts
+          node tests/downloadQueue.cjs "$out"
+          node tests/jobRecovery.cjs "$out"
           python tests/check_android_prepare.py
       - name: Stage pinned bundled archive engine
         run: python scripts/prepare-7zip.py

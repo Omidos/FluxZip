@@ -1,0 +1,26 @@
+import {useEffect,useRef,useState} from "react";
+import {formatBytes} from "../format";
+import type {Transport} from "./copyQueue";
+type Row={id:string;name:string;collection:boolean;length:number|null};
+type Listing={id:string;entries:Row[]};
+const opaque=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{32}$/.test(v);
+function parse(value:unknown):Listing {
+ if(!value||typeof value!=="object")throw Error("Invalid listing");const v=value as Listing;
+ if(!opaque(v.id)||!Array.isArray(v.entries)||v.entries.length>4096)throw Error("Invalid listing");
+ const ids=new Set<string>();const entries=v.entries.map(e=>{if(!e||!opaque(e.id)||ids.has(e.id)||typeof e.name!=="string"||e.name.length>2048||typeof e.collection!=="boolean"||(e.length!==null&&(!Number.isSafeInteger(e.length)||e.length<0)))throw Error("Invalid entry");ids.add(e.id);return {id:e.id,name:e.name,collection:e.collection,length:e.length};});return {id:v.id,entries};
+}
+export function WebDavReviewPanel({sv,disabled,transport,pick}:{sv:boolean;disabled:boolean;transport:Transport;pick:(session:string,item:string)=>Promise<boolean>}){
+ const t=(s:string,e:string)=>sv?s:e;const endpoint=useRef<HTMLInputElement>(null),address=useRef<HTMLInputElement>(null);
+ const [listing,setListing]=useState<Listing|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(false);const current=useRef<string|null>(null);const alive=useRef(true);const action=useRef(false);
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;const id=current.current;current.current=null;if(id)void transport("close_webdav_session",{session:id}).catch(()=>{});}},[transport]);
+ const close=async()=>{if(action.current)return;action.current=true;setBusy(true);setError(false);const id=current.current;current.current=null;setListing(null);try{if(id)await transport("close_webdav_session",{session:id})}catch{setError(true)}finally{action.current=false;if(alive.current)setBusy(false)}};
+ const list=async()=>{if(action.current||disabled||!endpoint.current||!address.current)return;const url=endpoint.current.value,ip=address.current.value;endpoint.current.value="";address.current.value="";if(!url||url.length>1024||ip.length>64){setError(true);return;}action.current=true;setBusy(true);setError(false);const old=current.current;current.current=null;setListing(null);try{if(old)await transport("close_webdav_session",{session:old}).catch(()=>{});const raw=await transport("list_webdav_endpoint",{url,address:ip});if(raw===null)return;const next=parse(raw);if(!alive.current){await transport("close_webdav_session",{session:next.id}).catch(()=>{});return;}current.current=next.id;setListing(next);}catch{if(alive.current)setError(true);}finally{action.current=false;if(alive.current)setBusy(false)}};
+ const choose=async(id:string)=>{if(action.current||disabled||!listing||listing.id!==current.current)return;action.current=true;setBusy(true);setError(false);const session=listing.id;try{await pick(session,id);if(alive.current)setListing(v=>v&&v.id===session?{...v,entries:v.entries.filter(e=>e.id!==id)}:v);}catch{if(alive.current)setError(true);}finally{action.current=false;if(alive.current)setBusy(false)}};
+ return <section className="copy-queue-body" aria-label={t("Privat NAS WebDAV (testläge)","Private NAS WebDAV (review mode)")}>
+  <strong>{t("Privat NAS WebDAV (testläge)","Private NAS WebDAV (review mode)")}</strong>
+  <small>{t("Ange en HTTPS-mapp och privat numerisk IP för värdnamn. Betrott TLS-certifikat krävs. Ingen inloggning, DNS-sökning eller fjärrskrivning. Endast filer i vald mapp.","Enter an HTTPS collection and a private numeric IP for hostname URLs. Trusted TLS certificate required. No login, DNS lookup or remote writes. Selected folder only.")}</small>
+  <div className="copy-queue-actions"><input type="text" inputMode="url" ref={endpoint} aria-label={t("WebDAV HTTPS-mapp","WebDAV HTTPS collection")} autoComplete="off" spellCheck={false} maxLength={1024} disabled={busy||disabled} placeholder="https://nas/collection/"/><input type="text" ref={address} aria-label={t("Privat IP-adress","Private IP address")} autoComplete="off" spellCheck={false} maxLength={64} disabled={busy||disabled} placeholder="192.168.x.x"/><button type="button" disabled={busy||disabled} onClick={()=>void list()}>{t("Bekräfta och lista…","Confirm and list…")}</button>{listing&&<button type="button" disabled={busy} onClick={()=>void close()}>{t("Stäng lista","Close listing")}</button>}</div>
+  {busy&&<p role="status">{t("Väntar på bekräftelse eller läsning…","Waiting for confirmation or read…")}</p>}{error&&<p role="alert">{t("WebDAV kunde inte läsas säkert.","WebDAV could not be read safely.")}</p>}
+  {listing&&<div>{listing.entries.length===0&&<p>{t("Inga poster kvar i listan.","No entries remaining.")}</p>}{listing.entries.map(row=><article className="copy-queue-row" key={row.id}><div className="copy-queue-summary"><strong>{row.name}</strong><span>{row.collection?t("Mapp","Folder"):row.length===null?t("Okänd storlek","Unknown size"):formatBytes(row.length)}</span></div>{!row.collection&&row.length!==null&&<button type="button" disabled={busy||disabled} onClick={()=>void choose(row.id)}>{t("Välj sparmål…","Choose save destination…")}</button>}</article>)}</div>}
+ </section>
+}

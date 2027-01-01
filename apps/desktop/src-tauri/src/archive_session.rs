@@ -29,6 +29,30 @@ fn volume_manifest(path:&Path,format:ArchiveFormat,cancel:&CancelToken)->Result<
     }
     Ok(vec![path.to_owned()])
 }
+/// Native chooser supplies the path; no document bytes are read here.
+/// Keep the same pinned regular local file through the consent dialog.
+pub(crate) struct SelectedIso{origin:PathBuf,file:PinnedFile,len:u64}
+impl SelectedIso{
+    pub(crate) fn pick_native(path:&Path,cancel:&CancelToken)->Result<Self>{
+        if !path.extension().and_then(|v|v.to_str()).is_some_and(|v|v.eq_ignore_ascii_case("iso")){return Err(ArchiveError::Unsupported("Select an ordinary local .iso file".into()))}
+        let file=PinnedFile::open(path,cancel).map_err(unchanged_error)?;
+        let len=file.handle().lock().map_err(|_|stale())?.metadata()?.len();
+        if len<20*2048||len>4*1024*1024*1024||len%2048!=0{return Err(ArchiveError::Unsupported("Only bounded contiguous ISO9660 images up to 4 GiB are supported".into()))}
+        Ok(Self{origin:path.to_owned(),file,len})
+    }
+    pub(crate) fn len(&self)->u64{self.len}
+}
+#[derive(Debug,serde::Serialize)]#[serde(rename_all="camelCase")]
+pub(crate) struct IsoPreview{pub name:String,pub kind:&'static str,pub size_bytes:u64,pub displayed_bytes:usize,pub text:String,pub truncated:bool}
+fn iso_preview(entry:&str,data:Vec<u8>)->IsoPreview{
+    let name=entry.rsplit('/').next().unwrap_or(entry).to_owned();let size_bytes=data.len()as u64;
+    if let Ok(text)=std::str::from_utf8(&data){if text.chars().all(|c|!c.is_control()||matches!(c,'\n'|'\r'|'\t')){
+        let mut end=text.len().min(64*1024);while !text.is_char_boundary(end){end-=1}
+        return IsoPreview{name,kind:"text",size_bytes,displayed_bytes:end,text:text[..end].to_owned(),truncated:end<data.len()}
+    }}
+    let end=data.len().min(256);let text=data[..end].chunks(16).map(|row|row.iter().map(|b|format!("{b:02X}")).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
+    IsoPreview{name,kind:"hex",size_bytes,displayed_bytes:end,text,truncated:end<data.len()}
+}
 struct IndexedArchive{origin:PathBuf,format:ArchiveFormat,volumes:Vec<PinnedFile>,members:HashSet<String>}
 impl IndexedArchive{
     fn open(router:&FluxZipRouter,path:&Path,password:Option<&str>,cancel:&CancelToken)->Result<(Self,ArchiveVfsIndex)>{
@@ -65,7 +89,7 @@ impl IndexedArchive{
         if actual.len()!=self.volumes.len()||!actual.iter().zip(&self.volumes).all(|(path,file)|path==file.path()){return Err(stale())}
         for file in &self.volumes{file.verify(cancel).map_err(unchanged_error)?}Ok(())
     }
-    fn preview(&self,router:&FluxZipRouter,entry:&str,password:Option<&str>,cancel:&CancelToken)->Result<FilePreview>{
+    fn preview_bytes(&self,router:&FluxZipRouter,entry:&str,password:Option<&str>,cancel:&CancelToken)->Result<Vec<u8>>{
         self.verify(cancel)?;
         let canonical=vfs_name(entry)?;
         if canonical!=entry||!self.members.contains(entry){return Err(ArchiveError::InvalidInput("Choose an exact file from the indexed archive".into()))}
@@ -73,11 +97,14 @@ impl IndexedArchive{
         let result=router.preview_entry_pinned(&self.origin,self.format,&files,&canonical,password,cancel);
         self.verify(cancel)?;let data=result?;
         if data.len() as u64>PREVIEW_BYTE_LIMIT{return Err(ArchiveError::InvalidInput("Archive preview exceeds the safety limit".into()))}
-        Ok(describe_bytes(canonical.rsplit('/').next().unwrap_or(&canonical).to_owned(),data))
+        Ok(data)
+    }
+    fn preview(&self,router:&FluxZipRouter,entry:&str,password:Option<&str>,cancel:&CancelToken)->Result<FilePreview>{
+        let bytes=self.preview_bytes(router,entry,password,cancel)?;Ok(describe_bytes(entry.rsplit('/').next().unwrap_or(entry).to_owned(),bytes))
     }
 }
 struct Pending{id:String,cancel:CancelToken}
-struct Live{id:String,origin:PathBuf,expires:Instant,session:Arc<Mutex<IndexedArchive>>,active:Option<(String,CancelToken)>}
+struct Live{id:String,origin:PathBuf,native_iso:bool,expires:Instant,session:Arc<Mutex<IndexedArchive>>,active:Option<(String,CancelToken)>}
 #[derive(Default)]
 struct Store{pending:Option<Pending>,live:Option<Live>,shutdown:bool}
 impl Store{
@@ -114,27 +141,44 @@ impl IndexTicket{
         check(cancel)?;
         let _worker=self.store.worker.try_lock().map_err(|_|ArchiveError::InvalidInput("Previous archive operation is still stopping; retry.".into()))?;
         check(cancel)?;
-        let (session,mut index)=IndexedArchive::open(router,path,password,cancel)?;
+        let (session,index)=IndexedArchive::open(router,path,password,cancel)?;
+        self.finish(session,index,false,cancel)
+    }
+    pub(crate) fn index_iso(self,router:&FluxZipRouter,selected:SelectedIso,cancel:&CancelToken)->Result<ArchiveVfsIndex>{
+        check(cancel)?;let _worker=self.store.worker.try_lock().map_err(|_|ArchiveError::InvalidInput("Previous archive operation is still stopping; retry.".into()))?;
+        let mut session=IndexedArchive{origin:selected.origin,format:ArchiveFormat::Iso,volumes:vec![selected.file],members:HashSet::new()};
+        session.verify(cancel)?;let handles=session.volumes.iter().map(PinnedFile::handle).collect::<Vec<_>>();
+        let listed=router.list_for_vfs_pinned(&session.origin,ArchiveFormat::Iso,&handles,None,cancel);session.verify(cancel)?;
+        let index=index_listing(listed?,cancel)?;session.members=index.entries.iter().filter(|row|!row.is_dir).map(|row|row.path.clone()).collect();self.finish(session,index,true,cancel)
+    }
+    fn finish(&self,session:IndexedArchive,mut index:ArchiveVfsIndex,native_iso:bool,cancel:&CancelToken)->Result<ArchiveVfsIndex>{
         let mut store=self.store.store.lock().map_err(|_|stale())?;check(cancel)?;
         if !store.pending.as_ref().is_some_and(|p|p.id==self.id){return Err(stale())}
-        store.pending=None;store.live=Some(Live{id:self.id.clone(),origin:path.to_owned(),expires:Instant::now()+Duration::from_secs(300),session:Arc::new(Mutex::new(session)),active:None});
+        store.pending=None;store.live=Some(Live{id:self.id.clone(),origin:session.origin.clone(),native_iso,expires:Instant::now()+Duration::from_secs(300),session:Arc::new(Mutex::new(session)),active:None});
         index.session=Some(self.id.clone());self.store.wake.notify_all();Ok(index)
     }
 }
-pub(crate) struct PreviewTicket{store:Arc<Shared>,session_id:String,request_id:String,session:Arc<Mutex<IndexedArchive>>}
+pub(crate) struct PreviewTicket{store:Arc<Shared>,session_id:String,request_id:String,native_iso:bool,session:Arc<Mutex<IndexedArchive>>}
 impl Drop for PreviewTicket{
     fn drop(&mut self){if let Ok(mut store)=self.store.store.lock(){if let Some(live)=store.live.as_mut().filter(|s|s.id==self.session_id){if live.active.as_ref().is_some_and(|(id,_)|id==&self.request_id){live.active=None}}}}
 }
 impl PreviewTicket{
     pub(crate) fn preview(self,router:&FluxZipRouter,entry:&str,password:Option<&str>,cancel:&CancelToken)->Result<FilePreview>{
+        if self.native_iso{return Err(stale())}self.with_preview(cancel,|session|session.preview(router,entry,password,cancel))
+    }
+    pub(crate) fn preview_iso(self,router:&FluxZipRouter,entry:&str,cancel:&CancelToken)->Result<IsoPreview>{
+        if !self.native_iso{return Err(stale())}self.with_preview(cancel,|session|session.preview_bytes(router,entry,None,cancel).map(|data|iso_preview(entry,data)))
+    }
+    fn with_preview<T>(self,cancel:&CancelToken,read:impl FnOnce(&IndexedArchive)->Result<T>)->Result<T>{
         check(cancel)?;
         let _worker=self.store.worker.try_lock().map_err(|_|ArchiveError::InvalidInput("Previous archive operation is still stopping; retry.".into()))?;
         check(cancel)?;
         // Serialise same-session shared File cursor access even when earlier
         // IPC work was abandoned or its cancellation is still in progress.
-        let result=self.session.lock().map_err(|_|stale())?.preview(router,entry,password,cancel);
+        let result=read(&*self.session.lock().map_err(|_|stale())?);
         let mut store=self.store.store.lock().map_err(|_|stale())?;store.expire();
         if !store.live.as_ref().is_some_and(|live|live.id==self.session_id&&live.active.as_ref().is_some_and(|(id,_)|id==&self.request_id)){return Err(stale())}
+        check(cancel)?;
         if matches!(&result,Err(ArchiveError::InvalidInput(message)) if message==SESSION_CHANGED){store.clear_live()}
         result
     }
@@ -147,12 +191,22 @@ impl ArchiveSessions{
         store.pending=Some(Pending{id:id.clone(),cancel});self.inner.wake.notify_all();Ok(IndexTicket{store:self.inner.clone(),id})
     }
     pub(crate) fn acquire(&self,window:&str,session:&str,path:&Path,request:&str,cancel:CancelToken)->Result<PreviewTicket>{
+        self.acquire_kind(window,session,Some(path),request,cancel)
+    }
+    pub(crate) fn acquire_iso(&self,window:&str,session:&str,request:&str,cancel:CancelToken)->Result<PreviewTicket>{
+        self.acquire_kind(window,session,None,request,cancel)
+    }
+    fn acquire_kind(&self,window:&str,session:&str,path:Option<&Path>,request:&str,cancel:CancelToken)->Result<PreviewTicket>{
         if window!="main"||!valid_request(request){return Err(stale())}
         let mut store=self.inner.store.lock().map_err(|_|stale())?;store.expire();
-        let live=store.live.as_mut().filter(|s|s.id==session&&s.origin==path).ok_or_else(stale)?;
+        let live=store.live.as_mut().filter(|s|s.id==session&&match path{Some(p)=>!s.native_iso&&s.origin==p,None=>s.native_iso}).ok_or_else(stale)?;
         let generation=token()?;if let Some((_,previous))=live.active.take(){previous.cancel()}
         live.active=Some((generation.clone(),cancel));
-        Ok(PreviewTicket{store:self.inner.clone(),session_id:session.to_owned(),request_id:generation,session:live.session.clone()})
+        Ok(PreviewTicket{store:self.inner.clone(),session_id:session.to_owned(),request_id:generation,native_iso:live.native_iso,session:live.session.clone()})
+    }
+    pub(crate) fn revoke_iso(&self,window:&str,session:&str)->bool{
+        if window!="main"{return false}let Ok(mut store)=self.inner.store.lock()else{return false};
+        if store.live.as_ref().is_some_and(|s|s.id==session&&s.native_iso){store.clear_live();self.inner.wake.notify_all();true}else{false}
     }
     pub(crate) fn revoke(&self,window:&str,session:&str)->bool{
         if window!="main"{return false}
@@ -267,4 +321,17 @@ mod tests{
     assert!(!store.revoke("other",&id));assert!(store.revoke("main",&id));assert!(cancel.is_cancelled());
     assert!(preview.preview(&router,"member.txt",None,&cancel).is_err());assert!(store.acquire("main",&id,&file,"again",CancelToken::new()).is_err());
  }
+}
+#[cfg(test)]mod iso_native_tests{
+ use super::*;use std::{fs,io::{Seek,SeekFrom,Write},os::unix::fs::symlink};
+ const B:usize=2048;
+ fn dual32(b:&mut[u8],n:u32){b[..4].copy_from_slice(&n.to_le_bytes());b[4..8].copy_from_slice(&n.to_be_bytes())}fn dual16(b:&mut[u8],n:u16){b[..2].copy_from_slice(&n.to_le_bytes());b[2..4].copy_from_slice(&n.to_be_bytes())}
+ fn rec(name:&[u8],block:u32,len:u32,dir:bool)->Vec<u8>{let mut r=vec![0;33+name.len()+usize::from(name.len()%2==0)];r[0]=r.len()as u8;dual32(&mut r[2..10],block);dual32(&mut r[10..18],len);r[18..25].copy_from_slice(&[126,1,1,0,0,0,0]);r[25]=if dir{2}else{0};dual16(&mut r[28..32],1);r[32]=name.len()as u8;r[33..33+name.len()].copy_from_slice(name);r}
+ fn fixture(path:&Path)->Vec<u8>{let mut b=vec![0;24*B];let p=&mut b[16*B..17*B];p[..7].copy_from_slice(b"\x01CD001\x01");p[8..72].fill(b' ');p[40..47].copy_from_slice(b"ADAPTER");dual32(&mut p[80..88],24);dual16(&mut p[120..124],1);dual16(&mut p[124..128],1);dual16(&mut p[128..132],B as u16);dual32(&mut p[132..140],10);p[140..144].copy_from_slice(&18u32.to_le_bytes());p[148..152].copy_from_slice(&19u32.to_be_bytes());p[156..190].copy_from_slice(&rec(&[0],20,B as u32,true));p[190..813].fill(b' ');for start in [813,830,847,864]{p[start..start+16].copy_from_slice(b"2026010100000000");}p[881]=1;b[17*B..17*B+7].copy_from_slice(b"\xffCD001\x01");for (block,le) in [(18,true),(19,false)]{let table=&mut b[block*B..block*B+10];table[..2].copy_from_slice(&[1,0]);table[2..6].copy_from_slice(&if le{20u32.to_le_bytes()}else{20u32.to_be_bytes()});table[6..8].copy_from_slice(&if le{1u16.to_le_bytes()}else{1u16.to_be_bytes()});}
+ let text=b"<img src=x onerror=alert(1)>";let bytes=b"\0\x01\xff\x42";let records=[rec(&[0],20,B as u32,true),rec(&[1],20,B as u32,true),rec(b"DATA.BIN;1",21,bytes.len()as u32,false),rec(b"TEXT.TXT;1",22,text.len()as u32,false)];let mut at=20*B;for r in records{b[at..at+r.len()].copy_from_slice(&r);at+=r.len()}b[21*B..21*B+bytes.len()].copy_from_slice(bytes);b[22*B..22*B+text.len()].copy_from_slice(text);fs::write(path,&b).unwrap();b}
+ fn router()->FluxZipRouter{FluxZipRouter::with_sevenzip_binary("/nonexistent/synthetic-only".into())}
+ fn index(store:&ArchiveSessions,router:&FluxZipRouter,path:&Path)->String{let token=CancelToken::new();let selected=SelectedIso::pick_native(path,&token).unwrap();assert_eq!(selected.len(),24*B as u64);let report=store.begin("main","iso-index",token.clone()).unwrap().index_iso(router,selected,&token).unwrap();assert_eq!(report.format,ArchiveFormat::Iso);assert_eq!(report.entries.len(),2);report.session.unwrap()}
+ #[test]fn selected_iso_pathless_scope_inert_text_and_hex_and_revocation(){let d=tempfile::tempdir().unwrap();let path=d.path().join("selected.iso");let original=fixture(&path);let r=router();let store=ArchiveSessions::default();let id=index(&store,&r,&path);assert!(store.acquire("main",&id,&path,"raw-preview",CancelToken::new()).is_err());assert!(store.acquire_iso("other",&id,"iso-preview",CancelToken::new()).is_err());assert!(store.acquire_iso("main","forged","iso-preview",CancelToken::new()).is_err());let token=CancelToken::new();let ticket=store.acquire_iso("main",&id,"text",token.clone()).unwrap();let text=ticket.preview_iso(&r,"TEXT.TXT",&token).unwrap();assert_eq!(text.kind,"text");assert_eq!(text.text,"<img src=x onerror=alert(1)>");assert!(!text.truncated);let token=CancelToken::new();let binary=store.acquire_iso("main",&id,"hex",token.clone()).unwrap().preview_iso(&r,"DATA.BIN",&token).unwrap();assert_eq!((binary.kind,binary.text.as_str()),("hex","00 01 FF 42"));let token=CancelToken::new();assert!(store.acquire_iso("main",&id,"absent",token.clone()).unwrap().preview_iso(&r,"../TEXT.TXT",&token).is_err());assert!(store.revoke_iso("main",&id));assert!(store.acquire_iso("main",&id,"closed",CancelToken::new()).is_err());assert_eq!(fs::read(path).unwrap(),original);}
+ #[test]fn native_iso_preconsent_and_postindex_identity_and_cancel_fail_closed(){let d=tempfile::tempdir().unwrap();let path=d.path().join("chosen.iso");let original=fixture(&path);let r=router();let store=ArchiveSessions::default();let token=CancelToken::new();let selected=SelectedIso::pick_native(&path,&token).unwrap();fs::rename(&path,d.path().join("original.iso")).unwrap();fixture(&path);assert!(store.begin("main","before-consent",token.clone()).unwrap().index_iso(&r,selected,&token).is_err());let id=index(&store,&r,&path);let old=fs::metadata(&path).unwrap().modified().unwrap();std::thread::sleep(Duration::from_millis(5));let mut f=fs::OpenOptions::new().write(true).open(&path).unwrap();f.seek(SeekFrom::Start(22*B as u64)).unwrap();f.write_all(b"X").unwrap();f.set_times(fs::FileTimes::new().set_modified(old)).unwrap();let token=CancelToken::new();assert!(store.acquire_iso("main",&id,"changed",token.clone()).unwrap().preview_iso(&r,"TEXT.TXT",&token).is_err());assert!(store.acquire_iso("main",&id,"again",CancelToken::new()).is_err());let alias=d.path().join("alias.iso");symlink(&path,&alias).unwrap();assert!(SelectedIso::pick_native(&alias,&CancelToken::new()).is_err());let pipe=d.path().join("pipe.iso");rustix::fs::mknodat(rustix::fs::CWD,&pipe,rustix::fs::FileType::Fifo,rustix::fs::Mode::RUSR|rustix::fs::Mode::WUSR,0).unwrap();assert!(SelectedIso::pick_native(&pipe,&CancelToken::new()).is_err());let token=CancelToken::new();let selected=SelectedIso::pick_native(&path,&token).unwrap();let ticket=store.begin("main","cancel",token.clone()).unwrap();token.cancel();assert!(matches!(ticket.index_iso(&r,selected,&token),Err(ArchiveError::Cancelled)));assert_eq!(fs::read(d.path().join("original.iso")).unwrap(),original);}
+ #[test]fn text_hex_truncation_and_iso_expiry(){let text=iso_preview("folder/file.txt",vec![b'a';65537]);assert_eq!(text.displayed_bytes,65536);assert!(text.truncated);let hex=iso_preview("binary",vec![0xff;257]);assert_eq!(hex.displayed_bytes,256);assert!(hex.truncated);let d=tempfile::tempdir().unwrap();let path=d.path().join("chosen.iso");fixture(&path);let r=router();let store=ArchiveSessions::default();let id=index(&store,&r,&path);let mut state=store.inner.store.lock().unwrap();state.live.as_mut().unwrap().expires=Instant::now()+Duration::from_millis(1);store.inner.wake.notify_all();drop(state);std::thread::sleep(Duration::from_millis(20));assert!(store.acquire_iso("main",&id,"expired",CancelToken::new()).is_err());}
 }

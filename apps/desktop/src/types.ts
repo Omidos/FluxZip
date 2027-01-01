@@ -39,6 +39,8 @@ export interface SystemInfo {
   hasSevenzip: boolean;
   sevenzipPath: string | null;
   os: string;
+  downloadReviewAvailable?: boolean;
+  webdavReviewAvailable?: boolean;
   hardware?: HardwareInfo;
 }
 
